@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { useAgents } from '../agents/agents'
 import { UpdateCard } from '../about/UpdateCard'
-import { issueUrl, REPO, short, useAbout, type AboutSentinel } from '../about/about'
+import { issueUrl, REPO, runs, short, useAbout, type AboutSentinel } from '../about/about'
 import { PageHeader } from '../app/PageHeader'
 import { ErrorState } from '../feedback/ErrorState'
 import { Loading } from '../feedback/Loading'
@@ -16,13 +16,13 @@ export function About() {
   return (
     <div className="space-y-4">
       <PageHeader title="About" />
-      {about.isError && <ErrorState error={about.error} what="which Sentinel this is" onRetry={() => void about.refetch()} />}
+      {about.isError && !runs(a?.updates?.progress) && <ErrorState error={about.error} what="which Sentinel this is" onRetry={() => void about.refetch()} />}
       {about.isPending && <Loading />}
       {a && (
         <>
           <div className={cx('grid items-start gap-4', a.updates && 'xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]')}>
             <This about={a} />
-            {a.updates && <UpdateCard about={a} updates={a.updates} />}
+            {a.updates && <UpdateCard about={a} updates={a.updates} away={about.isError} />}
           </div>
           <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <Place href={issueUrl(a)} title="Report a problem">

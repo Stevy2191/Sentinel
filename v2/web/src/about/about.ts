@@ -14,6 +14,23 @@ export interface Found {
   newer: { build: Build; changes: Array<{ title: string; commit: string }>; more: boolean } | null
 }
 
+/** An update that is under way, or the last one. */
+export interface Progress {
+  step: 'backing_up' | 'downloading' | 'restarting' | 'checking' | 'updated' | 'failed'
+  /** Unix seconds. */
+  at: number
+  error: string | null
+}
+
+export const STEPS = [
+  ['backing_up', 'Make a backup', 'This takes longest when there is much history.'],
+  ['downloading', 'Download the new version', ''],
+  ['restarting', 'Restart Sentinel', 'Usually under a minute. This page goes on by itself.'],
+  ['checking', 'See whether it works', ''],
+] as const
+
+export const runs = (p: Progress | null | undefined) => p != null && p.step !== 'updated' && p.step !== 'failed'
+
 export interface AboutSentinel {
   version: string
   /** Null when somebody built this Sentinel themselves. */
@@ -22,13 +39,29 @@ export interface AboutSentinel {
   postgres: string
   timescale: string
   /** Null for people who may not manage settings. */
-  updates: (Found & { look: boolean }) | null
+  updates:
+    | (Found & {
+        look: boolean
+        /** False when the service that updates is not set up; null for people who may not. */
+        button: boolean | null
+        progress: Progress | null
+      })
+    | null
 }
 
 export const ABOUT = ['system', 'about']
-export const useAbout = () => useQuery({ queryKey: ABOUT, queryFn: ({ signal }) => api<AboutSentinel>('GET', '/system/about', undefined, signal), refetchInterval: 60_000 })
+export const useAbout = () =>
+  useQuery({
+    queryKey: ABOUT,
+    queryFn: ({ signal }) => api<AboutSentinel>('GET', '/system/about', undefined, signal),
+    // Sentinel is away for a moment in the middle: what was known stays.
+    refetchInterval: (q) => (runs(q.state.data?.updates?.progress) ? 2_000 : 60_000),
+  })
 
 export const REPO = 'https://github.com/Stevy2191/Sentinel'
+
+/** Adds the service that updates Sentinel. */
+export const SET_UP = 'curl -fsSLO https://raw.githubusercontent.com/Stevy2191/Sentinel/main/v2/deploy/setup.sh && sudo sh setup.sh --updates on'
 
 /** A commit as people write it. */
 export const short = (build: Build) => build.commit.slice(0, 7)

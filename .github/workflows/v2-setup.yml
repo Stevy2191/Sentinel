@@ -1,12 +1,13 @@
 name: v2 (setup script)
 
-# Runs v2/deploy/setup.sh with every choice, with the published image.
+# Runs v2/deploy/setup.sh with every choice, and v2/deploy/update.sh, with the
+# published image.
 on:
   pull_request:
-    paths: ["v2/deploy/**", "v2/scripts/try-setup.sh", ".github/workflows/v2-setup.yml"]
+    paths: ["v2/deploy/**", "v2/scripts/try-setup.sh", "v2/scripts/try-update.sh", ".github/workflows/v2-setup.yml"]
   push:
     branches: [main]
-    paths: ["v2/deploy/**", "v2/scripts/try-setup.sh", ".github/workflows/v2-setup.yml"]
+    paths: ["v2/deploy/**", "v2/scripts/try-setup.sh", "v2/scripts/try-update.sh", ".github/workflows/v2-setup.yml"]
 
 permissions:
   contents: read
@@ -18,6 +19,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Look for mistakes in the scripts
-        run: shellcheck v2/deploy/setup.sh v2/scripts/try-setup.sh
+        run: shellcheck v2/deploy/*.sh v2/scripts/try-setup.sh v2/scripts/try-update.sh
       - name: Set up Sentinel in every way
         run: v2/scripts/try-setup.sh
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Update Sentinel as the button does
+        run: v2/scripts/try-update.sh

@@ -52,3 +52,60 @@ test('a look that failed says why, and people without the right see no updates',
   await expect(page.getByRole('region', { name: 'This Sentinel' })).toContainText('Build of Dec 27, ')
   await expect(page.getByRole('region', { name: 'Updates' })).toHaveCount(0)
 })
+
+test('Sentinel is updated from the page, and it follows along while Sentinel is away', async ({ page }) => {
+  let progress: object | null = null
+  let away = false
+  let asked = 0
+  const newer = { build: newest, changes, more: false }
+  await page.route('**/api/v2/system/about', async (route) => {
+    if (away) return route.abort()
+    const res = await route.fetch()
+    const about = { ...((await res.json()) as object), build: mine, updates: { ...none, look: true, newer, button: true, progress } }
+    return route.fulfill({ response: res, json: about })
+  })
+  const at = Math.floor(Date.now() / 1000)
+  await page.route('**/api/v2/system/update', (route) => {
+    asked += 1
+    progress = { step: 'backing_up', at, error: null }
+    return route.fulfill({ status: 202 })
+  })
+  await page.goto('/about')
+  const card = page.getByRole('region', { name: 'Updates' })
+  await card.getByRole('button', { name: 'Update Sentinel' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Update Sentinel?' })
+  await expect(dialog).toContainText('makes a backup first')
+  expect(asked).toBe(0)
+  await dialog.getByRole('button', { name: 'Update', exact: true }).click()
+  await expect(card.locator('[aria-current=step]')).toContainText('Make a backup')
+  await expect(card.getByRole('button')).toHaveCount(0)
+  progress = { step: 'downloading', at, error: null }
+  await expect(card.locator('[aria-current=step]')).toContainText('Download the new version')
+  away = true
+  await expect(card.locator('[aria-current=step]')).toContainText('Restart Sentinel', { timeout: 15_000 })
+  await expect(page.getByRole('region', { name: 'This Sentinel' })).toBeVisible()
+  away = false
+  progress = { step: 'updated', at, error: null }
+  await expect(card).toContainText('Sentinel was updated', { timeout: 15_000 })
+  expect(asked).toBe(1)
+})
+
+test('an update that failed says why, and a server without the service shows how to add it', async ({ page }) => {
+  const progress = { step: 'failed', at: Math.floor(Date.now() / 1000), error: 'The new version could not be downloaded.' }
+  const updates = { ...none, look: true, newer: { build: newest, changes, more: false }, button: true, progress }
+  await answers(page, { build: mine, updates })
+  await page.goto('/about')
+  const card = page.getByRole('region', { name: 'Updates' })
+  await expect(card.getByRole('alert')).toContainText('could not be downloaded')
+  await expect(card.getByRole('button', { name: 'Update Sentinel' })).toBeVisible()
+  await answers(page, { build: mine, updates: { ...updates, button: false, progress: null } })
+  await page.reload()
+  await card.getByText('Update from this page').click()
+  await expect(card).toContainText('sudo sh setup.sh --updates on')
+  await expect(card.getByRole('button', { name: 'Update Sentinel' })).toHaveCount(0)
+  // People who may not update see neither.
+  await answers(page, { build: mine, updates: { ...updates, button: null, progress: null } })
+  await page.reload()
+  await expect(card).toContainText('Update available')
+  await expect(card).not.toContainText('Update from this page')
+})

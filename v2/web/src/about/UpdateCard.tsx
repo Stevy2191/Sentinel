@@ -7,13 +7,15 @@ import { helpPath } from '../help/data'
 import { Time } from '../time/Time'
 import { Button, Card, Checkbox } from '../ui'
 import { Chip } from '../ui/Chip'
-import { ABOUT, changesUrl, short, type AboutSentinel, type Build, type Found } from './about'
+import { UpdateButton } from './UpdateButton'
+import { UpdateSteps } from './UpdateSteps'
+import { ABOUT, changesUrl, runs, short, type AboutSentinel, type Build, type Found } from './about'
 
 /** So many changes are listed; GitHub has the rest. */
 const LISTED = 8
 
 /** Whether there is a newer Sentinel, and what is new in it. */
-export function UpdateCard({ about, updates }: { about: AboutSentinel; updates: NonNullable<AboutSentinel['updates']> }) {
+export function UpdateCard({ about, updates, away }: { about: AboutSentinel; updates: NonNullable<AboutSentinel['updates']>; away: boolean }) {
   const client = useQueryClient()
   const guard = useStepUp()
   const refresh = () => client.invalidateQueries({ queryKey: ABOUT })
@@ -28,14 +30,26 @@ export function UpdateCard({ about, updates }: { about: AboutSentinel; updates: 
         <p className="text-sm">Somebody built this Sentinel themselves, so it cannot be compared with the published one.</p>
       </Card>
     )
+  const { progress } = updates
+  if (progress && runs(progress))
+    return (
+      <Card title="Updates">
+        <UpdateSteps progress={progress} away={away} />
+      </Card>
+    )
   return (
     <Card title="Updates">
+      {progress && <UpdateSteps progress={progress} away={away} />}
       {updates.newer ? (
-        <Newer mine={about.build} newer={updates.newer} />
+        <>
+          <Newer mine={about.build} newer={updates.newer} />
+          {updates.button !== null && <UpdateButton ready={updates.button} />}
+        </>
       ) : updates.checked_at ? (
         <Chip kind="ok">✓ This is the newest Sentinel</Chip>
       ) : (
-        !updates.error && <p className="text-sm">Sentinel has not looked for a newer version yet.</p>
+        !updates.error &&
+        !progress && <p className="text-sm">Sentinel has not looked for a newer version yet.</p>
       )}
       {updates.error && <p className="mt-3 text-sm text-warn">▲ The last look for a newer version failed. {updates.error}</p>}
       <div className="mt-4 flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t border-line/60 pt-3 text-sm text-muted">
