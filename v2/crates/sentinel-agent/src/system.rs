@@ -11,7 +11,7 @@ use crate::sample::Point;
 mod disks;
 #[cfg(target_os = "linux")]
 mod linux;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 mod services;
 #[cfg(windows)]
 mod windows;
@@ -39,7 +39,6 @@ pub struct Word {
 }
 
 impl Word {
-    #[cfg(target_os = "linux")]
     pub fn of(metric: Metric, instance: &str, text: &str) -> Self {
         Self {
             metric,
@@ -87,14 +86,14 @@ pub struct Card {
 pub struct System {
     /// What could not be read the last time, so that the log says it once.
     failing: BTreeSet<&'static str>,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     services: services::Services,
 }
 
 impl System {
     /// Somebody waits for how things are right now.
     pub fn hurry(&mut self) {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         self.services.hurry();
     }
 

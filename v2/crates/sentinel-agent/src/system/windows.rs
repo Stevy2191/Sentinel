@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::io;
+use std::time::Instant;
 
 use sentinel_core::agent::catalog;
 use sentinel_winapi::{CpuTimes, DiskCounters, NetworkCard, Volume};
@@ -29,6 +30,9 @@ pub fn read(system: &mut System, out: &mut Snapshot) {
     add(system.try_read("the volumes", sentinel_winapi::volumes().map(volumes)));
     let processes = sentinel_winapi::processes().map(|n| vec![Point::new(catalog::PROCESSES, f64::from(n))]);
     add(system.try_read("the processes", processes));
+
+    let services = system.services.read(Instant::now());
+    out.words = system.try_read("the services", services).unwrap_or_default();
 
     out.disks = sentinel_winapi::disks()
         .into_iter()
@@ -146,6 +150,13 @@ mod tests {
             now.disks.values().any(|d| d.done > 0 && d.busy_ms > 0),
             "{:?}",
             now.disks
+        );
+        assert!(
+            now.words
+                .iter()
+                .any(|w| w.metric == catalog::SERVICE_STATE && w.text == "running"),
+            "{:?}",
+            now.words
         );
         assert!(now.cards.values().any(|c| c.in_bytes > 0), "{:?}", now.cards);
     }
