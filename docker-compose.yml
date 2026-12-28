@@ -115,6 +115,10 @@ services:
       NTFY_AUTH_TOKEN: ${NTFY_AUTH_TOKEN:-}
       WEBHOOK_URL: ${WEBHOOK_URL:-}
       NOTIFICATION_SECRET_KEY: ${NOTIFICATION_SECRET_KEY:-}
+      # When JWT_SECRET or NOTIFICATION_SECRET_KEY is empty, the backend
+      # generates one on first start and keeps it here (volume below), so
+      # sessions and stored credentials survive restarts.
+      SECRETS_DIR: /var/lib/sentinel/secrets
       # Tuning knobs that previously had no way in from .env.
       DEFAULT_CHECK_INTERVAL: ${DEFAULT_CHECK_INTERVAL:-30}
       REPORT_WORKERS: ${REPORT_WORKERS:-2}
@@ -130,7 +134,11 @@ services:
       # container.
       HOST_DISK_PATH: ${HOST_DISK_PATH:-/app/migrations}
     ports:
-      - "${BACKEND_PORT:-3001}:3001"
+      # Loopback only by default: browsers and agents reach the API through
+      # the frontend (/api, /agent, /scripts), which sets a clean client
+      # address. Set BACKEND_BIND=0.0.0.0 only if agents must report to this
+      # port directly, and then also set TRUSTED_PROXIES.
+      - "${BACKEND_BIND:-127.0.0.1}:${BACKEND_PORT:-3001}:3001"
     volumes:
       - ./backend/migrations:/app/migrations
       # Generated report PDFs, kept on the host so they survive a container
@@ -141,6 +149,10 @@ services:
       # restrictive permissions the backend sets instead of inheriting whatever
       # the host directory allows.
       - sentinel_backups:/var/lib/sentinel/backups
+      # Generated secrets (JWT signing secret, encryption key). Losing this
+      # volume logs everyone out and makes stored credentials unreadable, so
+      # back it up alongside the database backups.
+      - sentinel_secrets:/var/lib/sentinel/secrets
     # CAP_NET_RAW lets the backend open raw ICMP sockets for ping monitor
     # checks and network discovery scans. Without it, both fall back to
     # unprivileged ICMP (if the host's ping_group_range allows it) or a TCP
@@ -181,6 +193,11 @@ services:
       # braces rather than the only thing keeping the frontend alive.
       backend:
         condition: service_healthy
+    environment:
+      # Reverse proxies in front of Sentinel (e.g. Nginx Proxy Manager,
+      # cloudflared), comma-separated IPs or CIDRs. Their X-Forwarded-For is
+      # trusted to find the real client address; nobody else's is.
+      UPSTREAM_PROXIES: ${UPSTREAM_PROXIES:-}
     ports:
       - "${FRONTEND_PORT:-3000}:80"
     restart: unless-stopped
@@ -226,4 +243,6 @@ volumes:
   # keep their restrictive permissions and are not readable by whoever happens
   # to own the host directory.
   sentinel_backups:
+  # Server-generated secrets; see SECRETS_DIR above.
+  sentinel_secrets:
   postgres_data:

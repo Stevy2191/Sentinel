@@ -7,8 +7,7 @@ firewalls, Wi-Fi, UPSes, Linux and Windows servers, websites and business servic
 one place, with alerts that reach the right person and reports you can hand to
 leadership.
 
-[![CI](https://github.com/Stevy2191/Sentinel/actions/workflows/ci.yml/badge.svg)](https://github.com/Stevy2191/Sentinel/actions/workflows/ci.yml)
-[![v2 (Rust)](https://github.com/Stevy2191/Sentinel/actions/workflows/v2.yml/badge.svg?branch=v2)](https://github.com/Stevy2191/Sentinel/actions/workflows/v2.yml)
+[![v2 (Rust)](https://github.com/Stevy2191/Sentinel/actions/workflows/v2.yml/badge.svg?branch=main)](https://github.com/Stevy2191/Sentinel/actions/workflows/v2.yml)
 ![Status: in development](https://img.shields.io/badge/status-in%20development-orange)
 ![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)
 
@@ -20,23 +19,21 @@ working through templates. One central server does the polling; a small Rust age
 each Linux or Windows server pushes its data in. It runs on your own hardware, and works
 just as well for a homelab as for a multi-site organization.
 
-> **Sentinel 2 is being built now, on the [`v2`](https://github.com/Stevy2191/Sentinel/tree/v2)
-> branch.** The core (phase 1) is built, and its screenshots here show the real app with
-> made-up sample data. Pages that arrive in later phases are shown as design previews and
-> labeled that way. The current release is Sentinel 1 (Go) on
-> `main`: see **[GETTING_STARTED.md](GETTING_STARTED.md)** and the
-> **[Sentinel 1 README](docs/README-v1.md)**.
+> **This is Sentinel 2, still in development.** It has been on `main` since December 2026.
+> The screenshots show the real app with made-up sample data; pages that arrive in later
+> phases are shown as design previews and labeled that way. Do not open it to the internet
+> yet: its security testing before production is still to come. Sentinel 1 (Go) gets no
+> more updates; its code is on the [`v1`](https://github.com/Stevy2191/Sentinel/tree/v1)
+> branch.
 
 ## Download
 
-There is no Sentinel 2 release yet. It will ship as a Docker Compose stack
-(server, web UI, PostgreSQL with TimescaleDB); `.deb` and `.rpm` packages that run
-the server without Docker are planned for later. Agents come as a
-Windows installer and Linux packages. Progress
-by phase is in the **[plan](v2/docs/plan.md)**.
-
-Sentinel 1 is available today: **[GETTING_STARTED.md](GETTING_STARTED.md)** has the
-install steps.
+**[Install with Docker Compose](v2/help/install-with-docker-compose.md)**: the server, its
+web UI and PostgreSQL with TimescaleDB, in about 15 minutes. There is no numbered release
+yet; the image `edge` is the newest state of `main`. The agents for Linux and Windows come
+with it (**Hosts > Add host > Server**). `.deb` and `.rpm` packages that run the server
+without Docker are planned for later. Progress by phase is in the
+**[plan](v2/docs/plan.md)**.
 
 ## Your first device in five steps
 
@@ -160,7 +157,7 @@ Report security problems privately: see [SECURITY.md](SECURITY.md).
 ## Building from source
 
 ```sh
-git clone -b v2 https://github.com/Stevy2191/Sentinel
+git clone https://github.com/Stevy2191/Sentinel
 cd Sentinel/v2
 cargo build --release          # server and agent
 cd web && npm ci && npm run build
@@ -178,7 +175,7 @@ contributors are in **[v2/README.md](v2/README.md)** and **[v2/CLAUDE.md](v2/CLA
 | [v2/README.md](v2/README.md) | The Rust workspace and web UI layout, and how to run the checks |
 | [v2/CLAUDE.md](v2/CLAUDE.md) | Build rules for everyone working on Sentinel 2 |
 | [v2/spikes/README.md](v2/spikes/README.md) | Phase 0 findings on the SNMP, flow and syslog libraries |
-| [GETTING_STARTED.md](GETTING_STARTED.md) | Installing and running Sentinel 1 (the current release) |
+| [GETTING_STARTED.md](GETTING_STARTED.md) | Installing Sentinel 1, which gets no more updates |
 | [docs/README-v1.md](docs/README-v1.md) | Sentinel 1 features, API and deployment |
 | [SECURITY.md](SECURITY.md) | Reporting a vulnerability privately |
 

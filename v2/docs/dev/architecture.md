@@ -1,6 +1,6 @@
 # Architecture (developer notes)
 
-What runs today, on the `v2` branch. The full design, with the parts of
+What runs today, on `main`. The full design, with the parts of
 later phases, is under "Architecture" in `v2/docs/plan.md`.
 
 ## The big picture

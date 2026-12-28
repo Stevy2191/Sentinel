@@ -42,8 +42,8 @@ from the Proxmox host and is the simpler choice.
 
 ```
 mkdir -p ~/sentinel && cd ~/sentinel
-curl -fsSLO https://raw.githubusercontent.com/Stevy2191/Sentinel/v2/v2/deploy/compose.yaml
-curl -fsSL https://raw.githubusercontent.com/Stevy2191/Sentinel/v2/v2/deploy/example.env -o .env
+curl -fsSLO https://raw.githubusercontent.com/Stevy2191/Sentinel/main/v2/deploy/compose.yaml
+curl -fsSL https://raw.githubusercontent.com/Stevy2191/Sentinel/main/v2/deploy/example.env -o .env
 chmod 600 .env
 ```
 

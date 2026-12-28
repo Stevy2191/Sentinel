@@ -110,6 +110,33 @@ function expect(what: string, is: boolean, text: string) {
   if (!is) throw new Error(`${what}:\n${text}`)
 }
 
+const REMOVE =
+  'if command -v dpkg > /dev/null && dpkg -s sentinel-agent > /dev/null 2>&1; then dpkg -P sentinel-agent; elif rpm -q sentinel-agent; then rpm -e sentinel-agent; else systemctl disable --now sentinel-agent; fi >&2'
+
+/** Needs a machine with a UUID of its own. */
+async function copiedAndInstalledAgain(sh: Shell, get: string, host: number | undefined) {
+  type Seen = { id: number; state: string; reason: string; host: { id: number } | null }
+  const wait = async (what: string, is: (all: Seen[]) => boolean) => {
+    for (let i = 0; ; i++) {
+      const all = await c.call<Seen[]>('GET', '/agents')
+      if (is(all)) return all
+      if (i > 60) throw new Error(`${what}:\n${JSON.stringify(all)}`)
+      await sleep(1000)
+    }
+  }
+  // As if this were a clone: its key was made on another machine.
+  sh('echo 11111111-2222-4333-8444-555555555555 > /var/lib/sentinel-agent/agent.machine && systemctl restart sentinel-agent')
+  const all = await wait('a copy asks', (all) => all.some((a) => a.state === 'waiting' && a.reason === 'copy'))
+  expect('the original stays trusted', all.some((a) => a.state === 'trusted' && a.host?.id === host), JSON.stringify(all))
+  // Installed again with nothing left: the same host, and nobody is asked. The
+  // original said goodbye when it stopped.
+  sh(`${REMOVE}; rm -rf /var/lib/sentinel-agent /etc/sentinel-agent`)
+  const { token } = await c.call<{ token: string }>('POST', '/agents/tokens', { name: 'Trial again', folder_id: 1, max_uses: 1, hours: 1 })
+  const said = sh(`${get} | sh -s -- --token ${token}`)
+  expect('installed again', said.includes('This host reports to Sentinel.'), said)
+  await wait('it has its host back', (all) => all.some((a) => a.state === 'trusted' && a.host?.id === host) && all.some((a) => a.reason === 'replaced'))
+}
+
 for (const system of wanted) {
   console.log(`== ${system}`)
   const { sh, stop } = await start(system)
@@ -159,7 +186,12 @@ for (const system of wanted) {
     const checks = items.map((s) => `${s.name}: ${s.state} ${s.output}`).join('\n')
     expect('its checks', wants.every((n) => items.some((s) => s.name === n)), checks)
     console.log(checks)
-    sh('if command -v dpkg > /dev/null && dpkg -s sentinel-agent > /dev/null 2>&1; then dpkg -P sentinel-agent; elif rpm -q sentinel-agent; then rpm -e sentinel-agent; else systemctl disable --now sentinel-agent; fi >&2')
+    // Only root may read which machine this is, and in a container it would be
+    // the one below.
+    const uuid = sh('cat /run/sentinel-agent/machine-uuid 2>/dev/null || true').trim()
+    expect('its UUID', (uuid !== '') === (system === 'here'), uuid)
+    if (system === 'here') await copiedAndInstalledAgain(sh, get, mine[0]?.host?.id)
+    sh(REMOVE)
     expect('stopped', sh('systemctl is-active sentinel-agent || true').trim() !== 'active', '')
     if (OLD) expect('the agent of Sentinel 1 still runs', oldRuns(), '')
     await c.call('DELETE', `/hosts/${mine[0]?.host?.id}`)

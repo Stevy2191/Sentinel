@@ -13,10 +13,10 @@ phase 1 page has its Help article, and the owner signs off a sandbox deploy.
 
 1. Read `v2/CLAUDE.md`, then this file.
 2. Pick the first task whose status is `todo` and whose "Needs" are all
-   `done`. Check the open PRs into `v2` first: a PR titled `P1-XX ...` means
+   `done`. Check the open PRs into `main` first: a PR titled `P1-XX ...` means
    someone already has it.
-3. Branch from `v2` as `p1/<task-id>-<short-name>` (e.g. `p1/a1-database`).
-   Open a draft PR into `v2` titled `P1-XX: <task name>` early, so others see it.
+3. Branch from `main` as `p1/<task-id>-<short-name>` (e.g. `p1/a1-database`).
+   Open a draft PR into `main` titled `P1-XX: <task name>` early, so others see it.
 4. Do the task, including its tests and its Help article or dev notes.
    CI must be green.
 5. In the same PR, set the task's status below to `done` and add one line

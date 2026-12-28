@@ -35,7 +35,7 @@ export function LetIn({ agent }: { agent: Agent }) {
           </Button>
         </>
       ) : (
-        <Button size="sm" aria-label={`Approve ${name}`} onClick={() => setOpen('any')}>
+        <Button size="sm" aria-label={`Approve ${name}`} onClick={() => setOpen(agent.reason === 'copy' ? 'new' : 'any')}>
           Approve…
         </Button>
       )}

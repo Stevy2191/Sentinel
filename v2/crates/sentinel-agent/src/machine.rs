@@ -1,19 +1,21 @@
 //! Which machine this is: what the server matches with a host.
 
 use std::net::{IpAddr, ToSocketAddrs, UdpSocket};
+#[cfg(target_os = "linux")]
 use std::path::Path;
 
 use sentinel_core::agent::messages::{Machine, Os};
 
-/// The machine's UUID, written here by the installer: on Linux only root may
-/// read it, and the agent is not root.
+/// The machine's UUID, written here before each start of the service
+/// (`package/which-machine.sh`): on Linux only root may read it, and the agent
+/// is not root.
 #[cfg(target_os = "linux")]
-const UUID: &str = "machine-uuid";
+const UUID: &str = "/run/sentinel-agent/machine-uuid";
 
 /// What can be found out. Nothing here is needed to start; the server asks a
 /// person when it is too little.
 #[cfg(target_os = "linux")]
-pub fn this(state: &Path) -> Machine {
+pub fn this() -> Machine {
     let line = |path: &str| {
         std::fs::read_to_string(path)
             .map(|t| t.trim().to_owned())
@@ -22,7 +24,7 @@ pub fn this(state: &Path) -> Machine {
     let release = std::fs::read_to_string("/etc/os-release")
         .or_else(|_| std::fs::read_to_string("/usr/lib/os-release"))
         .unwrap_or_default();
-    let uuid = std::fs::read_to_string(state.join(UUID))
+    let uuid = std::fs::read_to_string(UUID)
         .or_else(|_| std::fs::read_to_string("/sys/class/dmi/id/product_uuid"))
         .ok()
         .map(|t| t.trim().to_owned())
@@ -40,7 +42,7 @@ pub fn this(state: &Path) -> Machine {
 }
 
 #[cfg(windows)]
-pub fn this(_state: &Path) -> Machine {
+pub fn this() -> Machine {
     use winreg::RegKey;
     use winreg::enums::HKEY_LOCAL_MACHINE;
 
@@ -223,6 +225,6 @@ mod tests {
 
     #[test]
     fn this_machine_has_a_name() {
-        assert!(!this(Path::new("/nonexistent")).hostname.is_empty());
+        assert!(!this().hostname.is_empty());
     }
 }

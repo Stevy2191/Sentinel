@@ -94,7 +94,7 @@ pub struct AgentView {
     pub state: String,
     /// Why. Waiting: `no_token`, `unknown_token`, `revoked_token`,
     /// `used_token`, `expired_token`, `wrong_address`, `same_name`,
-    /// `same_address`, `host_has_agent`, `several_hosts`, `other_host`, `no_name` or `clone`.
+    /// `same_address`, `host_has_agent`, `several_hosts`, `other_host`, `no_name`, `copy` or `clone`.
     /// Renew: `clone` or `asked`. Revoked: `by_person` or `replaced`.
     pub reason: String,
     /// RFC 3339, UTC.

@@ -191,14 +191,22 @@ func (s *AuthService) ResetUserPassword(ctx context.Context, userID uuid.UUID, n
 	if err != nil {
 		return fmt.Errorf("hashing password: %w", err)
 	}
-	result := s.db.WithContext(ctx).Model(&models.User{}).
-		Where("id = ?", userID).
-		Updates(map[string]interface{}{"password_hash": string(hash), "updated_at": time.Now()})
-	if result.Error != nil {
-		return fmt.Errorf("resetting password for %s: %w", userID, result.Error)
-	}
-	if result.RowsAffected == 0 {
-		return fmt.Errorf("user %s not found: %w", userID, gorm.ErrRecordNotFound)
+	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		result := tx.Model(&models.User{}).
+			Where("id = ?", userID).
+			Updates(map[string]interface{}{"password_hash": string(hash), "updated_at": time.Now()})
+		if result.Error != nil {
+			return fmt.Errorf("resetting password for %s: %w", userID, result.Error)
+		}
+		if result.RowsAffected == 0 {
+			return fmt.Errorf("user %s not found: %w", userID, gorm.ErrRecordNotFound)
+		}
+		// A reset ends the user's sessions and clears any lockout.
+		return tx.Exec(`UPDATE users SET token_version = token_version + 1,
+			failed_login_count = 0, login_locked_until = NULL WHERE id = ?`, userID).Error
+	})
+	if err != nil {
+		return err
 	}
 	s.logger.Printf("[users] password reset for %s", userID)
 	return nil
@@ -219,13 +227,11 @@ func (s *AuthService) ChangeUserRole(ctx context.Context, userID uuid.UUID, newR
 	if !models.ValidRole(newRole) {
 		return errors.New("role must be 'admin' or 'user'")
 	}
-	result := s.db.WithContext(ctx).Model(&models.User{}).
-		Where("id = ?", userID).
-		Updates(map[string]interface{}{
-			"role":       newRole,
-			"is_admin":   newRole == models.RoleAdmin,
-			"updated_at": time.Now(),
-		})
+	// A role change ends the user's sessions so no token carries the old
+	// role; the user signs in again with the new one.
+	result := s.db.WithContext(ctx).Exec(
+		`UPDATE users SET role = ?, is_admin = ?, token_version = token_version + 1, updated_at = ? WHERE id = ?`,
+		newRole, newRole == models.RoleAdmin, time.Now().UTC(), userID)
 	if result.Error != nil {
 		return fmt.Errorf("changing role for %s: %w", userID, result.Error)
 	}
