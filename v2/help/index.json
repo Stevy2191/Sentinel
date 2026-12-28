@@ -13,6 +13,7 @@
     ["install-the-agent", "how-to"],
     ["agent-group-policy", "how-to"],
     ["server-checks", "how-to"],
+    ["files-and-folders", "how-to"],
     ["docker", "how-to"],
     ["agents", "how-to"],
     ["discovery", "how-to"],

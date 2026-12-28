@@ -65,6 +65,7 @@ const GROUPS: Array<{ title: string; is: RegExp }> = [
   { title: 'CPU, memory and storage', is: /^(cpu|memory|storage|swap|load|disk)/ },
   { title: 'Containers', is: /^containers?_/ },
   { title: 'Services', is: /^services?_/ },
+  { title: 'Files and folders', is: /^file_/ },
   { title: 'Network', is: /^network_/ },
   { title: 'Environment and parts', is: /^(temperature|fan|part_|voltage|current|humidity|watts|airflow)/ },
 ]

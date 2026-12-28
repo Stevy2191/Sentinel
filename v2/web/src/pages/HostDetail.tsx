@@ -223,6 +223,7 @@ function Detail({ host }: { host: Host }) {
             error={services.error}
             onRetry={() => void services.refetch()}
             onAdd={onAdd}
+            addAt={isServer && mayEdit ? `/hosts/${host.id}/checks/new` : undefined}
             links={isServer && <ServerLinks host={host.id} changes={changes} onTab={setTab} onSnmp={onSnmp} snmp={!!device} />}
           />
         )}
