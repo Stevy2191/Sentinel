@@ -114,6 +114,41 @@ needs the internet.
   an empty server. CI runs it with the image that it has built
   (`v2-image.yml`).
 
+### Signed releases (P5-C3)
+
+A server hands out the packages, but does not vouch for them: whoever breaks into
+it could put others there. So the image has `release.txt` beside them, a list of
+their SHA-256 and a number that goes up, and `release.sig`, which signs it with a
+key that no server has. `sentinel-core::agent::release` reads both, and the agent
+only installs by itself what one of the `RELEASE_KEYS` in it signed (C4). The first
+install goes by HTTPS and the command that a person ran.
+
+- The private key is the secret `AGENT_RELEASE_KEY` of the GitHub repository, with a
+  copy that the owner keeps somewhere safe. `v2-image.yml` signs on a push to `v2`
+  only. Who can push there, or change the secret, can send programs to the hosts, so
+  the GitHub account needs its second step.
+- An image that someone builds alone is not signed. Its agents work, and are
+  updated with the install command.
+- `sentinel-agent release FOLDER` says whether the files in a folder are signed and
+  complete. `scripts/sign-agent-release.sh` signs.
+- The list also has the programs inside the packages (`linux-amd64/sentinel-agent`),
+  so that a server can tell which agents are older than its own.
+
+**A new key**: on any Linux machine,
+`openssl genpkey -algorithm ed25519 -out release-key.pem` makes it. The public half
+is `openssl pkey -in release-key.pem -pubout -outform DER | tail -c 32 | base64 |
+tr '+/' '-_' | tr -d '='`.
+
+**To replace it**, for example every few years:
+
+1. Add the new public half to `RELEASE_KEYS`, and the new key as the secret
+   `AGENT_RELEASE_KEY_NEXT`. Releases have two signatures now.
+2. When every agent has this version, move the new key to `AGENT_RELEASE_KEY`,
+   delete the other secret and take the old public half out.
+
+If the key was stolen, take the old public half out at once instead, and update the
+agents with the install command.
+
 ### The installer for Windows (P5-C2)
 
 `crates/sentinel-agent/package/windows.wxs`. `scripts/package-agent-windows.sh` makes

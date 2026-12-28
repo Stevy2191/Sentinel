@@ -8,6 +8,7 @@
 pub mod catalog;
 pub mod frame;
 pub mod messages;
+pub mod release;
 pub mod token;
 
 pub use frame::{FrameError, Header, KeyPair, PublicKey, Unverified, Verified, open_answer, seal};

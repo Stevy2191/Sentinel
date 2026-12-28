@@ -19,6 +19,8 @@ const HELP: &str = "
       Linux: whether it reports the containers of Docker. Off at first.
   sentinel-agent run [--config FILE] [--state FOLDER]
       Works until it is stopped (Ctrl+C). This is what the service starts.
+  sentinel-agent release FOLDER
+      Whether the release of the agent in this folder is Sentinel's own.
   sentinel-agent version
 ";
 
@@ -42,6 +44,7 @@ fn main() -> ExitCode {
         #[cfg(unix)]
         ["docker", on @ ("on" | "off")] => docker(*on == "on"),
         ["setup", rest @ ..] => setup(rest),
+        ["release", folder] => release(folder.as_ref()),
         #[cfg(windows)]
         ["service"] => windows::service(),
         ["run", rest @ ..] => match paths(rest) {
@@ -95,6 +98,22 @@ fn setup(mut args: &[&str]) -> ExitCode {
         Ok(()) => {
             #[cfg(windows)]
             windows::start_again();
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("{e:#}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn release(folder: &std::path::Path) -> ExitCode {
+    match sentinel_agent::release::check(folder, &sentinel_core::agent::release::keys()) {
+        Ok(release) => {
+            println!(
+                "Release {} of the agent, version {}, is signed and complete.",
+                release.number, release.version
+            );
             ExitCode::SUCCESS
         }
         Err(e) => {
