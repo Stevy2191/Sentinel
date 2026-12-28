@@ -1,16 +1,13 @@
 import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
-import { api } from '../api/client'
 import { can, useMe } from '../auth/session'
 import { EmptyState } from '../feedback/EmptyState'
 import { ErrorState } from '../feedback/ErrorState'
-import { LIVE } from '../live/live'
 import { SeverityBadge } from '../status/SeverityBadge'
 import { TONES, type Tone } from '../status/states'
 import { Time } from '../time/Time'
 import { Button, Card, cx } from '../ui'
 import { TriggerDialog } from './TriggerDialog'
-import type { Trigger } from './triggers'
+import { useTriggers, type Trigger } from './triggers'
 
 function look(t: Trigger): { icon: string; word: string; tone: Tone } {
   if (!t.enabled) return { icon: '⊘', word: 'OFF', tone: 'muted' }
@@ -31,13 +28,7 @@ interface TriggersTabProps {
 export function TriggersTab({ host, services, only }: TriggersTabProps) {
   const mayEdit = can(useMe(), 'inventory.edit')
   const [open, setOpen] = useState<Trigger | 'new' | null>(null)
-  const triggers = useQuery({
-    queryKey: ['host', host, 'triggers'],
-    queryFn: ({ signal }) => api<Trigger[]>('GET', `/hosts/${host}/triggers`, undefined, signal),
-    meta: LIVE,
-    // Looked at every 30 s; what they saw is no change that is announced.
-    refetchInterval: 30_000,
-  })
+  const triggers = useTriggers(host)
   const list = triggers.data?.filter((t) => only === undefined || t.service === only)
   if (only !== undefined && !list?.length) return null
   if (triggers.isPending) return <div className="h-40 animate-pulse rounded-xl bg-raised" />
