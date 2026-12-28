@@ -35,7 +35,7 @@ sh setup.sh
 
 Does it say that Docker does not answer? Put `sudo` before `sh`.
 
-The script asks how people and servers will reach Sentinel:
+The script asks where to install, and offers the folder you are in. Then it asks how people and servers will reach Sentinel:
 
 | Choice | When |
 |---|---|
@@ -43,7 +43,7 @@ The script asks how people and servers will reach Sentinel:
 | **2. Caddy, next to Sentinel** | You have no proxy. HTTPS with a certificate that each computer and server has to trust once |
 | **3. Only http** | A quick look. Nothing is encrypted, and agents cannot be installed on servers |
 
-It puts its files in `~/sentinel`, starts Sentinel and its database, and shows the address
+It starts Sentinel and its database, and shows the address
 and a **setup code**. Run it again to choose something else; your data and settings stay.
 
 The full guide, with Proxmox, proxy settings and an install without the script, is
@@ -54,8 +54,9 @@ The full guide, with Proxmox, proxy settings and an install without the script, 
 
 ### Update
 
+In the folder of Sentinel (`docker compose ls` shows it):
+
 ```sh
-cd ~/sentinel
 docker compose pull
 docker compose up -d
 ```

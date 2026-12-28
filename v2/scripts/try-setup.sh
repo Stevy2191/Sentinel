@@ -18,6 +18,7 @@ end() {
   [ "$result" = 0 ] || (cd "$dir" && docker compose logs --tail 40)
   docker rm -f try-setup-proxy > /dev/null 2>&1 || true
   (cd "$dir" && docker compose down -v > /dev/null 2>&1) || true
+  docker volume rm sentinel_caddy-data > /dev/null 2>&1 || true
   rm -rf "$dir"
   exit "$result"
 }
@@ -32,8 +33,37 @@ get() { curl -fsS --noproxy '*' "$@"; }
 # The address that Sentinel puts in the command for a new agent.
 thinks() { get "$@" | sed -n "s/^server='\(.*\)'\$/\1/p"; }
 
+# The folder. The answers come from a terminal; the wrong address ends it before
+# anything is installed.
+asks() {
+  from="$1" answers="$2" expected="$3"
+  printf "== in %s, answers %s\n" "$from" "$answers"
+  (cd "$from" && printf '%b' "$answers" | HOME="$dir/home" script -qec "sh '$setup' --https proxy --proxy wrong" /dev/null > "$dir/said") || true
+  has "You are in $from" "$dir/said"
+  has "$expected" "$dir/said"
+}
+mkdir -p "$dir/home" "$dir/here" "$dir/other"
+asks "$dir/here" '\n' "Sentinel's files are in $dir/here"
+asks "$dir/here" "$dir/new/one\n" "Sentinel's files are in $dir/new/one"
+# shellcheck disable=SC2088  # The script has to understand it.
+asks "$dir/here" '~/two\n' "Sentinel's files are in $dir/home/two"
+asks "$dir/home" '\n' "Sentinel's files are in $dir/home/sentinel"
+echo 'name: blog' > "$dir/other/docker-compose.yml"
+asks "$dir/other" '\n' 'something else'
+if [ "$(id -u)" != 0 ]; then
+  sudo mkdir "$dir/roots" "$dir/full"
+  sudo touch "$dir/roots/setup.sh" "$dir/full/theirs"
+  asks "$dir/roots" '\nn\n' 'Nothing was changed.'
+  asks "$dir/roots" '\ny\n' "Sentinel's files are in $dir/roots"
+  is 'owner' "$(stat -c %u "$dir/roots")" "$(id -u)"
+  asks "$dir/full" '\n' 'Run this as root'
+  sudo rm -r "$dir/roots" "$dir/full"
+fi
+
 run --https none
 has 'Setup code: ' "$dir/said"
+asks "$dir/other" '\n' "Sentinel is installed in $dir already."
+has "Sentinel's files are in $dir" "$dir/said"
 get http://127.0.0.1:3101/health > /dev/null
 is 'published on' "$(docker port sentinel-sentinel-1 3101 | sed -n 1p)" 0.0.0.0:3101
 password="$(grep '^POSTGRES_PASSWORD=' "$dir/.env")"
@@ -41,6 +71,18 @@ is 'length of the password' "${#password}" 82
 is 'rights of .env' "$(stat -c %a "$dir/.env")" 600
 is 'http address' "$(thinks http://127.0.0.1:3101/install.sh)" http://127.0.0.1:3101
 is 'a header from anybody' "$(thinks -H 'X-Forwarded-Proto: https' http://127.0.0.1:3101/install.sh)" http://127.0.0.1:3101
+
+# Moved to another folder: the same data, and Docker knows the new place.
+old="$(docker inspect sentinel-sentinel-1 -f '{{.Id}}')"
+mkdir "$dir/moved"
+mv "$dir/.env" "$dir/compose.yaml" "$dir/moved/"
+top="$dir" dir="$dir/moved"
+run --https none
+is 'the folder' "$(docker inspect sentinel-sentinel-1 -f '{{index .Config.Labels "com.docker.compose.project.working_dir"}}')" "$dir"
+[ "$(docker inspect sentinel-sentinel-1 -f '{{.Id}}')" != "$old" ]
+is password "$(grep '^POSTGRES_PASSWORD=' "$dir/.env")" "$password"
+mv "$dir/.env" "$dir/compose.yaml" "$top/"
+dir="$top"
 
 echo 'LOG_LEVEL=debug' >> "$dir/.env"
 run --https caddy --name sentinel.example.org
@@ -92,6 +134,6 @@ rm "$dir/compose.override.yaml"
 # Without the password the database that is there cannot be opened.
 mv "$dir/.env" "$dir/env"
 refuses --https none
-has 'another folder' "$dir/said"
+has 'where Sentinel is now' "$dir/said"
 mv "$dir/env" "$dir/.env"
 echo "All of it works."

@@ -30,7 +30,7 @@ sh setup.sh [--https proxy|caddy|none] [--proxy here|docker|ADDRESS] [--name NAM
   --https caddy   Install Caddy next to Sentinel, with a certificate it makes itself.
                   --name is the name or IP address that people type for Sentinel
   --https none    Only http. Agents cannot be installed then
-  --dir           The folder for Sentinel's files (~/sentinel)
+  --dir           The folder for Sentinel's files
 
 It asks for what you leave out.
 END
@@ -76,6 +76,73 @@ is_name() {
 # The container of Caddy that runs beside Sentinel; with -a also one that stopped.
 caddy() {
   docker ps -q "$@" --filter label=com.docker.compose.project=sentinel --filter label=com.docker.compose.service=caddy
+}
+
+# The folder that Docker remembers for the Sentinel that is on this machine already.
+installed() {
+  id="$(docker ps -aq --filter label=com.docker.compose.project=sentinel --filter label=com.docker.compose.service=sentinel | head -n 1)"
+  [ -n "$id" ] || return 0
+  docker inspect "$id" -f '{{index .Config.Labels "com.docker.compose.project.working_dir"}}'
+}
+
+choose_folder() {
+  home="$HOME"
+  [ -z "${SUDO_USER:-}" ] || home="$(getent passwd "$SUDO_USER" | cut -d: -f6)"
+  suggested="$(installed)"
+  # It may have been moved since.
+  [ -e "$suggested/compose.yaml" ] || suggested=''
+  echo
+  echo "You are in $PWD"
+  if [ -n "$suggested" ]; then
+    echo "Sentinel is installed in $suggested already."
+  elif [ "$PWD" = "$home" ] || [ "$PWD" = / ]; then
+    # Not loose among everything else.
+    suggested="$home/sentinel"
+  else
+    suggested="$PWD"
+  fi
+  echo "Where should Sentinel's files go? Press Enter for the folder in brackets, or type another."
+  ask "Folder [$suggested]: "
+  dir="${answer:-$suggested}"
+  case "$dir" in
+    \~) dir="$home" ;;
+    \~/*) dir="$home/${dir#??}" ;;
+  esac
+}
+
+# Goes to the folder, and makes it first if it is not there.
+open_folder() {
+  case "$dir" in
+    /*) ;;
+    *) dir="$PWD/$dir" ;;
+  esac
+  [ -d "$dir" ] || [ ! -e "$dir" ] || stop "$dir is a file, not a folder."
+  if [ ! -d "$dir" ] && mkdir -p "$dir" 2> /dev/null; then
+    [ -z "${SUDO_UID:-}" ] || chown "$SUDO_UID:${SUDO_GID:-$SUDO_UID}" "$dir"
+  fi
+  if [ ! -d "$dir" ] || [ ! -w "$dir" ]; then
+    # Only a folder for Sentinel changes hands, never one with other things in it.
+    others="$(find "$dir" -mindepth 1 -maxdepth 1 ! -name setup.sh 2> /dev/null || true)"
+    if [ -n "$others" ] || ! command -v sudo > /dev/null; then
+      stop "You may not write in $dir. Run this as root, with sudo before sh, or choose another folder."
+    fi
+    echo
+    echo "You may not write in $dir."
+    ask "Let sudo make it a folder of yours? [Y/n] "
+    case "$answer" in
+      '' | y | Y | yes | Yes) ;;
+      *) stop "Nothing was changed." ;;
+    esac
+    sudo mkdir -p "$dir" || stop "That did not work. Nothing was installed."
+    sudo chown "$(id -u):$(id -g)" "$dir" || stop "That did not work. Nothing was installed."
+  fi
+  cd "$dir"
+  for file in compose.yaml compose.yml docker-compose.yaml docker-compose.yml; do
+    [ ! -e "$file" ] || grep -qx 'name: sentinel' "$file" \
+      || stop "$PWD already has a $file of something else. Give Sentinel a folder of its own."
+  done
+  [ ! -e .env ] || grep -q '^POSTGRES_PASSWORD=' .env \
+    || stop "$PWD already has a .env of something else. Give Sentinel a folder of its own."
 }
 
 choose() {
@@ -265,25 +332,13 @@ main() {
   docker compose version > /dev/null 2>&1 || stop "This needs the Compose plugin of Docker: https://docs.docker.com/compose/install/linux/"
   docker info > /dev/null 2>&1 || stop "Docker does not answer. Is it running, and may you use it? If not, put sudo before sh."
 
-  if [ -z "$dir" ]; then
-    if grep -qsx 'name: sentinel' compose.yaml; then
-      dir="$PWD"
-    else
-      home="$HOME"
-      [ -z "${SUDO_USER:-}" ] || home="$(getent passwd "$SUDO_USER" | cut -d: -f6)"
-      dir="$home/sentinel"
-    fi
-  fi
-  if [ ! -d "$dir" ]; then
-    mkdir -p "$dir"
-    [ -z "${SUDO_UID:-}" ] || chown "$SUDO_UID:${SUDO_GID:-$SUDO_UID}" "$dir"
-  fi
-  cd "$dir"
+  if [ -z "$dir" ]; then choose_folder; fi
+  open_folder
   echo "Sentinel's files are in $PWD"
 
   # A new password would not open a database that is there already.
   if [ -z "$(setting POSTGRES_PASSWORD)" ] && docker volume inspect sentinel_sentinel-db > /dev/null 2>&1; then
-    stop "Sentinel has a database on this machine already, but its password is not in $PWD/.env. Is Sentinel in another folder? Then add --dir and that folder."
+    stop "Sentinel has a database on this machine already, but its password is not in $PWD/.env. Give the folder where Sentinel is now, or move its files here first."
   fi
 
   choose
@@ -342,7 +397,11 @@ Another program uses port $port on this machine, and Caddy needs it. If that is 
   fi
 
   echo "Starting Sentinel. The first time takes a few minutes."
-  docker compose up -d --wait --wait-timeout 300 || stop "Sentinel did not start. To see why: cd $PWD && docker compose logs"
+  # Docker only learns that the folder was moved when it makes the containers again.
+  before="$(installed)"
+  again=''
+  if [ -n "$before" ] && [ "$before" != "$PWD" ]; then again=--force-recreate; fi
+  docker compose up -d --wait --wait-timeout 300 ${again:+"$again"} || stop "Sentinel did not start. To see why: cd $PWD && docker compose logs"
 
   here="$(hostname -I 2> /dev/null | cut -d' ' -f1)"
   here="${here:-this-machine}"
