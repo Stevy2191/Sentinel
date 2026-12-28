@@ -19,7 +19,5 @@ jobs:
       - uses: actions/checkout@v4
       - name: Look for mistakes in the scripts
         run: shellcheck v2/deploy/setup.sh v2/scripts/try-setup.sh
-      - name: What uses the ports of a web server here
-        run: sudo ss -Hltnp '( sport = :80 or sport = :443 )'
       - name: Set up Sentinel in every way
         run: v2/scripts/try-setup.sh
