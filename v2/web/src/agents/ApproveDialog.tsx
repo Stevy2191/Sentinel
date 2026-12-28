@@ -8,7 +8,7 @@ import { folderPath, useFolders } from '../inventory/queries'
 import { Picker } from '../list/Picker'
 import type { Picked } from '../list/picking'
 import { Button, Modal, Select, TextInput, useToast } from '../ui'
-import { reasonOf, type Agent } from './agents'
+import { placeOf, reasonOf, type Agent } from './agents'
 
 type Place = 'same' | 'new' | 'other'
 
@@ -64,7 +64,7 @@ export function ApproveDialog({ agent, asNew, onClose }: { agent: Agent; asNew?:
       >
         <p>
           {reasonOf(agent.reason).long} {agent.os_name}
-          {agent.address && <>, from {agent.address}</>}. Approve it only if you know this server.
+          {placeOf(agent) && <>, {placeOf(agent)}</>}. Approve it only if you know this server.
         </p>
         <fieldset className="space-y-2">
           <legend className="mb-2 font-medium">Which host is it?</legend>

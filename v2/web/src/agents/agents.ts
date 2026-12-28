@@ -23,7 +23,10 @@ export interface Agent {
   os: 'linux' | 'windows' | 'unknown'
   os_name: string
   version: string
+  /** Where it connects from: behind a router the same for many. */
   address: string | null
+  /** The one the server has itself. */
+  own_address: string | null
   /** Of a copied machine: where the two are. */
   addresses: string[]
   /** The install token it came with. */
@@ -114,8 +117,13 @@ export const looksLike = (a: Pick<Agent, 'state' | 'reason' | 'may_be'>) => (a.s
 
 export function matches(a: Agent, text: string): boolean {
   const find = text.trim().toLowerCase()
-  return [a.host?.name, a.hostname, a.address, a.os_name, a.version].some((x) => x?.toLowerCase().includes(find))
+  return [a.host?.name, a.hostname, a.own_address, a.address, a.os_name, a.version].some((x) => x?.toLowerCase().includes(find))
 }
+
+/** Where a server is, for people who have to know it: its own address, and the
+ * one it connects from when that is another. */
+export const placeOf = (a: Pick<Agent, 'address' | 'own_address'>): string =>
+  a.own_address && a.address && a.own_address !== a.address ? `${a.own_address}, connects from ${a.address}` : (a.own_address ?? a.address ?? '')
 
 /** By the name that the list shows. */
 export const byName = (a: Agent, b: Agent) => (a.host?.name ?? a.hostname).localeCompare(b.host?.name ?? b.hostname, 'en-US', { numeric: true })

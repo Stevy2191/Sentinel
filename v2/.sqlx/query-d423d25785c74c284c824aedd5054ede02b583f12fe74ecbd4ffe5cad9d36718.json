@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO agents\n            (public_key, state, reason, host_id, match_host_id, match_by, version, hostname, os,\n             os_name, kernel, arch, machine_uuid, macs, address, reach)\n         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14::TEXT[]::MACADDR[], $15, $16)\n         RETURNING id",
+  "query": "INSERT INTO agents\n            (public_key, state, reason, host_id, match_host_id, match_by, version, hostname, os,\n             os_name, kernel, arch, machine_uuid, macs, address, reach, own_address)\n         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14::TEXT[]::MACADDR[], $15, $16, $17)\n         RETURNING id",
   "describe": {
     "columns": [
       {
@@ -32,6 +32,7 @@
         "Uuid",
         "TextArray",
         "Inet",
+        "Inet",
         "Inet"
       ]
     },
@@ -39,5 +40,5 @@
       false
     ]
   },
-  "hash": "d3036db479011bab7e9021f9e9670ce8f3a7bca3b601e28a8ee3526d668247b2"
+  "hash": "d423d25785c74c284c824aedd5054ede02b583f12fe74ecbd4ffe5cad9d36718"
 }

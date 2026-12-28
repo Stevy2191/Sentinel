@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { byName, installCommand, isProxmox, lookOf, looksLike, matches, reachable, reasonOf, wgetCommand, windowsCommand, withoutSudo, type Agent } from './agents'
+import { byName, installCommand, isProxmox, lookOf, looksLike, matches, placeOf, reachable, reasonOf, wgetCommand, windowsCommand, withoutSudo, type Agent } from './agents'
 
 const AGENT: Agent = {
   id: 1,
@@ -13,7 +13,8 @@ const AGENT: Agent = {
   os: 'linux',
   os_name: 'Debian GNU/Linux 13 (trixie)',
   version: '2.0.0',
-  address: '10.20.4.11',
+  address: '203.0.113.7',
+  own_address: '10.20.4.11',
   addresses: [],
   token_id: 3,
   first_seen_at: '',
@@ -56,6 +57,13 @@ test('a reason of a newer server is shown as it is', () => {
 test('an agent is found by what the list shows', () => {
   expect(['APP-01', '10.20.4', 'debian', ''].map((t) => matches(AGENT, t))).toEqual([true, true, true, true])
   expect(matches(AGENT, 'web')).toBe(false)
+})
+
+test('where a server is: its own address, and where it connects from', () => {
+  expect(placeOf(AGENT)).toBe('10.20.4.11, connects from 203.0.113.7')
+  expect(placeOf({ own_address: '10.20.4.11', address: '10.20.4.11' })).toBe('10.20.4.11')
+  expect(placeOf({ own_address: null, address: '203.0.113.7' })).toBe('203.0.113.7')
+  expect(placeOf({ own_address: null, address: null })).toBe('')
 })
 
 test('the list is in the order of the names it shows', () => {

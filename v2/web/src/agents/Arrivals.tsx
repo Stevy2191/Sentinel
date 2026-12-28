@@ -3,7 +3,7 @@ import { Time } from '../time/Time'
 import { Card } from '../ui'
 import { Chip } from '../ui/Chip'
 import { LetIn } from './LetIn'
-import { reasonOf, type Agent } from './agents'
+import { placeOf, reasonOf, type Agent } from './agents'
 
 /** The servers that came with the command on this page. */
 export function Arrivals({ agents, several }: { agents: Agent[]; several: boolean }) {
@@ -30,7 +30,7 @@ export function Arrivals({ agents, several }: { agents: Agent[]; several: boolea
               <strong className="font-semibold">{a.hostname}</strong>
             )}
             <span className="text-muted">
-              {[a.os_name, a.address && `from ${a.address}`].filter(Boolean).join(', ')}, <Time at={a.first_seen_at} style="relative" />
+              {[a.os_name, placeOf(a)].filter(Boolean).join(', ')}, <Time at={a.first_seen_at} style="relative" />
             </span>
             {a.joined && <span>The host keeps its history, checks and settings.</span>}
             {a.state === 'waiting' && (

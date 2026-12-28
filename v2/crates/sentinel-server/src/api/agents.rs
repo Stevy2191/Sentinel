@@ -117,6 +117,8 @@ pub struct AgentView {
     pub version: String,
     /// Where its last message came from.
     pub address: Option<String>,
+    /// The address that the server has itself, as its agent says.
+    pub own_address: Option<String>,
     /// Where it was heard from lately. For a clone these are the two machines.
     pub addresses: Vec<String>,
     /// The install token it came with, also when a person had to let it in.
@@ -207,6 +209,7 @@ fn view(a: Agent, host: Option<AgentHost>, may_be: Option<AgentMatch>, addresses
         arch: a.arch,
         version: a.version,
         address: a.address.map(|ip| ip.addr().to_string()),
+        own_address: a.own_address.map(|ip| ip.addr().to_string()),
         addresses,
         token_id: a.token_id,
         joined: a.joined,

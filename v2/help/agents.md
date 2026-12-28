@@ -38,6 +38,9 @@ a reverse proxy, Sentinel cannot be sure that the address is the same server, an
 by the agent's reports. To have it pinged, open the server, choose **Edit** and set the
 host check to **Ping**.
 
+The list shows the address that the server itself has. Servers behind one router all connect
+from the same address; hold the mouse over an address to see that one.
+
 ## How the others are
 
 | State | What it means |
