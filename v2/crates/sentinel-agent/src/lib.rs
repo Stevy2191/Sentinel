@@ -16,6 +16,7 @@ pub mod link;
 pub mod listen;
 pub mod logs;
 pub mod machine;
+pub mod release;
 pub mod sample;
 pub mod setup;
 pub mod status;

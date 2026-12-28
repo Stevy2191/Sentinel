@@ -28,15 +28,37 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
+      - name: Number of this release of the agent
+        id: release
+        run: echo "number=$(git log -1 --format=%ct)" >> "$GITHUB_OUTPUT"
       - uses: docker/setup-buildx-action@v3
       - name: Build
         uses: docker/build-push-action@v6
+        env:
+          RELEASE_KEY: ${{ github.event_name == 'push' && secrets.AGENT_RELEASE_KEY || '' }}
+          RELEASE_KEY_NEXT: ${{ github.event_name == 'push' && secrets.AGENT_RELEASE_KEY_NEXT || '' }}
         with:
           context: v2
           load: true
           tags: sentinel:ci
+          # Signed only on main, where nothing arrives without the owner's yes.
+          build-args: RELEASE=${{ steps.release.outputs.number }}
+          secret-envs: |
+            agent_release_key=RELEASE_KEY
+            agent_release_key_next=RELEASE_KEY_NEXT
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      - name: The release of the agent is signed
+        if: github.event_name == 'push'
+        env:
+          RELEASE_KEY: ${{ secrets.AGENT_RELEASE_KEY }}
+        run: |
+          [ -n "$RELEASE_KEY" ] || { echo "::warning::No AGENT_RELEASE_KEY: agents will not update themselves to this one."; exit 0; }
+          id="$(docker create sentinel:ci)"
+          docker cp "$id:/usr/share/sentinel/web/agent" "$RUNNER_TEMP/release"
+          docker rm "$id"
+          tar -xzf "$RUNNER_TEMP/release/sentinel-agent_amd64.tar.gz" -C "$RUNNER_TEMP" sentinel-agent
+          "$RUNNER_TEMP/sentinel-agent" release "$RUNNER_TEMP/release"
       - name: Start with Compose
         working-directory: v2/deploy
         run: |
@@ -131,6 +153,9 @@ jobs:
       - name: Publish
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: docker/build-push-action@v6
+        env:
+          RELEASE_KEY: ${{ github.event_name == 'push' && secrets.AGENT_RELEASE_KEY || '' }}
+          RELEASE_KEY_NEXT: ${{ github.event_name == 'push' && secrets.AGENT_RELEASE_KEY_NEXT || '' }}
         with:
           context: v2
           push: true
@@ -138,7 +163,12 @@ jobs:
             ghcr.io/stevy2191/sentinel:edge
             ghcr.io/stevy2191/sentinel:sha-${{ github.sha }}
           labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
-          build-args: BUILD=${{ github.sha }} ${{ github.event.head_commit.timestamp }}
+          build-args: |
+            BUILD=${{ github.sha }} ${{ github.event.head_commit.timestamp }}
+            RELEASE=${{ steps.release.outputs.number }}
+          secret-envs: |
+            agent_release_key=RELEASE_KEY
+            agent_release_key_next=RELEASE_KEY_NEXT
           cache-from: type=gha
 
   # On a real Windows: installing, the rights of its folders, updating, removing.
