@@ -7,6 +7,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use sentinel_core::agent::catalog;
 use sentinel_profiles::format::{AgentOs, Limits, Recommend, State};
 use sentinel_profiles::library::Library;
 use sentinel_state::ServiceState;
@@ -124,6 +125,17 @@ fn meaning(metric: &str, text: &str) -> (State, String) {
     }
 }
 
+/// The programs behind a value that is too high, if the agent named them.
+fn why<'a>(metric: &str, readings: &'a [Reading]) -> Option<&'a str> {
+    let top = match metric {
+        WHOLE => catalog::TOP_CPU,
+        "memory_pct" => catalog::TOP_MEMORY,
+        _ => return None,
+    };
+    let found = readings.iter().find(|r| r.measured.metric == top.name)?;
+    found.measured.text.as_deref()
+}
+
 /// A report of a host, to be judged.
 #[derive(Debug, Clone, Copy)]
 pub struct Reported<'a> {
@@ -184,7 +196,14 @@ impl Checks {
         mem.missing.retain(|name, _| there(name));
         mem.past.retain(|name, _| there(name));
         let judged = watched.iter().filter_map(|w| {
-            let (verdict, output) = w.judge(at, mem)?;
+            let (verdict, mut output) = w.judge(at, mem)?;
+            let bad = matches!(
+                verdict,
+                Verdict::Service(ServiceState::Warning | ServiceState::Critical)
+            );
+            if let Some(why) = w.sample.filter(|_| bad).and_then(|s| why(&s.metric, readings)) {
+                output = format!("{output} Using the most: {why}.");
+            }
             Some(CheckResult {
                 host_id: host,
                 service: w.name.to_owned(),

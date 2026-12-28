@@ -70,6 +70,8 @@ impl Sampler {
     pub fn take(&mut self, now: Instant) {
         let snapshot = self.system.read();
         self.add(now, snapshot);
+        let cpu = self.now.iter().find(|p| p.metric == catalog::CPU);
+        self.system.was(cpu.map_or(0.0, |p| p.value));
     }
 
     /// One in between. A share of a moment says little, so not right after

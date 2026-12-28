@@ -8,6 +8,8 @@ use std::time::Instant;
 
 use sentinel_core::agent::catalog;
 
+use super::docker::Docker;
+use super::top::Program;
 use super::{Card, Snapshot, System, Times, disks, float, percent};
 use crate::sample::Point;
 
@@ -42,6 +44,8 @@ pub fn read(system: &mut System, out: &mut Snapshot) {
     out.words.extend(containers.words);
     out.levels.extend(containers.levels);
     out.containers = containers.cpu;
+
+    system.programs(out, |s| programs(Path::new("/proc"), &s.docker));
 
     let disks = system.try_read("the disks", disks::counters());
     out.disks = disks.unwrap_or_default();
@@ -132,6 +136,65 @@ fn processes(proc: &Path) -> io::Result<Vec<Point>> {
         .count();
     #[allow(clippy::cast_precision_loss, reason = "millions at most")]
     Ok(vec![Point::new(catalog::PROCESSES, count as f64)])
+}
+
+/// All that run. One that ends meanwhile is left out.
+fn programs(proc: &Path, docker: &Docker) -> io::Result<Vec<Program>> {
+    if !proc.join("1").exists() {
+        return Ok(Vec::new());
+    }
+    let mut all = Vec::new();
+    for entry in fs::read_dir(proc)?.flatten() {
+        let Some(pid) = entry.file_name().to_str().and_then(|n| n.parse().ok()) else {
+            continue;
+        };
+        let read =
+            |name: &str| fs::read(entry.path().join(name)).map(|b| String::from_utf8_lossy(&b).into_owned());
+        let Some(mut program) = read("stat").ok().and_then(|text| program(pid, &text)) else {
+            continue;
+        };
+        // What is shared with others would count more than once. A part of the
+        // kernel has none.
+        let own = |text: String| {
+            let line = text.lines().find_map(|l| l.strip_prefix("RssAnon:"))?;
+            let kib: u64 = line.trim().strip_suffix("kB")?.trim().parse().ok()?;
+            kib.checked_mul(1024)
+        };
+        program.memory = read("status").ok().and_then(own).unwrap_or(0);
+        if let Some(id) = read("cgroup").ok().as_deref().and_then(container) {
+            let name = docker
+                .name(id)
+                .map_or_else(|| "a container".to_owned(), |n| format!("container {n}"));
+            program.name = format!("{} ({name})", program.name);
+        }
+        all.push(program);
+    }
+    Ok(all)
+}
+
+/// `42 (name) S` and numbers. The name may have brackets and spaces in it.
+fn program(pid: u32, stat: &str) -> Option<Program> {
+    let (before, after) = stat.rsplit_once(')')?;
+    let (_, name) = before.split_once('(')?;
+    let fields: Vec<&str> = after.split_whitespace().collect();
+    let number = |n: usize| fields.get(n)?.parse::<u64>().ok();
+    Some(Program {
+        id: (pid, number(19)?),
+        name: name.to_owned(),
+        cpu: number(11)?.checked_add(number(12)?)?,
+        memory: 0,
+    })
+}
+
+/// The identity of the container of Docker that a control group belongs to.
+fn container(groups: &str) -> Option<&str> {
+    groups.lines().find_map(|line| {
+        let (_, rest) = line
+            .split_once("docker-")
+            .or_else(|| line.split_once("/docker/"))?;
+        let id = rest.get(..64)?;
+        id.bytes().all(|b| b.is_ascii_hexdigit()).then_some(id)
+    })
 }
 
 /// How many people are signed in, by what systemd keeps of their sessions.
@@ -308,5 +371,34 @@ vethab: 5 5 0 0 0 0 0 0 5 5 0 0 0 0 0 0
                 metric.name
             );
         }
+    }
+
+    #[test]
+    fn a_program_may_have_an_odd_name() {
+        let stat = "42 (a (b) c) S 1 42 42 0 -1 4194560 100 0 0 0 250 50 0 0 20 0 1 0 777 1000 5";
+        let p = program(42, stat).expect("a program");
+        assert_eq!((p.id, p.name.as_str(), p.cpu), ((42, 777), "a (b) c", 300));
+        assert_eq!(program(42, "42 (short) S 1"), None);
+    }
+
+    #[test]
+    fn a_container_is_known_by_its_control_group() {
+        let id = "ab".repeat(32);
+        assert_eq!(
+            container(&format!("0::/system.slice/docker-{id}.scope\n")),
+            Some(id.as_str())
+        );
+        assert_eq!(container(&format!("12:cpu:/docker/{id}\n")), Some(id.as_str()));
+        assert_eq!(container("0::/user.slice/docker-desktop.scope\n"), None);
+    }
+
+    #[test]
+    fn this_system_says_what_runs() {
+        let all = programs(Path::new("/proc"), &Docker::default()).expect("readable");
+        let me = all
+            .iter()
+            .find(|p| p.id.0 == std::process::id())
+            .expect("this test");
+        assert!(me.memory > 100_000 && !me.name.is_empty(), "{me:?}");
     }
 }

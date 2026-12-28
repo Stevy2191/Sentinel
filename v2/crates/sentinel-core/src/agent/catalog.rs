@@ -107,6 +107,10 @@ pub const CONTAINER_CPU: Metric = each(graph("container_cpu_pct", "%"));
 pub const CONTAINER_MEMORY: Metric = each(graph("container_memory", "B"));
 /// How often Docker started it again since it was made.
 pub const CONTAINER_RESTARTS: Metric = each(number("container_restarts", ""));
+/// The programs that use the most, by name with a percentage, while that is
+/// much. They explain a check and are not kept.
+pub const TOP_CPU: Metric = word("top_cpu");
+pub const TOP_MEMORY: Metric = word("top_memory");
 /// What the agent uses itself, of one core.
 pub const AGENT_CPU: Metric = graph("agent_cpu", "%");
 pub const AGENT_MEMORY: Metric = graph("agent_memory", "B");
@@ -116,7 +120,7 @@ pub const AGENT_WAITING: Metric = graph("agent_waiting", "");
 pub const CLOCK_DIFFERENCE: Metric = graph("clock_difference", "s");
 
 /// What an agent may put in a report. The others are filled in by the server.
-const REPORTED: [Metric; 33] = [
+const REPORTED: [Metric; 35] = [
     CPU,
     CPU_IOWAIT,
     CPU_STEAL,
@@ -150,6 +154,8 @@ const REPORTED: [Metric; 33] = [
     CONTAINER_CPU,
     CONTAINER_MEMORY,
     CONTAINER_RESTARTS,
+    TOP_CPU,
+    TOP_MEMORY,
 ];
 
 /// The value with this name, if an agent may send it.
