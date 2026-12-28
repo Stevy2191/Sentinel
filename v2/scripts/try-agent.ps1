@@ -78,8 +78,10 @@ $Folder = (Resolve-Path $Folder).Path
 $script = (Get-Content -Raw "$Folder\install.ps1").Replace('@SERVER@', $server)
 [IO.File]::WriteAllText("$Folder\install.ps1", $script)
 $web = Start-Process python -ArgumentList '-m', 'http.server', '3101', '--bind', '127.0.0.1', '--directory', "`"$Folder`"" -PassThru
-Start-Sleep 3
 try {
+  # The first program of a new machine can take half a minute to start.
+  $up = Wait-For { try { Invoke-WebRequest -UseBasicParsing "$server/install.ps1" | Out-Null; $true } catch { $false } } 180
+  Expect 'the commands can be fetched' $up
   $said = Command @{}
   Expect 'it needs a token' ($said -match 'needs an install token') $said
   $said = Command @{ Token = 'snta_wrong' }
