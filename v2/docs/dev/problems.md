@@ -115,6 +115,13 @@ its cause (`cause_of`) is in downtime. Hosts with `check_mode = 'none'` are `ok`
 or `trouble` as their services are. The top line (`overview/figures.ts`) turns
 red or yellow only for what is left.
 
+`trouble` in the answer names the worst three behind each total
+(`overview::troubled`, `overview/InShort.tsx`), by the same rules, so what the
+totals leave out is not named either. `acknowledged` counts checks of which
+every open problem, or the problem that causes it, is acknowledged; the
+services of a host that is down go with the host. The Active problems card
+renders nothing when there are none.
+
 ## Closing by hand
 
 Only a trigger's problem, and only with `triggers.manual_close`: a check's

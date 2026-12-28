@@ -47,7 +47,7 @@ export function Trend({ steps, hours, onHours }: TrendProps) {
         </div>
       }
     >
-      <div className="relative ml-8 mt-5 min-h-44 grow">
+      <div className="relative ml-8 mt-4 min-h-28 grow">
         {ticks.map((t) => (
           <div key={t} aria-hidden className="absolute inset-x-0 border-t border-line/50" style={{ bottom: `${(100 * t) / top}%` }}>
             <span className="absolute -left-8 -top-2 w-6 text-right text-xs tabular-nums text-muted">{t}</span>

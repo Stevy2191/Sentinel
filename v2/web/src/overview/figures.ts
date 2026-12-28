@@ -16,9 +16,24 @@ export interface Figures {
   hosts: HostTotals
   outside: HostTotals
   services: ServiceTotals
+  /** The worst by name, under each of the totals. */
+  trouble: Record<'hosts' | 'services' | 'outside', { items: TroubledHost[]; total: number }>
   trend: TrendStep[]
   noisiest: Array<{ host: { id: number; name: string }; service: string; trigger: string; problem_id: number; times: number }>
   availability: { sites: Availability[]; categories: Availability[] }
+}
+
+export interface TroubledHost {
+  host: { id: number; name: string }
+  /** Its own, or else the worst of its services. */
+  state: 'down' | 'unreachable' | 'critical' | 'warning' | 'unknown'
+  critical: number
+  warning: number
+  unknown: number
+  since: string | null
+  /** What this is about: the host itself, or so many services. */
+  checks: number
+  acknowledged: number
 }
 
 export interface TrendStep {
@@ -64,10 +79,29 @@ export function verdict(f: Pick<Figures, 'hosts' | 'services' | 'outside'>): { i
   const work = planned(f)
   const affected = hosts.downtime ? hosts.affected : services.affected
   if (total(hosts) + total(outside) === 0) return { icon: '○', tone: 'muted', text: 'Nothing is being watched yet' }
-  if (down > 0) return { icon: '▼', tone: 'crit', text: `${count(down, 'host is', 'hosts are')} not up${trouble > 0 ? `, ${inTrouble}` : ''}${too}` }
+  // What else is wrong stands right below it.
+  if (down > 0) return { icon: '▼', tone: 'crit', text: `${count(down, 'host is', 'hosts are')} ${hosts.unreachable ? 'not up' : 'down'}` }
   if (trouble > 0) return { icon: '▲', tone: 'warn', text: work ? `${inTrouble}${too}, ${work}` : `All hosts are up, ${inTrouble}${too}` }
   if (others > 0) return { icon: '▲', tone: 'warn', text: work ? `${outsideTrouble}, ${work}` : `Your hosts are fine, ${outsideTrouble}` }
   return { icon: '✓', tone: 'ok', text: work ? `All good, ${work}${affected ? `, ${affected.toLocaleString('en-US')} more affected by it` : ''}` : 'Everything is OK' }
+}
+
+/** What is wrong with the services of a host, in a few words. */
+export function servicesText({ state, critical, warning, unknown, checks }: TroubledHost): string {
+  if (state === 'down' || state === 'unreachable') return `${count(checks, 'service', 'services')}, because it ${state === 'down' ? 'is down' : 'cannot be reached'}`
+  return [critical && `${critical} critical`, warning && `${warning} warning`, unknown && `${unknown} unknown`].filter(Boolean).join(', ')
+}
+
+/** Whether somebody is on it; empty when nobody is. */
+export const ackText = ({ checks, acknowledged }: Pick<TroubledHost, 'checks' | 'acknowledged'>) => (acknowledged === 0 ? '' : acknowledged >= checks ? 'acknowledged' : `${acknowledged} of ${checks} acknowledged`)
+
+/** Beside the verdict: how many problems are open, and whether they need
+ * someone. `strong` is what matters. */
+export function openText(open: number, free: number): { before: string; strong: string; after: string } | null {
+  if (open === 0) return null
+  if (free === 0) return { before: `${count(open, 'open problem', 'open problems')}, `, strong: open === 1 ? 'acknowledged' : 'all acknowledged', after: '.' }
+  const taken = open - free
+  return { before: '', strong: `${count(free, 'problem needs', 'problems need')} someone.`, after: taken > 0 ? ` ${count(taken, 'more is', 'more are')} acknowledged.` : '' }
 }
 
 /** The three colors of a bar, from the bottom up. */

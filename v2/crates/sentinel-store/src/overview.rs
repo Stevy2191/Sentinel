@@ -103,6 +103,83 @@ pub async fn services(conn: &mut PgConnection, reach: Reach<'_>) -> Result<Vec<(
     states(conn, reach, sql).await
 }
 
+/// A host that is not well, or whose services are not.
+#[derive(Debug, Clone, FromRow)]
+pub struct Troubled {
+    /// Host.
+    pub host_id: i64,
+    /// Its name.
+    pub host: String,
+    /// It is an outside service.
+    pub outside: bool,
+    /// It has no check of its own: it is as its services are.
+    pub by_services: bool,
+    /// `down` or `unreachable`, when it is.
+    pub own_state: Option<String>,
+    /// Since when (UTC, RFC 3339).
+    pub own_since: Option<String>,
+    /// Someone acknowledged that, or what causes it.
+    pub own_acked: bool,
+    /// Its critical services.
+    pub critical: i64,
+    /// Warning.
+    pub warning: i64,
+    /// Unknown.
+    pub unknown: i64,
+    /// Since when the first of them is not well (UTC, RFC 3339).
+    pub since: Option<String>,
+    /// How many of them someone acknowledged, or what causes them.
+    pub acked: i64,
+}
+
+/// Every host that [`hosts`] counts as down, unreachable or in trouble, or
+/// with services that [`services`] counts as not well.
+pub async fn troubled(conn: &mut PgConnection, reach: Reach<'_>) -> Result<Vec<Troubled>, StoreError> {
+    let acked = |service: &str| {
+        format!(
+            "coalesce((SELECT bool_and(p.acked_at IS NOT NULL OR r.acked_at IS NOT NULL)
+                       FROM problems p LEFT JOIN problems r ON r.id = p.root_id
+                       WHERE p.host_id = h.id AND p.service = {service} AND p.closed_at IS NULL), false)"
+        )
+    };
+    let sql = format!(
+        "WITH {PLACES}, own AS (
+            SELECT h.id AS host_id, lower(cs.state) AS state, (cs.status->>'last_change')::bigint AS since_s, {} AS acked
+            FROM hosts h JOIN check_status cs ON cs.host_id = h.id AND cs.service = ''
+            WHERE {IN_REACH} AND h.state = 'enabled' AND h.check_mode <> 'none' AND cs.state IN ('DOWN', 'UNREACHABLE')
+              AND downtime_at(h.id, '', now()) IS NULL AND NOT (cs.state = 'UNREACHABLE' AND {})
+        ), bad AS (
+            SELECT h.id AS host_id, cs.state, (cs.status->>'last_change')::bigint AS since_s, {} AS acked
+            FROM services s JOIN hosts h ON h.id = s.host_id
+            JOIN check_status cs ON cs.host_id = s.host_id AND cs.service = s.name
+            WHERE {IN_REACH} AND h.state = 'enabled' AND s.state = 'enabled' AND cs.state IN ('CRITICAL', 'WARNING', 'UNKNOWN')
+              AND downtime_at(h.id, s.name, now()) IS NULL AND NOT {}
+        )
+        SELECT h.id AS host_id, h.name AS host, {OUTSIDE} AS outside, h.check_mode = 'none' AS by_services, o.state AS own_state,
+               to_char(to_timestamp(o.since_s) AT TIME ZONE 'UTC', {TIME}) AS own_since, coalesce(o.acked, false) AS own_acked,
+               b.critical, b.warning, b.unknown, to_char(to_timestamp(b.since_s) AT TIME ZONE 'UTC', {TIME}) AS since, b.acked
+        FROM hosts h LEFT JOIN own o ON o.host_id = h.id
+        CROSS JOIN LATERAL (
+            SELECT count(*) FILTER (WHERE bad.state = 'CRITICAL') AS critical, count(*) FILTER (WHERE bad.state = 'WARNING') AS warning,
+                   count(*) FILTER (WHERE bad.state = 'UNKNOWN') AS unknown, min(bad.since_s) AS since_s,
+                   -- What a host that is down takes with it goes with the host.
+                   count(*) FILTER (WHERE bad.acked OR o.acked) AS acked
+            FROM bad WHERE bad.host_id = h.id
+        ) b
+        WHERE o.host_id IS NOT NULL OR b.since_s IS NOT NULL OR b.critical + b.warning + b.unknown > 0
+        ORDER BY lower(h.name), h.id",
+        acked("''"),
+        planned_cause("''"),
+        acked("s.name"),
+        planned_cause("s.name")
+    );
+    Ok(sqlx::query_as(AssertSqlSafe(sql))
+        .bind(reach.scope)
+        .bind(reach.folder_id)
+        .fetch_all(&mut *conn)
+        .await?)
+}
+
 /// Problems that were open at some time in a step, of one severity.
 #[derive(Debug, Clone, FromRow)]
 pub struct Bar {
