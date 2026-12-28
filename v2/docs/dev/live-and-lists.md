@@ -78,6 +78,12 @@ worst row comes first. `/status/hosts.csv` and `services.csv` take the same
 parameters, without paging. `crate::csv` quotes cells and defuses formulas:
 outputs and names come from devices.
 
+A host's `kind` ("Server", "Access switch") is its Role tag, or else what it
+was added as (`tags::kinds`). SQL cannot work it out either, so every host's
+kind is bound as two arrays (`status::HostKinds`), which sorting, `group=kind`
+and `kind=` then use like a column. `/status/host-kinds` counts the hosts of
+each kind, for the filter and for the number in the tab "All hosts".
+
 `/status/hosts?day=true` adds each host's last 24 hours (`day`), for the
 column **Last 24 h**; the page asks for it only while that column shows. The
 server sends the stretches in which a host was not simply up
@@ -94,9 +100,11 @@ In the web app:
 | `DataTable` | Fills its height, skeleton, errors, count, paging; cards on phones. Short lists that are all in the page use `ui/Table`, which does the same (`Column`'s `phone`) |
 | `DataColumn`'s `phone`, `blank` | Where a column goes on a phone's card (heading, badge, line, small), and when it is left out |
 | `FilterBar`, `ListSort` | The filter row; on a phone all but the search box is behind "Filters", with a choice for sorting |
-| `ColumnPicker`, `useHiddenColumns` | Hidden columns, per browser |
+| `ColumnPicker`, `useHiddenColumns` | Hidden columns, per browser. A list whose usual columns change gets a new name (`hosts-2`), or people keep the old ones |
 | `SearchFilter`, `SelectFilter`, `SiteFilter`, `TagFilter` | The filter row |
 | `DataTable`'s `groupOf`, `selection`, `actions` | Headings between rows, tick boxes, footer buttons |
+| `DataTable`'s `compact` | Lower rows, and no footer while everything is on one page: for a page that shows the count elsewhere (Hosts) |
+| `HostsTabs`, `HostFilterPanel`, `ViewList`, `ColumnBoxes` | The one row above the hosts: tabs in the title's place, all filters behind one button, and columns, saved views and the download under "View". `data-full` on a page takes some of the space around it (`Shell`) |
 | `web/src/inventory/` | `useFolders`, `useTagGroups`, `SETTINGS` (names of inherited settings), `parseLabels`, `BulkEditDialog` |
 | `pages/Problems.tsx`, `problems/` | The Problems list; its filters do not map one to one to the API's, see `problemQuery`. `ActionDialog` does every action, for one problem or many. `OpenCounts` is the count in the top bar and the page list |
 | `SavedViews` | A view is the address's query string under a name. A new list page adds its name to `PAGES` in `api/views.rs` |

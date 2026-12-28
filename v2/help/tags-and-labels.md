@@ -15,7 +15,7 @@ tag or the end of a warranty, use [custom fields](custom-fields.md).
 | **Who fills it in** | Sentinel, a folder or you | You; later also Sentinel, for facts it detects |
 | **Alerts, downtimes, ticket rules** | Yes | Only through a [host group](host-groups.md) |
 | **Thresholds and settings, host groups** | Yes | Yes |
-| **Finding hosts** | The **Tags** filter on the Hosts page | The search box on the Hosts page |
+| **Finding hosts** | **Filters** on the Hosts page | The search box on the Hosts page |
 
 **Use a tag** when something should happen because of it, such as who is
 told or which ticket category is filled in. **Use a label** for a detail you

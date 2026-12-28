@@ -5,7 +5,6 @@ import { HostsTabs } from '../agents/HostsTabs'
 import { WaitingAgents } from '../agents/WaitingAgents'
 import { byName, lookOf, matches, reasonOf, useAgents, type Agent, type AgentLook } from '../agents/agents'
 import { api } from '../api/client'
-import { PageHeader } from '../app/PageHeader'
 import { can, useMe } from '../auth/session'
 import { useStepUp } from '../auth/step-up'
 import { Confirm } from '../feedback/Confirm'
@@ -133,20 +132,20 @@ export function Agents() {
     </Link>
   )
   return (
-    <div className="flex flex-col gap-4 md:h-full">
-      <PageHeader
-        title="Agents"
-        detail={trusted > 0 && `${reporting.toLocaleString('en-US')} of ${trusted.toLocaleString('en-US')} report`}
-        actions={
-          <>
-            <Link to={helpPath('install-the-agent')} className="text-sm text-brand hover:underline">
-              Install, update or remove an agent
-            </Link>
-            {mayEdit && add}
-          </>
-        }
-      />
-      <HostsTabs at="agents" />
+    <div data-full className="flex flex-col gap-3 md:h-full">
+      <HostsTabs at="agents">
+        {trusted > 0 && (
+          <span className="text-sm text-muted">
+            {reporting.toLocaleString('en-US')} of {trusted.toLocaleString('en-US')} report
+          </span>
+        )}
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-2">
+          <Link to={helpPath('install-the-agent')} className="text-sm text-brand hover:underline">
+            Install, update or remove an agent
+          </Link>
+          {mayEdit && add}
+        </div>
+      </HostsTabs>
       {waiting.length > 0 && <WaitingAgents agents={waiting} mayEdit={mayEdit} />}
       <FilterBar label="Filter the agents" on={state.filters.state ? 1 : 0} search={<SearchFilter value={state.filters.q} onChange={(q) => setFilters({ q })} placeholder="Host, address, system or version" />}>
         <SelectFilter label="State" value={state.filters.state} onChange={(v) => setFilters({ state: v })} options={Object.entries(LOOKS).map(([value, l]) => ({ value, label: l.word }))} />

@@ -16,7 +16,7 @@ pub struct Page<'a> {
     pub search: Option<&'a str>,
     /// Only these states (see [`HOST_STATES`] and [`SERVICE_STATES`]).
     pub states: Option<&'a [String]>,
-    /// Only this kind (services).
+    /// Only this kind: `icmp`, `http`... for services, one of `kinds` for hosts.
     pub kind: Option<&'a str>,
     /// Only this host (services: only its services).
     pub host_id: Option<i64>,
@@ -24,6 +24,8 @@ pub struct Page<'a> {
     pub service_id: Option<i64>,
     /// Only these hosts (what a tag filter comes down to).
     pub hosts: Option<&'a [i64]>,
+    /// What each host is (hosts); one that is left out has no kind.
+    pub kinds: Option<&'a HostKinds>,
     /// `Some(false)` leaves out outside services (services: their checks),
     /// `Some(true)` everything else.
     pub outside: Option<bool>,
@@ -37,6 +39,16 @@ pub struct Page<'a> {
     pub offset: i64,
 }
 
+/// What hosts are, in words such as "Server". Tags and types decide it, which
+/// SQL knows nothing of. The two lists belong together.
+#[derive(Debug, Clone, Default)]
+pub struct HostKinds {
+    /// Host ids.
+    pub hosts: Vec<i64>,
+    /// The kind of each.
+    pub names: Vec<String>,
+}
+
 /// What rows can be grouped by. Groups come in the list's order: with the
 /// worst row first, the group it is in is first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
@@ -44,6 +56,8 @@ pub struct Page<'a> {
 pub enum Group {
     /// Site.
     Site,
+    /// Kind.
+    Kind,
     /// Host (services).
     Host,
 }
@@ -53,6 +67,7 @@ impl Group {
     fn columns(self) -> (&'static str, &'static str) {
         match self {
             Self::Site => ("site_id", "site"),
+            Self::Kind => ("kind", "kind"),
             Self::Host => ("host_id", "host"),
         }
     }
@@ -105,6 +120,8 @@ pub enum HostSort {
     Address,
     /// Site.
     Site,
+    /// Kind.
+    Kind,
     /// How long it has been in its state.
     Since,
 }
@@ -144,6 +161,8 @@ pub struct HostStatus {
     pub site_id: Option<i64>,
     /// That site's name.
     pub site: Option<String>,
+    /// What it is, from [`Page::kinds`].
+    pub kind: String,
     /// One of [`HOST_STATES`].
     pub state: String,
     /// The state still has to be confirmed.
@@ -264,17 +283,18 @@ pub async fn hosts(
         HostSort::Name => format!("lower(name) {dir}, id"),
         HostSort::Address => format!("inet {dir} NULLS LAST, lower(name), id"),
         HostSort::Site => format!("lower(site) {dir} NULLS LAST, lower(name), id"),
+        HostSort::Kind => format!("lower(kind) {dir}, lower(name), id"),
         HostSort::Since => format!("since_s {dir} NULLS LAST, lower(name), id"),
     };
     // Hosts are never grouped by host.
-    let group = page.group.filter(|g| *g == Group::Site);
+    let group = page.group.filter(|g| *g != Group::Host);
     let order = Group::order(group, sort == HostSort::State && !page.desc) + &order;
     let group_total = Group::total(group);
     // Only fixed text goes into the statement; values are bound.
     let sql = format!(
         "WITH {PLACES}, rows AS (
             SELECT h.id, h.name, h.check_mode = 'self' AS is_sentinel, {OUTSIDE} AS outside, h.alerts, h.address AS inet, host(h.address) AS address, h.dns_name, h.folder_id,
-                   p.site_id, p.site,
+                   p.site_id, p.site, coalesce(k.kind, '') AS kind,
                    CASE WHEN h.state <> 'enabled' THEN h.state
                         WHEN h.check_mode = 'none' THEN 'none'
                         ELSE lower(coalesce(cs.state, 'PENDING')) END AS state,
@@ -284,6 +304,7 @@ pub async fn hosts(
                    cs.last_check, coalesce(cs.output, h.state_note) AS output
             FROM hosts h
             JOIN places p ON p.id = h.folder_id
+            LEFT JOIN unnest($10::bigint[], $11::text[]) k(id, kind) ON k.id = h.id
             LEFT JOIN check_status cs ON cs.host_id = h.id AND cs.service = ''
             WHERE ($1::bigint[] IS NULL OR h.folder_id = ANY($1))
               AND ($2::bigint IS NULL OR h.folder_id IN (SELECT id FROM below))
@@ -297,6 +318,7 @@ pub async fn hosts(
               AND ($7::bigint[] IS NULL OR h.id = ANY($7))
               AND ($8::bigint IS NULL OR h.id = $8)
               AND ($9::boolean IS NULL OR {OUTSIDE} = $9)
+              AND ($12::text IS NULL OR lower(k.kind) = lower($12))
         ), counted AS (
             SELECT rows.*, c.*,
                    CASE state WHEN 'down' THEN 0 WHEN 'unreachable' THEN 1 WHEN 'paused' THEN 8
@@ -316,7 +338,7 @@ pub async fn hosts(
             ) c
             WHERE $4::text[] IS NULL OR rows.state = ANY($4)
         )
-        SELECT id, name, address, dns_name, folder_id, site_id, site, state, soft,
+        SELECT id, name, address, dns_name, folder_id, site_id, site, kind, state, soft,
                to_char(to_timestamp(since_s) AT TIME ZONE 'UTC', {TIME}) AS since,
                to_char(last_check AT TIME ZONE 'UTC', {TIME}) AS last_check, output,
                services, critical, warning, unknown, pending, is_sentinel, outside,
@@ -336,10 +358,32 @@ pub async fn hosts(
         .bind(page.hosts)
         .bind(page.host_id)
         .bind(page.outside)
+        .bind(page.kinds.map(|k| &k.hosts))
+        .bind(page.kinds.map(|k| &k.names))
+        .bind(page.kind)
         .fetch_all(&mut *conn)
         .await?;
     let total = rows.first().map_or(0, |r| r.total);
     Ok((rows, total))
+}
+
+/// The kinds there are among the hosts `page` has in scope, by name, and how
+/// many hosts each has. Only `scope`, `outside` and `kinds` count.
+pub async fn host_kinds(conn: &mut PgConnection, page: &Page<'_>) -> Result<Vec<(String, i64)>, StoreError> {
+    let sql = format!(
+        "SELECT min(k.kind), count(*)
+         FROM unnest($1::bigint[], $2::text[]) k(id, kind) JOIN hosts h ON h.id = k.id
+         WHERE ($3::bigint[] IS NULL OR h.folder_id = ANY($3))
+           AND ($4::boolean IS NULL OR {OUTSIDE} = $4)
+         GROUP BY lower(k.kind) ORDER BY lower(k.kind)"
+    );
+    Ok(sqlx::query_as(AssertSqlSafe(sql))
+        .bind(page.kinds.map(|k| &k.hosts))
+        .bind(page.kinds.map(|k| &k.names))
+        .bind(page.scope)
+        .bind(page.outside)
+        .fetch_all(&mut *conn)
+        .await?)
 }
 
 /// The matching services of one page, and how many match in all.

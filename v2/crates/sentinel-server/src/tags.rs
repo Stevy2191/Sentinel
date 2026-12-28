@@ -8,11 +8,13 @@
 //! "Needs a look". Developer notes: `v2/docs/dev/tags.md`; user-facing:
 //! `v2/help/tags-and-labels.md`.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
+use sentinel_store::agents;
 use sentinel_store::audit::{self, Actor, AuditEvent, Origin, Outcome};
 use sentinel_store::folders::{self, Folder};
 use sentinel_store::hosts;
+use sentinel_store::status::HostKinds;
 use sentinel_store::tags::{self, CHOICE_NAME_TAKEN, GROUP_NAME_TAKEN, Tag, TagChoice, TagGroup};
 use sentinel_store::{Store, StoreError};
 use serde::{Deserialize, Serialize};
@@ -281,6 +283,39 @@ pub async fn by_built_in(conn: &mut PgConnection, group: &str) -> Result<HashMap
             Some((h.id, snap.choice(choice)?.clone()))
         })
         .collect())
+}
+
+/// What each host is, in a word or two: its Role tag, or what it was added as.
+/// A server with an agent is a server, whatever it was added as.
+pub async fn kinds(conn: &mut PgConnection) -> Result<HostKinds, TagError> {
+    let roles = by_built_in(conn, "role").await?;
+    let agents: HashSet<i64> = agents::trusted(conn).await?.into_iter().map(|(_, h)| h).collect();
+    let mut out = HostKinds::default();
+    for h in hosts::list(conn).await? {
+        out.names.push(match roles.get(&h.id) {
+            Some(role) => role_as_kind(role),
+            None if h.check_mode == "self" || agents.contains(&h.id) => "Server".to_owned(),
+            None => crate::hosts::kind_name(&h.kind).to_owned(),
+        });
+        out.hosts.push(h.id);
+    }
+    Ok(out)
+}
+
+/// "core" alone says little beside a host; a name people chose stays theirs.
+fn role_as_kind(role: &TagChoice) -> String {
+    match (role.built_in.as_deref(), role.name.as_str()) {
+        (Some("core"), "core") => "Core switch".to_owned(),
+        (Some("distribution"), "distribution") => "Distribution switch".to_owned(),
+        (Some("access"), "access") => "Access switch".to_owned(),
+        (_, name) => {
+            let mut chars = name.chars();
+            chars
+                .next()
+                .map(|c| c.to_uppercase().chain(chars).collect())
+                .unwrap_or_default()
+        }
+    }
 }
 
 /// A host's built-in Role, if it has one, and its type.

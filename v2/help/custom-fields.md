@@ -11,7 +11,7 @@ Sentinel starts with four fields: **Asset tag**, **Owner**, **Purchased** and
 
 Open the host and choose **Change** beside **Custom fields**. You need the
 right to edit that host. The search box on the Hosts page finds hosts by what
-is filled in, and **Export CSV** includes it.
+is filled in, and **View > Export CSV** includes it.
 
 ## Add or change a field
 
