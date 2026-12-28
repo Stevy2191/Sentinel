@@ -85,6 +85,7 @@ export const PAGES: PageDef[] = [
   { path: '/help/new', title: 'New article', parent: '/help', help: 'your-own-articles', permission: 'settings.manage', load: async () => (await import('../pages/HelpEditor')).HelpEditor },
   { path: '/help/:article/edit', title: 'Edit article', parent: '/help', help: 'your-own-articles', permission: 'settings.manage', load: async () => (await import('../pages/HelpEditor')).HelpEditor },
   { path: '/help/:article', title: 'Article', parent: '/help', help: 'getting-around', load: async () => (await import('../pages/HelpArticlePage')).HelpArticlePage },
+  { path: '/about', title: 'About', group: 'Help', help: 'about-sentinel', load: async () => (await import('../pages/About')).About },
   { path: '/profile', title: 'Your profile', help: 'your-profile', load: async () => (await import('../pages/Profile')).Profile },
 ]
 

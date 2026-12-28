@@ -61,6 +61,7 @@ pub mod tickets;
 pub mod time_periods;
 pub mod tools;
 pub mod triggers;
+pub mod updates;
 pub mod user_groups;
 pub mod versions;
 pub mod web;

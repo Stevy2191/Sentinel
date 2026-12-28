@@ -274,6 +274,7 @@ Every page has a mockup, and the owner reviewed and locked them all on 2026-12-1
 | Visualize | Status pages | /status-pages | Editor with live preview: look, what to show, who can see it |
 | Tools | Guided troubleshoot, Packet capture | /tools/troubleshoot, /tools/capture | An engineer's checks in order until the first failure; captures from a switch, agent, FortiGate or server with decode and pcap download |
 | Configure | AI assistants (MCP) | /config/integrations/mcp | Allowed AI apps, local bridge or remote connector, what the AI may do, approvals, AI activity |
+| Help | About | /about | Which build this is, whether there is a newer one and what is new in it; report a problem, source code |
 | Help | Help wiki | /help, /help/:article | Searchable how-to wiki: built-in articles plus the team's own runbooks; also opens as a side panel from any page |
 
 Mockups: 66 page mockups, grouped by area (Outside services and AI assistants added last), are on the owner's private mockup canvas (ask the owner for access).

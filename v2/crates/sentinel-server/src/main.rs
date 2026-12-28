@@ -196,7 +196,8 @@ async fn main() -> anyhow::Result<()> {
         );
         sentinel_server::tickets::work::spawn(store.clone(), settings.clone(), outbound.clone());
         sentinel_server::webhooks::spawn(store.clone(), settings.clone(), outbound.clone());
-        sentinel_server::heartbeat::spawn(settings.clone(), s.clone(), outbound);
+        sentinel_server::heartbeat::spawn(settings.clone(), s.clone(), outbound.clone());
+        sentinel_server::updates::spawn(settings.clone(), outbound);
         sentinel_server::health::spawn_sampler(store.clone(), s.clone(), push.ingest.clone());
     }
     sentinel_server::versions::spawn(store.clone());
