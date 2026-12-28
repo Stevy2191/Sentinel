@@ -15,11 +15,12 @@ test('a server is added with the agent, and chosen what to watch', async ({ page
   await expect(page.getByText('Works once, for 24 hours')).toBeVisible()
   await expect(page.getByText('Run the command on the server.')).toBeVisible()
 
-  // The server arrives, and its first report a little later.
+  // The server arrives, and its first report a little later. The token is
+  // the one of this page: the next test makes one for a host.
   sql(`
-    WITH h AS (INSERT INTO hosts (folder_id, name, address, check_mode) SELECT folder_id, 'app-01', '10.20.4.11', 'agent' FROM agent_tokens ORDER BY id DESC LIMIT 1 RETURNING id)
+    WITH h AS (INSERT INTO hosts (folder_id, name, address, check_mode) SELECT folder_id, 'app-01', '10.20.4.11', 'agent' FROM agent_tokens WHERE host_id IS NULL ORDER BY id DESC LIMIT 1 RETURNING id)
     INSERT INTO agents (public_key, state, host_id, version, hostname, os, os_name, kernel, arch, address, token_id)
-    SELECT decode(repeat('a1', 32), 'hex'), 'trusted', h.id, '2.0.0', 'app-01', 'linux', 'Debian GNU/Linux 13 (trixie)', '6.12', 'x86_64', '10.20.4.11', (SELECT max(id) FROM agent_tokens) FROM h;`)
+    SELECT decode(repeat('a1', 32), 'hex'), 'trusted', h.id, '2.0.0', 'app-01', 'linux', 'Debian GNU/Linux 13 (trixie)', '6.12', 'x86_64', '10.20.4.11', (SELECT max(id) FROM agent_tokens WHERE host_id IS NULL) FROM h;`)
   await expect(page.getByRole('status').getByRole('link', { name: 'app-01' })).toBeVisible()
   await expect(page.getByText('Its first full report is on the way.')).toBeVisible()
   sql(`
@@ -111,7 +112,7 @@ test('a host that is there already gets the agent', async ({ page }) => {
   // Its token is for that host alone.
   sql(`
     INSERT INTO agents (public_key, state, host_id, version, hostname, os, os_name, kernel, arch, address, token_id)
-    SELECT decode(repeat('a9', 32), 'hex'), 'trusted', t.host_id, '2.0.0', 'files-09', 'linux', 'Debian GNU/Linux 13 (trixie)', '6.12', 'x86_64', '10.20.4.39', t.id FROM agent_tokens t ORDER BY t.id DESC LIMIT 1;`)
+    SELECT decode(repeat('a9', 32), 'hex'), 'trusted', t.host_id, '2.0.0', 'files-09', 'linux', 'Debian GNU/Linux 13 (trixie)', '6.12', 'x86_64', '10.20.4.39', t.id FROM agent_tokens t JOIN hosts h ON h.id = t.host_id WHERE h.name = 'files-09' ORDER BY t.id DESC LIMIT 1;`)
   await expect(page.getByRole('status').getByRole('link', { name: 'files-09' })).toBeVisible()
   await expect(page.getByText('✓ Joined')).toBeVisible()
   await expect(page.getByRole('region', { name: 'What should Sentinel watch on files-09?' })).toBeVisible()
