@@ -28,6 +28,8 @@ const TRAFFIC_WITHIN: Duration = Duration::from_secs(2);
 const MOST: usize = 100;
 /// Of the ports of one.
 const MOST_PORTS: usize = 20;
+/// In 2013. No image is older.
+const DOCKER_BEGAN: Duration = Duration::from_secs(1_356_998_400);
 /// An answer longer than this is not read.
 const LONGEST: u64 = 16 * 1024 * 1024;
 
@@ -35,6 +37,8 @@ const LONGEST: u64 = 16 * 1024 * 1024;
 #[serde(rename_all = "PascalCase")]
 struct Listed {
     id: String,
+    #[serde(default, rename = "ImageID")]
+    image_id: String,
     #[serde(default)]
     names: Vec<String>,
     /// `running`, `exited`, `restarting` and so on.
@@ -153,12 +157,21 @@ struct RestartPolicy {
     name: String,
 }
 
+/// Never add its configuration here, for the same reason.
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "PascalCase", default)]
+struct Image {
+    created: String,
+}
+
 /// What was found the last time.
 #[derive(Debug, Default)]
 pub struct Docker {
     on: bool,
     asked: Option<Instant>,
     details: HashMap<String, (Instant, String, Details)>,
+    /// When each image was made, by its identity. That never changes.
+    images: HashMap<String, Option<SystemTime>>,
     /// Those that run, by name, with their identity.
     running: BTreeMap<String, String>,
     /// What had gone through each, by identity.
@@ -232,6 +245,7 @@ impl Docker {
         all.retain(|c| !of_a_build(c));
         all.sort_by(|a, b| name(a).cmp(name(b)));
         self.details.retain(|id, _| all.iter().any(|c| c.id == *id));
+        self.images.retain(|id, _| all.iter().any(|c| c.image_id == *id));
         let mut trouble = Vec::new();
         for container in all.iter().take(MOST) {
             let details = self.details(get, container, now)?;
@@ -257,6 +271,10 @@ impl Docker {
             let restarts = f64::from(details.restart_count);
             self.levels
                 .push(Point::of(catalog::CONTAINER_RESTARTS, name, restarts));
+            let age = self.made(get, &container.image_id);
+            let age = age.and_then(|at| SystemTime::now().duration_since(at).ok());
+            self.levels
+                .extend(age.map(|t| Point::of(catalog::CONTAINER_IMAGE_AGE, name, float(t.as_secs()))));
             let up = (container.state == "running")
                 .then_some(&details.state.started_at)
                 .and_then(|at| SystemTime::now().duration_since(moment(at)?).ok());
@@ -266,6 +284,30 @@ impl Docker {
         self.words
             .push(Word::of(catalog::CONTAINERS_TROUBLE, "", &named(&trouble)));
         Ok(())
+    }
+
+    /// When the image was made, if it says so. Nothing else depends on it, so
+    /// what fails is only left out until the next time.
+    fn made(&mut self, get: &mut dyn FnMut(&str) -> io::Result<Vec<u8>>, id: &str) -> Option<SystemTime> {
+        if id.is_empty() {
+            return None;
+        }
+        if let Some(made) = self.images.get(id) {
+            return *made;
+        }
+        let image = match get(&format!("/images/{id}/json")).and_then(|body| parse::<Image>(&body)) {
+            Ok(image) => image,
+            // Someone took it away while its container was still there.
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Image::default(),
+            Err(e) => {
+                tracing::debug!(error = %e, "Docker does not say how old an image is");
+                return None;
+            }
+        };
+        // Some tools write a moment before Docker, so that each build is the same.
+        let made = moment(&image.created).filter(|at| *at >= SystemTime::UNIX_EPOCH + DOCKER_BEGAN);
+        self.images.insert(id.to_owned(), made);
+        made
     }
 
     /// How much goes through those that run. Nothing else depends on it, so
@@ -556,15 +598,15 @@ mod tests {
     #[test]
     fn containers_that_should_run_are_told() -> io::Result<()> {
         let list = r#"[
-            {"Id": "a1", "Names": ["/web"], "State": "running", "Labels": {}, "Ports": [
+            {"Id": "a1", "ImageID": "sha256:i1", "Names": ["/web"], "State": "running", "Labels": {}, "Ports": [
                 {"IP": "0.0.0.0", "PrivatePort": 80, "PublicPort": 8080, "Type": "tcp"},
                 {"IP": "::", "PrivatePort": 80, "PublicPort": 8080, "Type": "tcp"},
                 {"IP": "127.0.0.1", "PrivatePort": 53, "PublicPort": 53, "Type": "udp"},
                 {"PrivatePort": 443, "Type": "tcp"}]},
-            {"Id": "a2", "Names": ["/mailer"], "State": "restarting"},
+            {"Id": "a2", "ImageID": "sha256:i2", "Names": ["/mailer"], "State": "restarting"},
             {"Id": "a3", "Names": ["/once"], "State": "exited", "Labels": null},
             {"Id": "a4", "Names": ["/cache"], "State": "exited"},
-            {"Id": "a5", "Names": ["/api"], "State": "running"},
+            {"Id": "a5", "ImageID": "sha256:i1", "Names": ["/api"], "State": "running"},
             {"Id": "a6", "Names": ["/buildx_buildkit_x0"], "State": "exited"},
             {"Id": "a7", "Names": ["/gone"], "State": "running"}]"#;
         let mut asked = Vec::new();
@@ -579,6 +621,8 @@ mod tests {
                 "a4" => r#"{"State": {"ExitCode": 137, "OOMKilled": true}, "HostConfig": {"RestartPolicy": {"Name": "unless-stopped"}}}"#,
                 "a5" => r#"{"State": {"Health": {"Status": "unhealthy"}}}"#,
                 "a7" => return Err(io::ErrorKind::NotFound.into()),
+                "/images/sha256:i1" => r#"{"Created": "2025-01-01T00:00:00.5Z", "Config": {"Env": ["PASSWORD=secret"]}}"#,
+                "/images/sha256:i2" => r#"{"Created": "1980-01-01T00:00:01Z"}"#,
                 _ => list,
             }
             .as_bytes()
@@ -616,6 +660,12 @@ mod tests {
         assert_eq!(level(catalog::CONTAINER_RESTARTS, "web"), Some(2.0));
         assert!(level(catalog::CONTAINER_UPTIME, "web").is_some_and(|s| s > 86_400.0));
         assert_eq!(level(catalog::CONTAINER_UPTIME, "cache"), None);
+        let old = ["web", "api"].map(|name| level(catalog::CONTAINER_IMAGE_AGE, name));
+        assert!(
+            old.iter().all(|s| s.is_some_and(|s| s > 365.0 * 86_400.0)),
+            "{old:?}"
+        );
+        assert_eq!(level(catalog::CONTAINER_IMAGE_AGE, "mailer"), None);
         let word = |metric, name: &str| {
             let of = |w: &&Word| w.metric == metric && w.instance == name;
             docker.words.iter().find(of).map(|w| w.text.as_str())
@@ -644,7 +694,7 @@ mod tests {
         assert_eq!(docker.running.len(), 3);
         // The details are not asked for again right away.
         docker.ask(&mut get, now + EVERY)?;
-        assert_eq!(asked.len(), 1 + 6 + 1);
+        assert_eq!(asked.len(), 1 + 6 + 2 + 1);
         Ok(())
     }
 

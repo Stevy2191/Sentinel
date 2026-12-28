@@ -65,6 +65,7 @@ const NAMES: Record<string, string> = {
   container_health: 'Container, health',
   container_uptime: 'Container, up for',
   container_image: 'Container, image',
+  container_image_age: 'Container, age of the image',
   container_ports: 'Container, ports',
   container_address: 'Container, IP address',
   container_in: 'Container, network in',
