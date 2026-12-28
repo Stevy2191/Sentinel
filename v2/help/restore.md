@@ -54,7 +54,7 @@ returns to the restored one.
 
 You need a copy of a backup, and the [backup key](backups.md#save-the-backup-key).
 
-1. Install Sentinel on the new machine: steps 1 to 3 of
+1. Install Sentinel on the new machine: step 1 of
    [Install with Docker Compose](install-with-docker-compose.md). A new
    database password is fine. Do not create an account.
 2. Open it in a browser. On the setup page choose **Have a backup of another

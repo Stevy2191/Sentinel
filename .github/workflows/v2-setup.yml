@@ -1,0 +1,23 @@
+name: v2 (setup script)
+
+# Runs v2/deploy/setup.sh with every choice, with the published image.
+on:
+  pull_request:
+    paths: ["v2/deploy/**", "v2/scripts/try-setup.sh", ".github/workflows/v2-setup.yml"]
+  push:
+    branches: [main]
+    paths: ["v2/deploy/**", "v2/scripts/try-setup.sh", ".github/workflows/v2-setup.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Look for mistakes in the scripts
+        run: shellcheck v2/deploy/setup.sh v2/scripts/try-setup.sh
+      - name: Set up Sentinel in every way
+        run: v2/scripts/try-setup.sh
