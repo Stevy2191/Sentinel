@@ -28,7 +28,7 @@ export function ServerTiles({ host }: { host: number }) {
     <dl className="grid grid-cols-2 gap-3 empty:hidden sm:grid-cols-4">
       {cpu?.value != null && (
         <Tile small name="CPU" value={formatValue(Math.round(cpu.value), '%')}>
-          {joined(load != null && `load ${load.toFixed(1)}`, cpu.high !== null && `24 h high ${formatValue(Math.round(cpu.high), '%')}`)}
+          {joined(load != null && `load ${load.toFixed(1)}`, cpu.high !== null && `busiest minute in 24 h ${formatValue(Math.round(cpu.high), '%')}`)}
         </Tile>
       )}
       {memory != null && (
