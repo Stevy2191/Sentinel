@@ -286,6 +286,10 @@ impl<'a> Body<'a> {
         match kind {
             b"\x01s\0" => self.text().map(Property::Text),
             b"\x01b\0" | b"\x01u\0" => self.number().map(|n| Property::Number(n.into())),
+            b"\x01t\0" => self
+                .bytes()
+                .map(u64::from_le_bytes)
+                .map(|n| Property::Number(i64::try_from(n).unwrap_or(i64::MAX))),
             b"\x01i\0" => self
                 .bytes()
                 .map(i32::from_le_bytes)

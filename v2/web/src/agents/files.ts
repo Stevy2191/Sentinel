@@ -13,7 +13,7 @@ export interface Found {
 
 export type LevelKey = 'older_than' | 'smaller_than' | 'total_over' | 'count_over'
 
-interface LevelDef {
+export interface LevelDef {
   key: LevelKey
   label: string
   /** What one of each is, in what is stored. */
@@ -22,7 +22,7 @@ interface LevelDef {
 }
 
 const MINUTE = 60
-const TIMES = { minutes: MINUTE, hours: 60 * MINUTE, days: 24 * 60 * MINUTE }
+export const TIMES = { minutes: MINUTE, hours: 60 * MINUTE, days: 24 * 60 * MINUTE }
 const SIZES = { KB: 1024, MB: 1024 ** 2, GB: 1024 ** 3, TB: 1024 ** 4 }
 
 export const LEVELS: LevelDef[] = [
@@ -43,35 +43,34 @@ export interface FileDraft {
   levels: Record<LevelKey, Level>
 }
 
-/** As typed, from the settings of a check; without them a new one. */
+/** As typed, from what is stored. */
+export function toLevel(d: LevelDef, set: unknown): Level {
+  if (typeof set !== 'number') return { on: false, ...d.start }
+  // The largest unit in which it is a whole number.
+  const unit = Object.entries(d.units ?? {}).reverse().find(([, n]) => set > 0 && set % n === 0)
+  if (unit) return { on: true, text: String(set / unit[1]), unit: unit[0] }
+  const [name, n] = Object.entries(d.units ?? {})[0] ?? ['', 1]
+  return { on: true, text: String(set / n), unit: name }
+}
+
+/** What to store; nothing when it is off. A number that is none goes as
+ * typed: the server says what is wrong with it. */
+export function ofLevel({ key, units }: LevelDef, { on, text, unit }: Level): Record<string, unknown> {
+  if (!on) return {}
+  const typed = text.trim() === '' ? NaN : Number(text.trim().replace(',', '.'))
+  return { [key]: Number.isFinite(typed) ? Math.round(typed * (units?.[unit] ?? 1)) : text }
+}
+
+/** From the settings of a check; without them a new one. */
 export function toDraft(params: Record<string, unknown> = {}): FileDraft {
-  const level = (d: LevelDef): Level => {
-    const set = params[d.key]
-    if (typeof set !== 'number') return { on: false, ...d.start }
-    // The largest unit in which it is a whole number.
-    const unit = Object.entries(d.units ?? {}).reverse().find(([, n]) => set > 0 && set % n === 0)
-    if (unit) return { on: true, text: String(set / unit[1]), unit: unit[0] }
-    const [name, n] = Object.entries(d.units ?? {})[0] ?? ['', 1]
-    return { on: true, text: String(set / n), unit: name }
-  }
   return {
     path: typeof params.path === 'string' ? params.path : '',
-    levels: Object.fromEntries(LEVELS.map((d) => [d.key, level(d)])) as Record<LevelKey, Level>,
+    levels: Object.fromEntries(LEVELS.map((d) => [d.key, toLevel(d, params[d.key])])) as Record<LevelKey, Level>,
   }
 }
 
-/** The settings to send. A number that is none goes as typed: the server says
- * what is wrong with it. */
-export function toParams({ path, levels }: FileDraft): Record<string, unknown> {
-  const params: Record<string, unknown> = { part: 'file', path: path.trim() }
-  for (const { key, units } of LEVELS) {
-    const { on, text, unit } = levels[key]
-    if (!on) continue
-    const typed = text.trim() === '' ? NaN : Number(text.trim().replace(',', '.'))
-    params[key] = Number.isFinite(typed) ? Math.round(typed * (units?.[unit] ?? 1)) : text
-  }
-  return params
-}
+/** The settings to send. */
+export const toParams = ({ path, levels }: FileDraft): Record<string, unknown> => Object.assign({ part: 'file', path: path.trim() }, ...LEVELS.map((d) => ofLevel(d, levels[d.key])))
 
 /** "14 files" and what comes after it. */
 export function foundText(f: Found): string {

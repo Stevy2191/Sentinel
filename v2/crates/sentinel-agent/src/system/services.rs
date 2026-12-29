@@ -13,6 +13,8 @@ use super::{Word, named};
 mod systemd;
 #[cfg(target_os = "linux")]
 use systemd::Source;
+#[cfg(target_os = "linux")]
+pub(super) use systemd::why;
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]

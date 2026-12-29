@@ -144,6 +144,11 @@ pub const FILE_TOTAL: Metric = each(graph("file_total", "B"));
 pub const FILE_NEWEST: Metric = each(word("file_newest"));
 pub const FILE_AGE: Metric = each(number("file_age", "s"));
 pub const FILE_SIZE: Metric = each(graph("file_size", "B"));
+/// A job that the system runs by a plan (a timer of systemd), by its name:
+/// `worked`, `running`, `failed, exit code 3`, `not run yet` or `turned off`.
+pub const JOB_STATE: Metric = each(word("job_state"));
+/// Since it began the last time.
+pub const JOB_AGE: Metric = each(number("job_age", "s"));
 /// The programs that use the most, by name with a percentage, while that is
 /// much. They explain a check and are not kept.
 pub const TOP_CPU: Metric = word("top_cpu");
@@ -157,7 +162,7 @@ pub const AGENT_WAITING: Metric = graph("agent_waiting", "");
 pub const CLOCK_DIFFERENCE: Metric = graph("clock_difference", "s");
 
 /// What an agent may put in a report. The others are filled in by the server.
-const REPORTED: [Metric; 53] = [
+const REPORTED: [Metric; 55] = [
     CPU,
     CPU_IOWAIT,
     CPU_STEAL,
@@ -209,6 +214,8 @@ const REPORTED: [Metric; 53] = [
     FILE_NEWEST,
     FILE_AGE,
     FILE_SIZE,
+    JOB_STATE,
+    JOB_AGE,
     TOP_CPU,
     TOP_MEMORY,
 ];

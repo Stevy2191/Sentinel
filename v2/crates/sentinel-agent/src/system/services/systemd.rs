@@ -148,7 +148,7 @@ impl Source {
 }
 
 /// `failed`, and what systemd knows about it.
-fn why<S: Read + Write>(systemd: &mut Systemd<S>, unit: &Unit) -> io::Result<String> {
+pub(crate) fn why<S: Read + Write>(systemd: &mut Systemd<S>, unit: &Unit) -> io::Result<String> {
     if !unit.name.ends_with(SERVICE) {
         return Ok("failed".to_owned());
     }
