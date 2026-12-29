@@ -4,8 +4,11 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { FileFields } from '../agents/FileFields'
 import { FoundBox } from '../agents/FoundBox'
 import { toDraft, toParams } from '../agents/files'
+import { CopyLine } from '../agents/CopyLine'
 import { JobFields } from '../agents/JobFields'
 import { jobParams, jobsOf, toJob } from '../agents/jobs'
+import { LogFields } from '../agents/LogFields'
+import { allowCommand, logParams, toLog } from '../agents/logs'
 import { ProgramFields } from '../agents/ProgramFields'
 import { programParams, toProgram } from '../agents/programs'
 import { api, ApiError } from '../api/client'
@@ -16,6 +19,7 @@ import { useDeviceValues } from '../devices/ports'
 import { ErrorState } from '../feedback/ErrorState'
 import { FormError } from '../feedback/FormError'
 import { Loading } from '../feedback/Loading'
+import { helpPath } from '../help/data'
 import { useHost, type Host } from '../host/host'
 import type { Service } from '../service/service'
 import { ServiceDialog } from '../service/ServiceDialog'
@@ -26,6 +30,7 @@ const WHATS = [
   { id: 'job', title: 'Scheduled job', about: 'Did it run, and did it work' },
   { id: 'program', title: 'Program', about: 'Does it run, and what does it use' },
   { id: 'service', title: 'Service', about: 'Is it running' },
+  { id: 'log', title: 'Log file', about: 'Warn when a line appears' },
 ] as const
 
 /** A check of one's own on a server with the agent. */
@@ -67,7 +72,7 @@ function Page({ host }: { host: Host }) {
             </button>
           </li>
         </ul>
-        {at === 'file' ? <FileForm host={host} /> : at === 'job' ? <JobForm host={host} onPush={() => setOther('push')} /> : at === 'program' ? <ProgramForm host={host} /> : <ServiceForm host={host} />}
+        {at === 'file' ? <FileForm host={host} /> : at === 'job' ? <JobForm host={host} onPush={() => setOther('push')} /> : at === 'program' ? <ProgramForm host={host} /> : at === 'log' ? <LogForm host={host} /> : <ServiceForm host={host} />}
       </div>
       {other && <ServiceDialog host={host.id} kind={other === 'push' ? 'push' : undefined} onClose={() => setOther(null)} />}
     </div>
@@ -151,6 +156,41 @@ function ProgramForm({ host }: { host: Host }) {
       </Card>
       {!taken && <FormError error={save.error} shown={save.error instanceof ApiError ? Object.keys(save.error.fields) : []} />}
       <Buttons host={host.id} busy={save.isPending} note="Sentinel sees the names of programs and what they use. It never reads their command lines." />
+    </form>
+  )
+}
+
+function LogForm({ host }: { host: Host }) {
+  const added = useAdded(host.id)
+  const [name, setName] = useState('')
+  const [draft, setDraft] = useState(() => toLog())
+  const save = useMutation({
+    mutationFn: () => api<Service>('POST', `/hosts/${host.id}/services`, { name: name.trim(), kind: 'agent', params: logParams(draft) }),
+    onSuccess: (made) => added(made.name),
+  })
+  const taken = save.error instanceof ApiError && save.error.status === 409 ? save.error.message : undefined
+  return (
+    <form
+      className="grid gap-4"
+      onSubmit={(e) => {
+        e.preventDefault()
+        save.mutate()
+      }}
+    >
+      <Card title="Log file">
+        <LogFields host={host.name} name={name} onName={setName} draft={draft} onChange={setDraft} error={save.error} taken={taken} />
+      </Card>
+      <section aria-label="Allow it on the server" className="grid gap-3 rounded-xl border border-line bg-surface px-5 py-4 text-sm">
+        <p>
+          <strong className="font-semibold">Once for each folder:</strong> say on the server itself that the agent may read logs there. The command tells you what else to do.{' '}
+          <Link to={helpPath('log-files')} className="text-brand hover:underline">
+            Why, and how
+          </Link>
+        </p>
+        <CopyLine text={allowCommand(draft.path)} />
+      </section>
+      {!taken && <FormError error={save.error} shown={save.error instanceof ApiError ? Object.keys(save.error.fields) : []} />}
+      <Buttons host={host.id} busy={save.isPending} note="The agent sends the line that it finds and up to two lines before and after it. Whoever can see this server in Sentinel can read them, and they are in alerts." />
     </form>
   )
 }
