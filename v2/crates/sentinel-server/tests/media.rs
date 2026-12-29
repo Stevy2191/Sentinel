@@ -89,6 +89,9 @@ impl Silo {
             _ if has("/sessions") => {
                 include_str!("../../sentinel-media/recorded/silo/sessions.json").to_owned()
             }
+            _ if has("/playback-history") => {
+                include_str!("../../sentinel-media/recorded/silo/history.json").to_owned()
+            }
             _ if has("/timeseries") => {
                 include_str!("../../sentinel-media/recorded/silo/timeseries.json").to_owned()
             }
@@ -468,4 +471,44 @@ async fn the_key_stays_with_its_server() -> Result<()> {
     let (status, _) = lab.send("DELETE", &path, Value::Null).await?;
     assert_eq!(status, StatusCode::CONFLICT);
     Ok(lab.db.drop_db().await?)
+}
+
+#[tokio::test]
+async fn who_watches_what_takes_a_permission() -> Result<()> {
+    let Some(mut lab) = Lab::new().await? else {
+        return Ok(());
+    };
+    let now = format!("/api/v2/hosts/{}/media/watching", lab.host);
+    let last = format!("/api/v2/hosts/{}/media/watched?limit=5", lab.host);
+    let (status, _) = lab.send("GET", &now, Value::Null).await?;
+    assert_eq!(status, StatusCode::NOT_FOUND, "it has no media server yet");
+    lab.added().await?;
+    let got = lab.ok("GET", &now, Value::Null).await?;
+    let stream = &got["streams"][0];
+    assert_eq!(
+        (&stream["who"], &stream["method"]),
+        (&json!("Robin"), &json!("converted"))
+    );
+    let got = lab.ok("GET", &last, Value::Null).await?;
+    assert_eq!(got["items"][0]["title"], "Example One", "{got}");
+    assert!(!got.to_string().contains(KEY));
+
+    // One that is down says so, and is no error of ours.
+    lab.silo.says(401);
+    let got = lab.ok("GET", &now, Value::Null).await?;
+    assert!(got["streams"].is_null() && got["message"].is_string(), "{got}");
+    lab.silo.says(200);
+
+    // Someone who may only look sees how many, and not who.
+    sqlx::query("UPDATE user_roles SET role_id = (SELECT id FROM roles WHERE name = 'Viewer')")
+        .execute(lab.db.store.pool())
+        .await?;
+    for path in [&now, &last] {
+        let (status, body) = lab.send("GET", path, Value::Null).await?;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+        assert!(!body.to_string().contains("Robin"));
+    }
+    let page = format!("/api/v2/hosts/{}/media", lab.host);
+    lab.ok("GET", &page, Value::Null).await?;
+    Ok(())
 }

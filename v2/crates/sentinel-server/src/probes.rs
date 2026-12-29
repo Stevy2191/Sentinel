@@ -1313,7 +1313,17 @@ pub(crate) fn open_secret(
     let CheckId::Service(id) = spec.id else {
         return Err("Host checks have no secrets.".to_owned());
     };
-    let Some(sealed) = spec.secrets.get(field).and_then(Value::as_str) else {
+    open_secret_of(keys, id, &spec.secrets, field)
+}
+
+/// A sealed secret of a service.
+pub(crate) fn open_secret_of(
+    keys: Option<&KeyRing>,
+    id: i64,
+    secrets: &Value,
+    field: &str,
+) -> Result<Zeroizing<String>, String> {
+    let Some(sealed) = secrets.get(field).and_then(Value::as_str) else {
         return Err(format!("The {} is not set.", secret_label(field)));
     };
     let keys = keys.ok_or_else(|| "Secrets can't be opened here.".to_owned())?;

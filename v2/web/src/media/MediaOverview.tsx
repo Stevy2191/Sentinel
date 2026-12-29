@@ -20,19 +20,23 @@ import { Time } from '../time/Time'
 import { Card } from '../ui'
 import { Chip } from '../ui/Chip'
 import { librariesOf, nodesOf, partsOf, type HostMedia, type Part } from './media'
+import { NowPlaying } from './NowPlaying'
+import { LastWatched } from './WatchHistory'
 
 interface MediaOverviewProps {
   host: number
   media: HostMedia
   services: ServiceStatus[] | undefined
   problems: PastProblem[] | undefined
+  /** Whether they may see who watches what. */
+  mayWatch: boolean
   onTab: (tab: string) => void
 }
 
 const GRAPHS = ['media_streams', 'media_bandwidth']
 
 /** Everything a media server says of itself. What it does not report is left out. */
-export function MediaOverview({ host, media, services = [], problems, onTab }: MediaOverviewProps) {
+export function MediaOverview({ host, media, services = [], problems, mayWatch, onTab }: MediaOverviewProps) {
   const [from, to] = useWindow(24, null)
   const values = useDeviceValues(host).data ?? []
   const offers = useOffers(host).data?.offers ?? []
@@ -82,6 +86,7 @@ export function MediaOverview({ host, media, services = [], problems, onTab }: M
       </ul>
       <div className="grid gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <div className="grid min-w-0 content-start gap-4">
+          {mayWatch && <NowPlaying host={host} />}
           <DayGraph title="Streams" metric="media_streams" {...graph} />
           <DayGraph title="Bandwidth sent" metric="media_bandwidth" {...graph} />
           {libraries.length > 0 && (
@@ -114,6 +119,7 @@ export function MediaOverview({ host, media, services = [], problems, onTab }: M
         </div>
         <div className="grid min-w-0 content-start gap-4 md:grid-cols-2 xl:grid-cols-1">
           <HealthCard parts={partsOf(values)} nodes={nodesOf(values)} errors={now('media_errors')?.value} warnings={now('media_warnings')?.value} failed={now('media_playback_problems_month')?.value} restart={values.find((v) => v.metric === 'media_restart_needed')?.text === 'yes'} />
+          {mayWatch && <LastWatched host={host} onAll={() => onTab('watched')} />}
           <Card title="About">
             <Facts
               rows={[

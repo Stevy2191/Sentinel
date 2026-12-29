@@ -69,7 +69,13 @@ too, the media server has a tab of its own next to the overview of the machine.
 
 ## Who watches what
 
-Sentinel does not keep who is watching or what, and no alert ever says it.
+**Now playing**, **Last watched** and the tab **Watch history** show who watches what, on
+which app, and whether the media server converts it. Only people with the permission **See
+who watches what** see them. At first that is only Administrators; give it to others in
+[Users and roles](users-and-roles.md).
+
+Sentinel asks the media server at the moment you look. It keeps none of it, and no alert
+ever says it.
 
 ## When it does not work
 

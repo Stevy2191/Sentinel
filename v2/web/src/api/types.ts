@@ -13,6 +13,7 @@ export interface User {
 export type Permission =
   | 'inventory.edit'
   | 'configs.view'
+  | 'media.view'
   | 'problems.act'
   | 'tools.use'
   | 'api.use'

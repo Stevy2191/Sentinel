@@ -105,6 +105,7 @@ const VALUES: Record<string, Record<string, string>> = {
 const PERMISSIONS: Record<string, string> = {
   'inventory.edit': 'Edit inventory',
   'configs.view': 'See secrets in configurations',
+  'media.view': 'See who watches what',
   'problems.act': 'Work on problems',
   'tools.use': 'Use tools',
   'users.manage': 'Manage users',

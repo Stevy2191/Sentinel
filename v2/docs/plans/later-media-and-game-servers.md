@@ -23,7 +23,7 @@ under "How it works" below. Nothing is installed on them.
 | L7 | Emby (owner, 2026-12-27) | L4 | S | todo |
 | L8 | Audiobookshelf (owner, 2026-12-27) | L2 | S | todo |
 | L9 | Navidrome (owner, 2026-12-27) | L2 | S | todo |
-| L10 | Pages. Host page for a media server: who is watching, bandwidth, library totals, space, health, tasks, errors; only what this one reports. Hosts > Add host has Media server and Game server as choices of their own; a game server is not a media server (owner, 2026-12-27) | L3 for a first version; L4 to L9 to finish | M | in progress; done: Add a media server, its page without who is watching |
+| L10 | Pages. Host page for a media server: who is watching, bandwidth, library totals, space, health, tasks, errors; only what this one reports. Hosts > Add host has Media server and Game server as choices of their own; a game server is not a media server (owner, 2026-12-27) | L3 for a first version; L4 to L9 to finish | M | in progress; done: Add a media server, its page, who watches what |
 
 Help articles with them: `media-servers.md` and `game-servers.md`, on making the key in
 each, what is read and what is not.

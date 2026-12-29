@@ -27,6 +27,7 @@ import { modelText, versionText } from '../devices/devices'
 import { realPorts, useDevice, usePorts } from '../devices/ports'
 import { MediaOverview } from '../media/MediaOverview'
 import { useMedia } from '../media/media'
+import { WatchHistory } from '../media/WatchHistory'
 import { ErrorState } from '../feedback/ErrorState'
 import { Loading } from '../feedback/Loading'
 import { GraphsTab } from '../graphs/GraphsTab'
@@ -57,7 +58,7 @@ import { Time } from '../time/Time'
 import { Chip } from '../ui/Chip'
 import { Button, MENU_ITEM, Popover, Tabs, buttonClass, useToast } from '../ui'
 
-const TABS = ['overview', 'media', 'services', 'disks', 'network', 'system', 'interfaces', 'tunnels', 'qos', 'ip-sla', 'neighbors', 'graphs', 'inventory', 'config', 'data', 'triggers', 'history', 'settings'] as const
+const TABS = ['overview', 'media', 'watched', 'services', 'disks', 'network', 'system', 'interfaces', 'tunnels', 'qos', 'ip-sla', 'neighbors', 'graphs', 'inventory', 'config', 'data', 'triggers', 'history', 'settings'] as const
 type Tab = (typeof TABS)[number]
 /** Where the values of the agent are shown. */
 const TOLD: Tab[] = ['overview', 'disks', 'network', 'system']
@@ -88,6 +89,7 @@ function Detail({ host }: { host: Host }) {
   const me = useMe()
   const mayEdit = can(me, 'inventory.edit')
   const mayAct = can(me, 'problems.act')
+  const mayWatch = can(me, 'media.view')
   const status = useHostStatus(host.id).data
   const services = useHostServices(host.id)
   const problems = useProblems(host.id)
@@ -199,6 +201,7 @@ function Detail({ host }: { host: Host }) {
                 { key: 'system' as const, label: 'System services', ...trouble?.system },
               ]
             : [servicesTab]),
+          ...(media && mayWatch ? [{ key: 'watched' as const, label: 'Watch history' }] : []),
           ...(ports?.length ? [{ key: 'interfaces' as const, label: 'Interfaces', count: (realPorts(ports).length ? realPorts(ports) : ports).filter((p) => !p.gone).length }] : []),
           ...(tab === 'tunnels' || tunnels?.length ? [{ key: 'tunnels' as const, label: 'VPN tunnels', count: tunnels?.length, bad: troubled(tunnels ?? []) }] : []),
           ...(tab === 'qos' || qos?.length ? [{ key: 'qos' as const, label: 'QoS', bad: dropping(qos ?? []) }] : []),
@@ -224,7 +227,8 @@ function Detail({ host }: { host: Host }) {
         {tab === 'overview' && hasMedia && !isServer && media === undefined && <div className="h-60 animate-pulse rounded-xl bg-raised" />}
         {tab === 'overview' && !isServer && !media && !(hasMedia && media === undefined) && <OverviewTab host={host} services={list} device={device} onTab={setTab} onAdd={onAdd} onSnmp={onSnmp} />}
         {tab === 'overview' && server && <ServerOverview host={host.id} server={server} services={list} problems={problems.data} onTab={setTab} />}
-        {media && tab === (isServer ? 'media' : 'overview') && <MediaOverview host={host.id} media={media} services={list} problems={problems.data} onTab={setTab} />}
+        {media && tab === (isServer ? 'media' : 'overview') && <MediaOverview host={host.id} media={media} services={list} problems={problems.data} mayWatch={mayWatch} onTab={setTab} />}
+        {media && mayWatch && tab === 'watched' && <WatchHistory host={host.id} name={media.name} />}
         {tab === 'services' && (
           <ServicesTab
             services={list}

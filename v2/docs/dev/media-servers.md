@@ -77,7 +77,10 @@ it is. What one does not report is left out.
 - Names from the media server are text from outside: `clean` limits their length and
   takes control characters out.
 - `Answer::streams` has who is watching what. It is not kept, not in results and not in
-  alerts.
+  alerts. `GET /api/v2/hosts/{id}/media/watching` and `…/watched` take `media.view` on that
+  host, ask the media server at that moment (8 questions at once for all, others wait) and
+  pass it on. Of the API tokens only `admin` ones keep that
+  permission.
 
 ## Adding another
 
