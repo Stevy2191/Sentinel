@@ -118,35 +118,6 @@ test('a server is added with the agent, and chosen what to watch', async ({ page
   await expect(system.getByRole('row')).toHaveCount(2)
   await states.selectOption('')
   await expect(system.getByRole('row')).toHaveCount(12)
-  // One that nobody wants to hear of, here and on another server. The switches are
-  // there once a check of all services is.
-  await expect(system.getByRole('switch')).toHaveCount(0)
-  sql(`
-    INSERT INTO services (host_id, name, kind, params) SELECT id, 'Services', 'agent', '{"part": "health", "metric": "services_trouble", "instance": ""}'::jsonb FROM hosts WHERE name = 'app-01';
-    INSERT INTO device_offers (host_id, kind, metric, instance, name, recommend, first_seen) SELECT h.id, 'agent', v.metric, v.instance, v.name, 'offer', now() FROM hosts h,
-      (VALUES ('services_trouble', '', 'Services'), ('service_state', 'backup-sync', 'Service backup-sync'), ('service_state', 'cron', 'Service cron')) v (metric, instance, name) WHERE h.name = 'app-01';
-    INSERT INTO device_offers (host_id, kind, metric, instance, name, recommend, first_seen) SELECT id, 'agent', 'service_state', 'backup-sync', 'Service backup-sync', 'offer', now() FROM hosts WHERE name = 'fs-02';`)
-  await page.reload()
-  const monitor = system.getByRole('switch', { name: 'Monitor backup-sync' })
-  await expect(monitor).toBeChecked()
-  await monitor.click()
-  await expect(monitor).not.toBeChecked()
-  await expect(system.getByRole('row').nth(1)).toContainText('backup-syncFailed, exit code 1Off')
-  await expect(page.getByText('none in trouble · 1 not monitored')).toBeVisible()
-  await expect(page.getByText('backup-sync is not monitored any more on this server. The warning about it ends within a minute.')).toBeVisible()
-  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/monitor-off.png`, fullPage: true })
-  await page.getByRole('button', { name: 'Turn off on 1 other server too' }).click()
-  await expect(page.getByText('backup-sync is not monitored any more on this server and 1 other server.')).toBeVisible()
-  await page.getByRole('button', { name: 'Undo' }).click()
-  await expect(monitor).toBeChecked()
-  await expect(page.getByText('1 in trouble', { exact: true })).toBeVisible()
-  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/monitor-on.png`, fullPage: true })
-  await monitor.click()
-  await expect(page.getByRole('button', { name: 'Turn off on 1 other server too' })).toBeVisible()
-  // After a while it is at the end of the list.
-  await page.reload()
-  await page.getByRole('button', { name: 'Show all 11' }).click()
-  await expect(system.getByRole('row').last()).toContainText('backup-sync')
   // What had tabs of its own is behind the services.
   await page.getByRole('tab', { name: /^Services/ }).click()
   // A check of one's own. The agent of this server only exists in the database.
@@ -225,6 +196,48 @@ test('a server is added with the agent, and chosen what to watch', async ({ page
   await open.getByRole('link', { name: 'The agent was stopped' }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'The agent on app-01 was stopped' })).toBeVisible()
   sql(`DELETE FROM problems WHERE host_id = (SELECT id FROM hosts WHERE name = 'app-01'); UPDATE agents SET last_seen_at = now() WHERE hostname = 'app-01';`)
+})
+
+test('a service of a server is not monitored any more', async ({ page }) => {
+  // It reports, and another server has one of its services too.
+  sql(`
+    WITH h AS (INSERT INTO hosts (folder_id, name, address, check_mode) SELECT folder_id, 'app-05', '10.20.4.15', 'agent' FROM hosts WHERE name = 'fs-02' RETURNING id)
+    INSERT INTO agents (public_key, state, host_id, version, hostname, os, os_name, kernel, arch, address)
+    SELECT decode(repeat('b7', 32), 'hex'), 'trusted', h.id, '2.0.0', 'app-05', 'linux', 'Debian GNU/Linux 13 (trixie)', '6.12', 'x86_64', '10.20.4.15' FROM h;
+    INSERT INTO services (host_id, name, kind, params) SELECT id, 'Agent reports', 'agent', '{"part": "answers"}'::jsonb FROM hosts WHERE name = 'app-05';
+    INSERT INTO device_values (host_id, metric, instance, kind, unit, text, at) SELECT h.id, 'service_state', v.instance, 'gauge', '', v.text, now() FROM hosts h,
+      (VALUES ('backup-sync', 'failed, exit code 1'), ('cron', 'running'), ('nginx', 'running')) v (instance, text) WHERE h.name = 'app-05';`)
+  await page.goto('/hosts')
+  await page.getByRole('link', { name: 'app-05', exact: true }).click()
+  await page.getByRole('tab', { name: 'System services' }).click()
+  const system = page.getByRole('table', { name: 'Linux services' })
+  await expect(system.getByRole('row')).toHaveCount(4)
+  // The switches are there once a check of all services is.
+  await expect(system.getByRole('switch')).toHaveCount(0)
+  sql(`
+    INSERT INTO services (host_id, name, kind, params) SELECT id, 'Services', 'agent', '{"part": "health", "metric": "services_trouble", "instance": ""}'::jsonb FROM hosts WHERE name = 'app-05';
+    INSERT INTO device_offers (host_id, kind, metric, instance, name, recommend, first_seen) SELECT h.id, 'agent', v.metric, v.instance, v.name, 'offer', now() FROM hosts h,
+      (VALUES ('services_trouble', '', 'Services'), ('service_state', 'backup-sync', 'Service backup-sync'), ('service_state', 'cron', 'Service cron')) v (metric, instance, name) WHERE h.name = 'app-05';
+    INSERT INTO device_offers (host_id, kind, metric, instance, name, recommend, first_seen) SELECT id, 'agent', 'service_state', 'backup-sync', 'Service backup-sync', 'offer', now() FROM hosts WHERE name = 'fs-02';`)
+  await page.reload()
+  const monitor = system.getByRole('switch', { name: 'Monitor backup-sync' })
+  await expect(monitor).toBeChecked()
+  await monitor.click()
+  await expect(monitor).not.toBeChecked()
+  await expect(system.getByRole('row').nth(1)).toContainText('backup-syncFailed, exit code 1Off')
+  await expect(page.getByText('none in trouble · 1 not monitored')).toBeVisible()
+  await expect(page.getByText('backup-sync is not monitored any more on this server. The warning about it ends within a minute.')).toBeVisible()
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/monitor.png` })
+  await page.getByRole('button', { name: 'Turn off on 1 other server too' }).click()
+  await expect(page.getByText('backup-sync is not monitored any more on this server and 1 other server.')).toBeVisible()
+  await page.getByRole('button', { name: 'Undo' }).click()
+  await expect(monitor).toBeChecked()
+  await expect(page.getByText('1 in trouble', { exact: true })).toBeVisible()
+  await monitor.click()
+  await expect(page.getByRole('button', { name: 'Turn off on 1 other server too' })).toBeVisible()
+  // After a while it is at the end of the list.
+  await page.reload()
+  await expect(system.getByRole('row').last()).toContainText('backup-sync')
 })
 
 test('a host that is there already gets the agent', async ({ page }) => {
