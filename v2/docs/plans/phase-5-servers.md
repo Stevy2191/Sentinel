@@ -318,7 +318,7 @@ and **S** is Should, as in the feature list.
 | ID | Task | Needs | | Status |
 | --- | --- | --- | --- | --- |
 | F1 | Updates on Linux: waiting packages, security ones apart, restart needed; apt, dnf, zypper and pacman, from what the host already knows, without root. Arch: the agent refreshes a copy of the package lists in its own folder and never the host's (refreshing those without upgrading breaks Arch systems); Arch does not mark security updates, so K3 does. openSUSE Tumbleweed and Arch replace everything at once, so they count packages and not patches. One PR for apt and dnf, one for zypper and pacman | D2 | M | done |
-| F2 | Updates on Windows: waiting updates with KB number and kind, last look, last installed, failed ones with their error, restart pending | D2, A1 | M | todo |
+| F2 | Updates on Windows: waiting updates with KB number and kind, last look, last installed, failed ones with their error, restart pending | D2, A1 | M | done |
 | F3 | Default checks: a security update waits longer than 30 days, a restart is pending longer than 7 days, the last look failed. One check per host, not one per update | F1, F2 | M | todo |
 | F4 | Updates page: hosts by patch group, what waits, for how long, what failed; filters, CSV | F3 | M | todo |
 | F5 | One change ticket per patch group and window: opened ahead with what is planned, and the result per server added afterward. Off until someone turns it on | F4 | M | todo |

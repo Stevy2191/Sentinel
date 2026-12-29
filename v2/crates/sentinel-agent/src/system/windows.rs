@@ -41,6 +41,10 @@ pub fn read(system: &mut System, out: &mut Snapshot) {
 
     system.programs(out, |_| all_programs());
 
+    let (words, points) = system.packages.read(Instant::now());
+    out.words.extend(words);
+    out.levels.extend(points);
+
     out.disks = sentinel_winapi::disks()
         .into_iter()
         .map(|(number, counters)| (number.to_string(), disk(counters)))

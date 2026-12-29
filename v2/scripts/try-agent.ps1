@@ -123,6 +123,14 @@ try {
   $as = Get-Content "$state\ran.txt"
   Expect 'as its own account' ("$as" -match 'sentinelagent') $as
 
+  # Which updates wait. Where Windows Update is turned off, it says that.
+  $file = "$state\updates.json"
+  $looked = Wait-For { Test-Path $file } 420
+  Expect 'it looks for updates' $looked (Get-Content "$state\agent.log")
+  $found = Get-Content $file
+  Write-Host "    $found"
+  Expect 'and says what it found' ("$found" -match '"failed":(null|"Windows Update: .*0x)') $found
+
   Get-Process sentinel-agent | Where-Object Path -eq $agent | Stop-Process -Force
   Start-Sleep 15
   Expect 'Windows starts it again' (Runs)

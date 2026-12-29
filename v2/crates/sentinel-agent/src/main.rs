@@ -50,8 +50,9 @@ fn main() -> ExitCode {
         ["logs", how @ ("allow" | "deny"), folder] => log_files(folder.as_ref(), *how == "allow"),
         ["setup", rest @ ..] => setup(rest),
         ["update"] => update(),
-        // A service of its own runs it, once an hour.
-        #[cfg(target_os = "linux")]
+        // On Linux a service of its own runs it, once an hour, and on Windows
+        // the agent.
+        #[cfg(any(target_os = "linux", windows))]
         ["look-for-updates"] => match sentinel_agent::packages::look() {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {

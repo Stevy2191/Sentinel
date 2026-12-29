@@ -753,6 +753,19 @@ that: `updates_waiting`, `updates_security`, `updates_names`, `restart_needed` a
   service the network (`sentinel-agent-packages.service.d/lists.conf`). Without an answer the old lists are used, and `updates_looked_age` tells their age.
 - **Arch and Tumbleweed do not say what is for security**, so they send no `updates_security`: 0 would be wrong.
 
+### Updates that wait, on Windows (P5-F2)
+
+The agent starts `sentinel-agent look-for-updates` a minute after it starts itself and then every 3 hours, and stops it after 15 minutes.
+It is a program of its own because Windows Update takes memory, keeps it, and sometimes never answers. It writes `updates.json` in the agent's folder `state`.
+
+- **Asked is the Windows Update Agent (COM)** with `Online = false`: what Windows already knows. No rights are needed for that, and nothing goes over the network.
+- **Not counted:** optional updates (`BrowseOnly`), hidden ones, and what Defender brings itself several times a day.
+- **For security** is what has a severity, or the category Security Updates. Categories are compared by id, since their names are in the language of the system.
+- **A title is told without its month, build and article number**, and the number after it. So the update of next month counts as the same one, and
+  `updates_security_age` of a server that never gets any goes on.
+- **`updates_not_installed`** names what failed within 30 days and did not work later, with the error. `updates_installed_age` is since the last one that worked.
+- **`restart_needed`** comes from the two registry keys that Windows sets for it (`RebootRequired`, `RebootPending`).
+
 ### Scheduled jobs (P5-D13)
 
 The agent asks systemd once a minute for its timers (`system/jobs.rs`): `job_state` is how what a

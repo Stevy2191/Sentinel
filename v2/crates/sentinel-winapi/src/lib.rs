@@ -52,3 +52,8 @@ pub mod service;
 mod services;
 #[cfg(windows)]
 pub use services::{ServiceNow, Services, Start, WindowsService};
+
+#[cfg(windows)]
+mod updates;
+#[cfg(windows)]
+pub use updates::{PastUpdate, Updates, WaitingUpdate, restart_waits, updates};
