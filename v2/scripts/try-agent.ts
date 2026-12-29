@@ -249,6 +249,18 @@ for (const system of wanted) {
       says = await c.call('GET', `/hosts/${mine[0]?.host?.id}/values`)
     }
     expect('its script', line() === 'ok, sentinel-agent', JSON.stringify(says.filter((v) => v.metric.startsWith('script_'))))
+    // Which updates wait, from the lists that the making of the image left or not:
+    // it says so either way, and a service of its own does it.
+    if (/^(here|debian|ubuntu|alma)$/.test(system)) {
+      sh('systemctl start sentinel-agent-packages.service')
+      const state = () => says.find((v) => v.metric === 'updates_state')?.text ?? ''
+      for (let i = 0; i < 90 && !state(); i++) {
+        await sleep(1000)
+        says = await c.call('GET', `/hosts/${mine[0]?.host?.id}/values`)
+      }
+      console.log(says.filter((v) => /^(updates_|restart_)/.test(v.metric)).map((v) => `${v.metric} ${v.text ?? ''}`).join('\n'))
+      expect('its updates', /^(looked$|failed, )/.test(state()), JSON.stringify(says))
+    }
     // Its checks come with the first whole report, a moment after its values.
     const wants = ['Agent reports', 'CPU', 'Memory', 'Restarted']
     let items: { name: string; state: string; output: string }[] = []

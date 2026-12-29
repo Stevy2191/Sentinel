@@ -146,7 +146,7 @@ On Windows it is the same: the command from above, without `-Token` and what fol
 | Red Hat and relatives | `sudo dnf remove sentinel-agent` |
 | openSUSE, SUSE | `sudo zypper remove sentinel-agent` |
 | Windows | **Settings > Apps**, or **Programs and Features**: Sentinel Agent. Then delete the folders `C:\Program Files\Sentinel Agent` and `C:\ProgramData\Sentinel Agent` if you do not want to install it again |
-| Other Linux | `sudo systemctl disable --now sentinel-agent-update.path sentinel-agent`, then delete `/usr/bin/sentinel-agent`, `/usr/libexec/sentinel-agent` and the files `sentinel-agent*` in `/etc/systemd/system` |
+| Other Linux | `sudo systemctl disable --now sentinel-agent-update.path sentinel-agent-packages.timer sentinel-agent`, then delete `/usr/bin/sentinel-agent`, `/usr/libexec/sentinel-agent` and everything named `sentinel-agent*` in `/etc/systemd/system` |
 
 In Sentinel, open the host and choose **More > Remove the agent**: its checks go, and the host
 and its history stay. That window, and the one that deletes a host, show the right command

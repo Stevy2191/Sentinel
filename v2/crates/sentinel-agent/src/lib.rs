@@ -16,6 +16,8 @@ pub mod link;
 pub mod listen;
 pub mod logs;
 pub mod machine;
+#[cfg(target_os = "linux")]
+pub mod packages;
 pub mod release;
 pub mod sample;
 pub mod scripts;

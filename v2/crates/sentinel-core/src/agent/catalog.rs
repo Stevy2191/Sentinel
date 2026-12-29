@@ -175,6 +175,20 @@ pub const SCRIPT_CHECK: Metric = each(word("script_check"));
 pub const SCRIPT_NUMBERS: Metric = each(word("script_numbers"));
 /// A script, by the name of its file: `worked, 2 checks`, or `failed` and why.
 pub const SCRIPT_STATE: Metric = each(word("script_state"));
+/// Updates of the operating system: `looked`, or `failed` and why.
+pub const UPDATES_STATE: Metric = word("updates_state");
+/// What the system would install.
+pub const UPDATES_WAITING: Metric = number("updates_waiting", "");
+/// Those that close a security hole. Not told by a system that does not say.
+pub const UPDATES_SECURITY: Metric = number("updates_security", "");
+/// How long the oldest of those has been known here.
+pub const UPDATES_SECURITY_AGE: Metric = number("updates_security_age", "s");
+/// Since the system itself last asked for new ones.
+pub const UPDATES_LOOKED_AGE: Metric = number("updates_looked_age", "s");
+/// Their names, those for security first.
+pub const UPDATES_NAMES: Metric = word("updates_names");
+/// `no`, or `yes` and what for.
+pub const RESTART_NEEDED: Metric = word("restart_needed");
 /// The programs that use the most, by name with a percentage, while that is
 /// much. They explain a check and are not kept.
 pub const TOP_CPU: Metric = word("top_cpu");
@@ -188,7 +202,7 @@ pub const AGENT_WAITING: Metric = graph("agent_waiting", "");
 pub const CLOCK_DIFFERENCE: Metric = graph("clock_difference", "s");
 
 /// What an agent may put in a report. The others are filled in by the server.
-const REPORTED: [Metric; 67] = [
+const REPORTED: [Metric; 74] = [
     CPU,
     CPU_IOWAIT,
     CPU_STEAL,
@@ -251,6 +265,13 @@ const REPORTED: [Metric; 67] = [
     LOG_CRITICAL_AGE,
     LOG_WARNING_LINE,
     LOG_CRITICAL_LINE,
+    UPDATES_STATE,
+    UPDATES_WAITING,
+    UPDATES_SECURITY,
+    UPDATES_SECURITY_AGE,
+    UPDATES_LOOKED_AGE,
+    UPDATES_NAMES,
+    RESTART_NEEDED,
     SCRIPT_CHECK,
     SCRIPT_NUMBERS,
     SCRIPT_STATE,

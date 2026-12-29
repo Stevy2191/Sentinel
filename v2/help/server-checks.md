@@ -42,6 +42,18 @@ It can watch a [file or folder](files-and-folders.md), a [scheduled job](schedul
 a [program](programs.md), a [log file](log-files.md),
 one service of the system, or whatever [a script of yours](own-scripts.md) says.
 
+## Updates that wait
+
+On Linux, the agent looks once an hour which updates the server would install.
+**Everything it reports** shows how many there are, which ones close a security hole, and whether the server needs a restart.
+It only looks: Sentinel installs nothing.
+
+The server itself has to ask for new updates now and then, as most do by themselves. **The server last asked for
+updates** says how long ago that was. If it is more than a few days, 0 updates may not be true.
+
+Arch is different: there the agent asks for the list of updates by itself, twice a day. Arch and openSUSE Tumbleweed do not say which updates close a security hole, so
+that number is missing for them.
+
 ## Services of the system
 
 **Services** is one check for all programs that Linux or Windows starts by itself. It warns about:
