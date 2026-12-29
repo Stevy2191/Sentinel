@@ -2132,6 +2132,23 @@ async fn programs_of_a_server_are_watched() -> Result<()> {
         let is = found.into_iter().find(|(n, _)| n == "Web server").map(|(_, s)| s);
         assert_eq!(is.as_deref(), Some(state), "{count}");
     }
+    // Its page draws what is measured of the program, and nothing else of that name.
+    sqlx::query(
+        "INSERT INTO series (host_id, service, metric, instance, kind)
+         SELECT $1, '@device', m, i, 'gauge'
+         FROM (VALUES ('program_count', 'nginx'), ('program_memory', 'nginx'), ('storage_pct', 'nginx'),
+                      ('program_count', 'cron')) v (m, i)
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(host)
+    .execute(c.state.store.pool())
+    .await?;
+    let mut conn = c.state.store.pool().acquire().await?;
+    let drawn = sentinel_store::status::check_series(&mut conn, host, "Web server", 10).await?;
+    let mut drawn: Vec<_> = drawn.iter().map(|s| (&*s.metric, &*s.instance)).collect();
+    drawn.sort_unstable();
+    assert_eq!(drawn, [("program_count", "nginx"), ("program_memory", "nginx")]);
+    drop(conn);
     db.drop_db().await?;
     Ok(())
 }
