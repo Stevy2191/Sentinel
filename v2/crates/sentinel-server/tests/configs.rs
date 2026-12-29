@@ -1077,7 +1077,14 @@ async fn ones_own_waits_for_a_try_that_runs() -> Result<()> {
     let Some(mut s) = Setup::new().await? else {
         return Ok(());
     };
-    let switch = serve_ssh(Cli::cisco(), host_key(false)?).await?;
+    // The device answers the shared one only after somebody has asked.
+    let held = Arc::new(tokio::sync::Mutex::new(()));
+    let hold = held.clone().lock_owned().await;
+    let device = Cli {
+        held: Some(held),
+        ..Cli::cisco()
+    };
+    let switch = serve_ssh(device, host_key(false)?).await?;
     let core = s.host("core-sw-01", "cisco_ios", &switch).await?;
     let mine = id(&s.c.ok("POST", OWN, Some(radius("Mine"))).await?);
     let shared = s.c.ok("GET", "/api/v2/credentials", None).await?;
@@ -1091,7 +1098,7 @@ async fn ones_own_waits_for_a_try_that_runs() -> Result<()> {
     .await?;
     let mut copier = Copier::new(s.db.store.clone(), s.c.state.settings.key_ring());
     let runs = tokio::spawn(async move { copier.all(now()).await });
-    for _ in 0..200 {
+    for _ in 0..2000 {
         if s.config(core).await?["state"] == "running" {
             break;
         }
@@ -1102,6 +1109,8 @@ async fn ones_own_waits_for_a_try_that_runs() -> Result<()> {
     let body = json!({"own_credential": mine, "device_key": null});
     let r = say_yes(&mut s.c, &copy, &body, "/device_key").await?;
     assert!(r.status.is_success(), "{}", r.body);
+    assert_eq!(s.config(core).await?["state"], "running");
+    drop(hold);
     runs.await??;
     s.round(now()).await?;
     let c = s.config(core).await?;
