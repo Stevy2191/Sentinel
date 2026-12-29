@@ -24,7 +24,7 @@ use crate::hosts::{
     CheckMode, CheckTarget, CloneInput, HostError, HostFilter, HostInput, HostKind, HostState, HostView,
     Hosts, Link, PauseView,
 };
-use crate::parents::{self, ParentError, RelativesRequest, RelativesView};
+use crate::parents::{self, ParentError, RelativeChoicesView, RelativesRequest, RelativesView};
 use crate::services::{ServiceInput, ServiceView, Services};
 
 /// The `/api/v2/hosts` routes.
@@ -42,6 +42,7 @@ pub fn routes() -> Router<AppState> {
         .route("/{id}/alerts", put(set_alerts))
         .route("/{id}/relatives", get(relatives).put(set_relatives))
         .route("/{id}/around", get(around).put(set_around))
+        .route("/{id}/relatives/choices", get(relative_choices))
         .route("/{id}/settings", get(settings))
         .route("/{id}/settings/{key}", put(set_setting).delete(unset_setting))
         .merge(super::devices::host_routes())
@@ -119,6 +120,28 @@ pub async fn relatives(
 ) -> Result<Json<RelativesView>, ApiError> {
     let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
     parents::get(&mut conn, &caller.access.scope, id)
+        .await
+        .map(Json)
+        .map_err(parent_error)
+}
+
+/// What to leave out when choosing a host's parents or children: hosts that
+/// would be behind themselves, and hosts that are behind another already.
+#[utoipa::path(
+    get, path = "/api/v2/hosts/{id}/relatives/choices", tag = "hosts",
+    params(("id" = i64, Path, description = "Host id")),
+    responses(
+        (status = 200, description = "What to leave out", body = RelativeChoicesView),
+        (status = 404, description = "No such host", body = super::ErrorBody),
+    )
+)]
+pub async fn relative_choices(
+    State(state): State<AppState>,
+    caller: Caller,
+    Path(id): Path<i64>,
+) -> Result<Json<RelativeChoicesView>, ApiError> {
+    let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
+    parents::choices(&mut conn, &caller.access.scope, id)
         .await
         .map(Json)
         .map_err(parent_error)

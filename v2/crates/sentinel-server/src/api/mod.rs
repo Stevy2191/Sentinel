@@ -314,6 +314,7 @@ pub struct AppState {
         hosts::set_relatives,
         hosts::around,
         hosts::set_around,
+        hosts::relative_choices,
         alerts::my_media,
         alerts::add_my_media,
         alerts::change_my_media,

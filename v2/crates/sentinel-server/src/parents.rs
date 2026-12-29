@@ -48,6 +48,27 @@ pub struct RelativeView {
     pub source: String,
 }
 
+/// What to leave out when someone chooses a host's parents or children.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct RelativeChoicesView {
+    /// The host and everything behind it: these cannot be its parents.
+    pub not_parents: Vec<i64>,
+    /// The host and everything it is reached through: these cannot be
+    /// behind it.
+    pub not_children: Vec<i64>,
+    /// Hosts that could be behind it, but are behind another one already.
+    pub elsewhere: Vec<ElsewhereView>,
+}
+
+/// A host that is behind another one.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct ElsewhereView {
+    /// Id.
+    pub id: i64,
+    /// The names of its parents, without those outside your sites.
+    pub behind: Vec<String>,
+}
+
 /// New parents or children; what is left out stays.
 #[derive(Debug, Clone, Default, Deserialize, ToSchema)]
 pub struct RelativesRequest {
@@ -140,6 +161,47 @@ pub async fn get(conn: &mut PgConnection, scope: &Scope, host: i64) -> Result<Re
         parents: parents.into_iter().map(view).collect(),
         children: children.into_iter().map(view).collect(),
         hidden: a + b,
+    })
+}
+
+/// What to leave out when choosing a host's parents or children. Hosts
+/// outside the person's sites are not told.
+pub async fn choices(
+    conn: &mut PgConnection,
+    scope: &Scope,
+    host: i64,
+) -> Result<RelativeChoicesView, ParentError> {
+    host_in(conn, scope, host).await?.ok_or(ParentError::NotFound)?;
+    let seen = |all: Vec<(i64, i64)>| -> Vec<i64> {
+        all.into_iter()
+            .filter(|(_, folder)| scope.sees_folder(*folder))
+            .map(|(id, _)| id)
+            .collect()
+    };
+    let not_parents = seen(store::below(conn, host).await?);
+    let not_children = seen(store::above(conn, host).await?);
+    let mut elsewhere: Vec<ElsewhereView> = Vec::new();
+    for b in store::behind_others(conn, host).await? {
+        if not_children.contains(&b.host_id) || !scope.sees_folder(b.folder_id) {
+            continue;
+        }
+        if elsewhere.last().is_none_or(|e| e.id != b.host_id) {
+            elsewhere.push(ElsewhereView {
+                id: b.host_id,
+                behind: Vec::new(),
+            });
+        }
+        if let Some(e) = elsewhere
+            .last_mut()
+            .filter(|_| scope.sees_folder(b.parent_folder))
+        {
+            e.behind.push(b.parent);
+        }
+    }
+    Ok(RelativeChoicesView {
+        not_parents,
+        not_children,
+        elsewhere,
     })
 }
 

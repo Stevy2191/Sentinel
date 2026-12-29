@@ -9,7 +9,7 @@ import type { Picked } from '../list/picking'
 import { LIVE } from '../live/live'
 import { StateBadge } from '../status/StateBadge'
 import type { HostState } from '../status/states'
-import { Button, Card, Modal, ScrollBox } from '../ui'
+import { Button, Card, Checkbox, Modal, ScrollBox } from '../ui'
 import { AroundDialog } from './AroundDialog'
 import { connections, useAround, waiting } from './around'
 import type { Host } from './host'
@@ -26,6 +26,14 @@ interface Relatives {
   children: Relative[]
   /** Outside the person's sites. */
   hidden: number
+}
+
+/** What to leave out when choosing. */
+interface Choices {
+  not_parents: number[]
+  not_children: number[]
+  /** Behind another host already, and not behind this one. */
+  elsewhere: { id: number; behind: string[] }[]
 }
 
 type Side = 'parents' | 'children'
@@ -104,6 +112,11 @@ export function RelativesCard({ host }: { host: Host }) {
 function RelativesDialog({ host, side, now, onClose }: { host: Host; side: Side; now: Relative[]; onClose: () => void }) {
   const client = useQueryClient()
   const [picked, setPicked] = useState<Picked[]>(() => now.map(({ id, name }) => ({ id, name })))
+  const [all, setAll] = useState(false)
+  const choices = useQuery({ queryKey: ['host', host.id, 'relatives', 'choices'], queryFn: ({ signal }) => api<Choices>('GET', `/hosts/${host.id}/relatives/choices`, undefined, signal) })
+  const elsewhere = new Map(side === 'children' ? choices.data?.elsewhere.map((e) => [e.id, e.behind]) : [])
+  const loops = side === 'parents' ? choices.data?.not_parents : choices.data?.not_children
+  const without = [host.id, ...(loops ?? []), ...(all ? [] : elsewhere.keys())]
   const text = TEXTS[side]
   const save = useMutation({
     mutationFn: () => api('PUT', `/hosts/${host.id}/relatives`, { [side]: picked.map((p) => p.id) }),
@@ -128,7 +141,31 @@ function RelativesDialog({ host, side, now, onClose }: { host: Host; side: Side;
       }
     >
       <div className="space-y-3">
-        <Picker of="hosts" label="Find a host" picked={picked} onChange={setPicked} without={[host.id]} most={text.most} />
+        {choices.isPending ? (
+          <div className="h-52 animate-pulse rounded bg-raised" />
+        ) : (
+          <Picker
+            of="hosts"
+            label="Find a host"
+            picked={picked}
+            onChange={setPicked}
+            without={without}
+            most={text.most}
+            none={() => (elsewhere.size > 0 && !all ? 'Nothing found that is not behind another host yet.' : 'Nothing found.')}
+            note={(h) => {
+              const behind = elsewhere.get(h.id)
+              return behind && `behind ${behind.join(' and ') || 'another host'}`
+            }}
+          />
+        )}
+        {elsewhere.size > 0 && (
+          <Checkbox
+            label={`Show hosts that are already behind another (${elsewhere.size.toLocaleString('en-US')})`}
+            help="Only for a host with two ways in, such as one plugged into two switches."
+            checked={all}
+            onChange={(e) => setAll(e.target.checked)}
+          />
+        )}
         <FormError error={save.error} />
       </div>
     </Modal>

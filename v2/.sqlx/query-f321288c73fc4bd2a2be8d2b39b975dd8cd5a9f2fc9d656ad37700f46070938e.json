@@ -1,0 +1,64 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT h.id AS host_id, h.folder_id, p.name AS parent, p.folder_id AS parent_folder\n           FROM host_parents hp JOIN hosts h ON h.id = hp.host_id JOIN hosts p ON p.id = hp.parent_id\n           WHERE NOT EXISTS (SELECT 1 FROM host_parents o WHERE o.host_id = h.id AND o.parent_id = $1)\n           ORDER BY h.id, lower(p.name)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "host_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "hosts",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "folder_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "hosts",
+            "name": "folder_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "parent",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "hosts",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "parent_folder",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "hosts",
+            "name": "folder_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "f321288c73fc4bd2a2be8d2b39b975dd8cd5a9f2fc9d656ad37700f46070938e"
+}

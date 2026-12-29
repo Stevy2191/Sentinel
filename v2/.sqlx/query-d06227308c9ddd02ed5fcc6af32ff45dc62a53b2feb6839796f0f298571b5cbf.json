@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH RECURSIVE up (id) AS (\n               SELECT $1::bigint\n               UNION\n               SELECT hp.parent_id FROM up JOIN host_parents hp ON hp.host_id = up.id\n           )\n           SELECT h.id, h.folder_id FROM up JOIN hosts h ON h.id = up.id ORDER BY h.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "hosts",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "folder_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "hosts",
+            "name": "folder_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "d06227308c9ddd02ed5fcc6af32ff45dc62a53b2feb6839796f0f298571b5cbf"
+}
