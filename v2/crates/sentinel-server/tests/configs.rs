@@ -221,7 +221,8 @@ impl Setup {
     /// Runs a tool and waits for its end.
     async fn tool(&mut self, ask: Value) -> Result<Value> {
         let run = id(&self.c.ok("POST", "/api/v2/tools/runs", Some(ask)).await?);
-        for _ in 0..200 {
+        // Ten pings from a device take ten seconds, more on a busy machine.
+        for _ in 0..800 {
             let path = format!("/api/v2/tools/runs/{run}");
             let now = self.c.ok("GET", &path, None).await?;
             if now["run"]["status"] != "running" {
@@ -886,7 +887,8 @@ async fn own_credentials_are_for_their_owner_only() -> Result<()> {
     let run = id(&done.body);
     let path = format!("/api/v2/tools/runs/{run}");
     let mut now_ = Value::Null;
-    for _ in 0..200 {
+    // Ten pings from a device take ten seconds, more on a busy machine.
+    for _ in 0..800 {
         now_ = anns.ok("GET", &path, None).await?;
         if now_["run"]["status"] != "running" {
             break;
