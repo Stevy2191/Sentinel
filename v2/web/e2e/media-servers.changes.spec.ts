@@ -21,7 +21,7 @@ const found = {
   ],
 }
 
-test('a media server is added with its key', async ({ page }) => {
+test('a media server is added with its key, and has a page', async ({ page }) => {
   let refuse = true
   await page.route('**/api/v2/media/test', (route) => route.fulfill({ json: refuse ? { ...found, ok: false, message: 'Silo answers, but it refused the key.', offers: [] } : found }))
   await page.goto('/config/hosts/new')
@@ -59,4 +59,36 @@ test('a media server is added with its key', async ({ page }) => {
   await edit.getByRole('textbox', { name: 'Address' }).fill(`${url}/silo`)
   await edit.getByRole('button', { name: 'Save' }).click()
   await expect(edit).toBeHidden()
+
+  // Its page, with what Silo would say.
+  const id = /hosts\/(\d+)/.exec(page.url())![1]
+  const at = Math.floor(Date.now() / 1000)
+  const value = (metric: string, instance: string, now: number | string, unit = '', high: number | null = null) => ({ metric, instance, label: '', unit, value: typeof now === 'number' ? now : null, text: typeof now === 'string' ? now : null, low: null, high, at })
+  await page.route(`**/api/v2/hosts/${id}/media`, (route) =>
+    route.fulfill({ json: { app: 'silo', name: 'Silo', url, service_id: 1, read_at: at, disks: [{ name: 'Media', percent: 91, used_bytes: 9.1e12, total_bytes: 1e13, full_in_days: 8, pace_known: true }] } }),
+  )
+  await page.route(`**/api/v2/hosts/${id}/values`, (route) =>
+    route.fulfill({
+      json: [
+        value('media_streams', '', 3, '', 7),
+        value('media_converted', '', 1),
+        value('media_bandwidth', '', 24_000_000, 'bps', 61_000_000),
+        value('media_cpu_pct', '', 18, '%'),
+        value('media_titles', 'Movies', 1200),
+        value('media_added', 'Movies', 14),
+        value('media_part_state', 'PostgreSQL', 'running'),
+        value('media_part_state', 'Redis', 'stopped'),
+      ],
+    }),
+  )
+  await page.goto(`/hosts/${id}`)
+  const glance = page.getByRole('list', { name: 'At a glance' })
+  await expect(glance).toContainText('3 streams')
+  await expect(glance).toContainText('1 converted · 24 h high 7')
+  // It did not report how long it is up.
+  await expect(glance).not.toContainText('Up for')
+  await expect(page.getByRole('table', { name: 'Libraries' }).getByRole('row', { name: 'Movies' })).toContainText('1,200')
+  await expect(page.getByRole('table', { name: 'Disks' })).toContainText('91%')
+  await expect(page.getByText('✕ Stopped')).toBeVisible()
+  await expect(page.getByRole('tab', { name: 'All data' })).toBeVisible()
 })

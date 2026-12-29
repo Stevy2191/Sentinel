@@ -370,6 +370,14 @@ async fn one_round_answers_every_check() -> Result<()> {
             .fetch_one(lab.db.store.pool())
             .await?;
     assert!(kept > 8, "{kept} offers");
+    let path = format!("/api/v2/hosts/{}/media", lab.host);
+    let page = lab.ok("GET", &path, Value::Null).await?;
+    assert_eq!(
+        (&page["name"], &page["service_id"]),
+        (&json!("Silo"), &json!(first))
+    );
+    assert!(page["read_at"].is_i64(), "{page}");
+    assert_eq!(page["disks"][0]["name"], "Converting", "{page}");
 
     // A part of it stopped.
     {

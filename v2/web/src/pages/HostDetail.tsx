@@ -25,6 +25,8 @@ import { IpSlaTab } from '../devices/IpSlaTab'
 import { QosTab } from '../devices/QosTab'
 import { modelText, versionText } from '../devices/devices'
 import { realPorts, useDevice, usePorts } from '../devices/ports'
+import { MediaOverview } from '../media/MediaOverview'
+import { useMedia } from '../media/media'
 import { ErrorState } from '../feedback/ErrorState'
 import { Loading } from '../feedback/Loading'
 import { GraphsTab } from '../graphs/GraphsTab'
@@ -55,7 +57,7 @@ import { Time } from '../time/Time'
 import { Chip } from '../ui/Chip'
 import { Button, MENU_ITEM, Popover, Tabs, buttonClass, useToast } from '../ui'
 
-const TABS = ['overview', 'services', 'disks', 'network', 'system', 'interfaces', 'tunnels', 'qos', 'ip-sla', 'neighbors', 'graphs', 'inventory', 'config', 'data', 'triggers', 'history', 'settings'] as const
+const TABS = ['overview', 'media', 'services', 'disks', 'network', 'system', 'interfaces', 'tunnels', 'qos', 'ip-sla', 'neighbors', 'graphs', 'inventory', 'config', 'data', 'triggers', 'history', 'settings'] as const
 type Tab = (typeof TABS)[number]
 /** Where the values of the agent are shown. */
 const TOLD: Tab[] = ['overview', 'disks', 'network', 'system']
@@ -108,15 +110,17 @@ function Detail({ host }: { host: Host }) {
   const server = agent.data
   // Its page is that of a server, also while the agent's part still loads.
   const isServer = hasAgent && server !== null && !agent.isError
+  const hasMedia = !!list?.some((s) => s.kind === 'media')
+  const media = useMedia(host.id, hasMedia).data
   const trouble = useTroubles(host.id, server, list)
   const tools = useHostTools(host, list)
   // Those two have no tab on a server's page: Services leads to them.
   const inServices = isServer && (tab === 'data' || tab === 'triggers')
   const servicesTab = { key: 'services' as const, label: 'Services', count: list?.length }
-  const offers = useOffers(host.id, !!device || hasAgent).data
+  const offers = useOffers(host.id, !!device || hasAgent || hasMedia).data
   // Something to decide about, there or gone.
   const changes = offers ? offers.offers.filter((o) => o.status === 'new').length + offers.gone.length : 0
-  const model = (device && [modelText(device.facts), versionText(device.facts)].filter(Boolean).join(' · ')) || server?.os_name
+  const model = (device && [modelText(device.facts), versionText(device.facts)].filter(Boolean).join(' · ')) || server?.os_name || media?.name
   const target = reachBy(host)
   const close = () => setDialog(null)
   const onAdd = mayEdit ? () => setDialog('service') : undefined
@@ -186,6 +190,8 @@ function Detail({ host }: { host: Host }) {
         onChange={setTab}
         items={[
           { key: 'overview', label: 'Overview' },
+          // On a server that has the agent too, the overview is the server's.
+          ...(isServer && media ? [{ key: 'media' as const, label: media.name }] : []),
           ...(isServer
             ? [
                 { key: 'disks' as const, label: 'Disks', ...trouble?.disks },
@@ -201,7 +207,7 @@ function Detail({ host }: { host: Host }) {
           ...(tab === 'config' || config?.system ? [{ key: 'config' as const, label: 'Configuration', bad: config?.broken.length }] : []),
           ...(device && (inventory?.parts.length || inventory?.changes.length) ? [{ key: 'inventory' as const, label: 'Inventory' }] : []),
           ...(tab === 'neighbors' || around?.neighbors.length || quiet || around?.bundles.some((b) => b.ports.length > 0) ? [{ key: 'neighbors' as const, label: 'Neighbors', count: around?.neighbors.filter((n) => !n.gone).length || quiet }] : []),
-          ...(isServer ? [] : [...(device ? [{ key: 'data' as const, label: 'All data', count: changes || undefined }] : []), { key: 'triggers' as const, label: 'Triggers' }]),
+          ...(isServer ? [] : [...(device || media ? [{ key: 'data' as const, label: 'All data', count: changes || undefined }] : []), { key: 'triggers' as const, label: 'Triggers' }]),
           { key: 'history', label: 'History' },
           // A server's page is about the server first, and then about its checks.
           ...(isServer ? [servicesTab] : []),
@@ -215,8 +221,10 @@ function Detail({ host }: { host: Host }) {
           </button>
         )}
         {isServer && !server && TOLD.includes(tab) && <div className="h-60 animate-pulse rounded-xl bg-raised" />}
-        {tab === 'overview' && !isServer && <OverviewTab host={host} services={list} device={device} onTab={setTab} onAdd={onAdd} onSnmp={onSnmp} />}
+        {tab === 'overview' && hasMedia && !isServer && media === undefined && <div className="h-60 animate-pulse rounded-xl bg-raised" />}
+        {tab === 'overview' && !isServer && !media && !(hasMedia && media === undefined) && <OverviewTab host={host} services={list} device={device} onTab={setTab} onAdd={onAdd} onSnmp={onSnmp} />}
         {tab === 'overview' && server && <ServerOverview host={host.id} server={server} services={list} problems={problems.data} onTab={setTab} />}
+        {media && tab === (isServer ? 'media' : 'overview') && <MediaOverview host={host.id} media={media} services={list} problems={problems.data} onTab={setTab} />}
         {tab === 'services' && (
           <ServicesTab
             services={list}

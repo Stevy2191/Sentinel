@@ -13,6 +13,7 @@ L2 and L3). Silo is the first. Nothing is installed on it, and Sentinel only rea
 | `sentinel-server/src/media/checks.rs` | From values to offers and states |
 | `sentinel-server/src/api/media.rs` | `POST /api/v2/media/test`, before one is added |
 | `web/src/pages/AddMedia.tsx`, `web/src/media/` | Add a media server. `APPS` lists those that can be added |
+| `web/src/media/MediaOverview.tsx` | The host's page: `GET /api/v2/hosts/{id}/media` for the server and its disks, `GET /api/v2/hosts/{id}/values` for the rest. Each part shows only when its values are there |
 
 ## Checks
 
