@@ -26,6 +26,7 @@ sentinel-configs = { path = "crates/sentinel-configs" }
 sentinel-snmp = { path = "crates/sentinel-snmp" }
 sentinel-profiles = { path = "crates/sentinel-profiles" }
 sentinel-mibs = { path = "crates/sentinel-mibs" }
+sentinel-media = { path = "crates/sentinel-media" }
 sentinel-winapi = { path = "crates/sentinel-winapi" }
 anyhow = "1"
 # Before 1.0 every minor version breaks something: pinned, and upgraded on purpose.

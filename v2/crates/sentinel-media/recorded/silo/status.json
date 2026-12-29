@@ -1,0 +1,26 @@
+{
+  "started_at": "2026-12-29T01:37:12.043Z",
+  "restart_required": false,
+  "restart_mark_count": 0,
+  "restart_requested": false,
+  "health": {
+    "postgres": {
+      "configured": true,
+      "ok": true,
+      "latency_ms": 0.13
+    },
+    "redis": {
+      "configured": true,
+      "ok": true,
+      "latency_ms": 0.17
+    },
+    "errors_24h": 1,
+    "warnings_24h": 8
+  },
+  "artwork_storage": {
+    "backend": "local",
+    "locked": true,
+    "status_known": true,
+    "private_locked": true
+  }
+}

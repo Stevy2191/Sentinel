@@ -817,6 +817,7 @@ mod tests {
     fn check() -> Check {
         Check {
             agent: false,
+            media: false,
             name: "Fan {label}".to_owned(),
             metric: "fan".to_owned(),
             unit: String::new(),

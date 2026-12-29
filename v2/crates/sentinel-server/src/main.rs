@@ -159,6 +159,13 @@ async fn main() -> anyhow::Result<()> {
             snmp.clone(),
         )),
     );
+    probes.collect(
+        sentinel_server::scheduler::ProbeKind::Media,
+        Arc::new(sentinel_server::media::MediaCollector::new(
+            store.clone(),
+            settings.key_ring(),
+        )),
+    );
     // "Back up now" works without checks too, as the network tools do.
     sentinel_server::configs::spawn(store.clone(), settings.key_ring(), !config.checks);
     let checks = if config.checks {

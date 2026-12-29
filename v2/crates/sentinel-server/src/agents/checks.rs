@@ -391,7 +391,7 @@ impl<'a> Watched<'a> {
 }
 
 /// Whether the server started again a moment ago.
-fn restarted(up: f64, at: i64) -> (ServiceState, String) {
+pub(crate) fn restarted(up: f64, at: i64) -> (ServiceState, String) {
     #[expect(
         clippy::cast_possible_truncation,
         reason = "seconds; far too many become the most"

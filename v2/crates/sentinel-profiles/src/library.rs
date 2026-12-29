@@ -31,6 +31,7 @@ const SHIPPED: &[&str] = &[
     include_str!("../profiles/hp-switch.yaml"),
     include_str!("../profiles/linux.yaml"),
     include_str!("../profiles/printer.yaml"),
+    include_str!("../profiles/silo.yaml"),
     include_str!("../profiles/tripp-lite-ups.yaml"),
     include_str!("../profiles/unifi-ap.yaml"),
     include_str!("../profiles/unifi-console.yaml"),
@@ -215,6 +216,7 @@ impl Library {
         let description = description.to_lowercase();
         let fits = |m: &Match| {
             m.agent.is_none()
+                && m.media.is_none()
                 && m.object_id
                     .as_ref()
                     .is_none_or(|under| object_id.is_some_and(|o| o.is_under(under)))
@@ -237,6 +239,13 @@ impl Library {
     /// the one that ships.
     pub fn pick_agent(&self, os: AgentOs) -> Option<&Profile> {
         self.best(|m| m.agent == Some(os), |_| 0).map(|p| p.profile)
+    }
+
+    /// The profile of a media server, by the word for it. One of people's own
+    /// wins over the one that ships.
+    pub fn pick_media(&self, app: &str) -> Option<&Profile> {
+        self.best(|m| m.media.as_deref() == Some(app), |_| 0)
+            .map(|p| p.profile)
     }
 
     fn best<W: Ord>(

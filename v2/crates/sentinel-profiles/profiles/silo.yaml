@@ -1,0 +1,100 @@
+# A Silo server (siloserver.org). What a media server can say is listed in
+# v2/docs/dev/media-servers.md; the metric's name is all it needs.
+format: 1
+id: silo
+name: Silo
+about: >-
+  What a Silo media server reports with a key that can only read. Tried on a
+  server built from its source (commit d5b08d2b, before its first release).
+
+match:
+  - media: silo
+
+checks:
+  parts:
+    name: Database and Redis
+    metric: media_parts_down
+    recommend: watch
+    media: true
+  processor:
+    name: Media server CPU
+    metric: media_cpu_pct
+    unit: "%"
+    recommend: watch
+    media: true
+    # Converting a film uses all of it, which is what it is for.
+    thresholds:
+      high: { warning: 90 }
+      for_minutes: 30
+  memory:
+    name: Media server memory
+    metric: media_memory_pct
+    unit: "%"
+    recommend: watch
+    media: true
+    thresholds:
+      high: { warning: 90, critical: 97 }
+      for_minutes: 10
+  storage:
+    name: "Space {label}"
+    metric: media_storage_pct
+    unit: "%"
+    recommend: watch
+    media: true
+    thresholds:
+      high: { warning: 90, critical: 97 }
+      full_in_days: { warning: 7, critical: 2 }
+  errors:
+    # In the last 24 hours.
+    name: Errors
+    metric: media_errors
+    recommend: watch
+    media: true
+    thresholds:
+      high: { warning: 10 }
+  playback:
+    # Today and yesterday: did not start because of the server, or stopped
+    # again and again.
+    name: Playback problems
+    metric: media_playback_problems
+    recommend: watch
+    media: true
+    thresholds:
+      high: { warning: 1 }
+  node:
+    name: "Node {label}"
+    metric: media_node_state
+    recommend: watch
+    media: true
+  restart:
+    name: Media server restarted
+    metric: media_uptime
+    unit: s
+    recommend: offer
+    media: true
+  restart_needed:
+    name: Restart needed
+    metric: media_restart_needed
+    recommend: offer
+    media: true
+  streams:
+    name: Streams
+    metric: media_streams
+    recommend: graph
+    media: true
+  converted:
+    name: Converted streams
+    metric: media_converted
+    recommend: graph
+    media: true
+  bandwidth:
+    name: Bandwidth sent
+    metric: media_bandwidth
+    unit: bps
+    recommend: graph
+    media: true
+  titles:
+    name: "Library {label}"
+    metric: media_titles
+    recommend: graph
+    media: true

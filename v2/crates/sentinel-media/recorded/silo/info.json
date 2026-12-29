@@ -1,0 +1,11 @@
+{
+  "server_version": "d5b08d2b",
+  "api_major": 2,
+  "contract_digest": "34605ec3ea233f8b9f1f4c3f9329ec75d6c88d5a60622b0f140483f38432a43d",
+  "links": {
+    "openapi": "/api/v2/openapi.json",
+    "capabilities": "/api/v2/capabilities",
+    "identity": "/api/v2/system/identity"
+  },
+  "request_origin": "https://media.example.org"
+}

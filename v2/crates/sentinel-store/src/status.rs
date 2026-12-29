@@ -505,7 +505,7 @@ pub async fn check_series(
                                         THEN v.metric ELSE coalesce(s.params ->> 'metric', v.metric) END
                 FROM services s JOIN series v ON v.host_id = s.host_id AND v.service = '@device'
                                              AND v.instance = coalesce(s.params ->> 'instance', s.params ->> 'path')
-                WHERE s.host_id = $1 AND s.name = $2 AND s.kind IN ('snmp', 'agent')))
+                WHERE s.host_id = $1 AND s.name = $2 AND s.kind IN ('snmp', 'agent', 'media')))
          ORDER BY array_position(ARRAY['rtt_avg', 'response_time', 'connect_time', 'days_left', 'loss', 'cpu_pct', 'memory_pct'], metric), id
          LIMIT $3",
         host_id,

@@ -44,6 +44,7 @@ pub mod latency;
 pub mod links;
 pub mod live;
 pub mod maps;
+pub mod media;
 pub mod mibs;
 pub mod microsoft;
 pub mod nagios;
@@ -376,6 +377,7 @@ pub struct AppState {
         own_credentials::remove,
         own_credentials::test,
         devices::detect,
+        media::test,
         devices::of_host,
         devices::inventory,
         offers::list,
@@ -811,6 +813,8 @@ pub struct AppState {
         crate::own_credentials::OwnInput,
         crate::own_credentials::OwnCredential,
         devices::DetectInput,
+        media::MediaTest,
+        media::MediaTestReply,
         devices::DetectReply,
         devices::Offer,
         devices::TriedCredential,
@@ -1184,6 +1188,7 @@ pub fn routes() -> Router<AppState> {
         .merge(own_credentials::routes())
         .nest("/configs", configs::routes())
         .merge(devices::routes())
+        .merge(media::routes())
         .merge(circuits::routes())
         .merge(discovery::routes())
         .merge(auto_add::routes())
