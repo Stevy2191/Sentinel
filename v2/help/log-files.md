@@ -62,6 +62,48 @@ alerts too. Whoever can see the server in Sentinel can read them, so choose word
 
 The agent looks once a minute. Only what is written after you add the check counts. The check has a graph of how many lines were found.
 
+## Example: Fail2ban blocked someone
+
+[Fail2ban](https://github.com/fail2ban/fail2ban) blocks addresses that keep trying wrong passwords, and writes a line for each:
+
+```
+2026-12-29 14:25:22,536 fail2ban.actions [4574]: NOTICE  [sshd] Ban 203.0.113.7
+```
+
+To hear of each new one:
+
+1. Let the agent read `/var/log`, as [above](#allow-it-on-the-server).
+2. Add a **Log file** check to the server, and choose **Add check**:
+
+| Field | Type or choose |
+| --- | --- |
+| Log file | `/var/log/fail2ban.log` |
+| Name | `Fail2ban` |
+| Warning when a line has | Nothing |
+| Critical when a line has | `] Ban` |
+| It stays a problem for | 15 minutes |
+
+The `]` belongs to it. `Ban` alone also finds "Unban", "already banned", and "Restore Ban", which comes for every
+blocked address when Fail2ban starts again.
+
+To try it, wait two minutes after adding the check. Then block an address that nobody has, and let it go again. `sshd`
+is the name of the jail, the part of Fail2ban that watches SSH:
+
+```
+sudo fail2ban-client set sshd banip 203.0.113.5
+sudo fail2ban-client set sshd unbanip 203.0.113.5
+```
+
+The alert has the line with the address and the jail.
+
+- **Critical or warning?** A new Sentinel sends [alerts](alerts.md#actions-who-is-told-what-and-when) only for High and
+  Disaster, and critical is High. With `] Ban` under **Warning**, a ban is only listed under **Monitor > Problems**, unless
+  an action of yours is about warnings.
+- **Many bans at once** are one problem, not one alert each. It ends 15 minutes after the last ban. A server that
+  is open to the internet can have bans all day: use **Warning** there.
+- **"There is no such file"?** `sudo fail2ban-client get logtarget` shows where Fail2ban writes. It has to be a file, not
+  the journal.
+
 ## Good to know
 
 - When a log gets a new name and a new one is begun, as each night with `logrotate`, the agent reads the old one to its end and goes on with the
