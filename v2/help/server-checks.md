@@ -49,7 +49,9 @@ one service of the system.
 - one that should always run and is stopped.
 
 It leaves out what runs only now and then, such as a job at the start of the
-server, or an updater that looks and stops again.
+server, or an updater that looks and stops again. On Linux it also leaves out a service
+that stopped by itself and is started when something needs it, such as `snapd` on an
+Ubuntu server without snaps. Its state is then **Ended**.
 
 For one that matters most, choose **Everything it reports** on the server's page and **Watch** beside
 its name. That check is critical when the service does not run.

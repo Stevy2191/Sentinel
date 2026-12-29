@@ -262,7 +262,11 @@ Microsoft's is needed to build.
   A stopped one is trouble when it is of a type that stays (`notify`, `forking`, or
   `simple` that systemd would restart). Not told: `oneshot` and `dbus` ones that do not run,
   those whose conditions do not fit the machine, and `user@`. `simple` with
-  `Restart=no` may end by itself, so it is `ended`. Files and types are read
+  `Restart=no` may end by itself, so it is `ended`. So is one that stopped without an error
+  while a socket that starts it listens (`TriggeredBy`), such as snapd without snaps or
+  libvirtd. With `Restart=always` it must also have ended with a code other than 0, which
+  its file has to allow: otherwise somebody stopped it, and a stopped Docker stays trouble
+  although it has a socket. Files and types are read
   again every 10 minutes, because systemd reads many files for that. Without D-Bus, as
   in most containers, there are no services.
 - **Containers** (`system/docker.rs`, P5-D8): only with `docker = true` in `agent.toml`,

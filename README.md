@@ -18,7 +18,7 @@ working through templates. One central server does the polling; a small Rust age
 each Linux or Windows server pushes its data in. It runs on your own hardware, and works
 just as well for a homelab as for a multi-site organization.
 
-> **This is Sentinel 2, and it is still being built.** What is listed under
+> **Sentinel is still being built.** What is listed under
 > [What it does today](#what-it-does-today) works now. Do not open it to the internet yet:
 > its security testing is still to come. There is no numbered release; an install follows
 > the newest state of `main`.
@@ -48,9 +48,6 @@ and a **setup code**. Run it again to choose something else; your data and setti
 
 The full guide, with Proxmox, proxy settings and an install without the script, is
 **[Install with Docker Compose](v2/help/install-with-docker-compose.md)**.
-
-> `install.sh`, `repair.sh`, `.env.example` and the `docker-compose` files at the top of
-> this repository belong to Sentinel 1. Do not use them for a new install.
 
 ### Update
 
@@ -213,15 +210,8 @@ The **[Help articles](v2/help)** are also in Sentinel itself, behind the **?** o
 | [v2/docs/plan.md](v2/docs/plan.md) | The plan: goals, design decisions, security design, the 10 build phases |
 | [v2/docs/feature-list.md](v2/docs/feature-list.md) | Every feature, with its phase and priority |
 | [v2/README.md](v2/README.md) | The Rust workspace and web UI layout, and how to run the checks |
-| [v2/CLAUDE.md](v2/CLAUDE.md) | Build rules for everyone working on Sentinel 2 |
+| [v2/CLAUDE.md](v2/CLAUDE.md) | Build rules for everyone working on Sentinel |
 | [SECURITY.md](SECURITY.md) | Reporting a vulnerability privately |
-
-## Sentinel 1
-
-The first Sentinel, written in Go, gets no more updates. Its code is on the
-[`v1`](https://github.com/Stevy2191/Sentinel/tree/v1) branch, and its old documentation is
-in [docs/README-v1.md](docs/README-v1.md). A new install of Sentinel 2 starts empty: it
-does not take over data from Sentinel 1.
 
 ## License
 

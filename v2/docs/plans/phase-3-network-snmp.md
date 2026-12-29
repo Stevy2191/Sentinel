@@ -263,7 +263,7 @@ article, loading, empty and error states, and a browser test.
 | ID | Task | Needs | Status |
 | --- | --- | --- | --- |
 | J1 | Scale run: 500 simulated devices and 25,000 ports for 72 hours: lag under 10 seconds, memory level, database growth against the plan's estimate, and a dead site of 50 devices that does not slow the rest | all of B, D, E | 90 minutes done, 72 hours to run |
-| J2 | Side by side with v1: a script reads v1's values with a read-only database user, compares them with v2's for 7 days and lists every difference; each is fixed, or explained | all of C to E | tool done, 7 days to run |
+| J2 | Side by side with v1: a script reads v1's values with a read-only database user, compares them with v2's for 7 days and lists every difference; each is fixed, or explained | all of C to E | dropped (owner, 2026-12-28: Sentinel 1 is gone, nothing moves from it) |
 | J3 | Phase security review: threat model for SNMP, credentials, MIB uploads and imports; fuzz tests for answers and files; `cargo audit`, `cargo deny`, `npm audit` | all | done |
 | J4 | Owner sign-off: walk through every phase 3 page with real devices; update the "Phases" line in `v2/CLAUDE.md` | J1 to J3 | todo |
 
@@ -558,8 +558,7 @@ Work follows the suggested answer unless the owner says otherwise.
   for its `label`.
 - **Security review (J3):** results in `docs/dev/threat-model.md`. New readers of
   devices or files go into a "nonsense" test (`sentinel_simdevice::nonsense`).
-- **Side by side with v1 (J2):** `sentinel-server compare-v1`, [compare-v1.md](../dev/compare-v1.md).
-  The 7 days themselves need the owner's devices in both.
+- **Side by side with v1 (J2):** dropped with Sentinel 1 (owner, 2026-12-28); the tool `compare-v1` is gone.
 - **Scale run (J1):** results in [load-test.md](../dev/load-test.md). `cause_of` and what it
   calls are PL/pgSQL now, for its kept plans (0121). Rates of ports are rounded before they
   are kept; do the same for other values that come out of a division. Migrations up to 0122.
