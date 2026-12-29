@@ -193,9 +193,9 @@ export function Services() {
             services.data && services.data.total > 0 ? (
               <EmptyState title="This page is empty" action={<Button onClick={() => setPage(1)}>Go to the first page</Button>} />
             ) : filtered ? (
-              <EmptyState title="No service matches" action={<Button onClick={() => setAll('')}>Show all services</Button>} />
+              <EmptyState title="No service matches" joke="404: service not found. Neither was the waiter." action={<Button onClick={() => setAll('')}>Show all services</Button>} />
             ) : (
-              <EmptyState title="No services yet">A service is one thing checked on a host, such as a website or a port. Add services to a host to see them here.</EmptyState>
+              <EmptyState title="No services yet" joke="No services, no outages. A bold strategy.">A service is one thing checked on a host, such as a website or a port. Add services to a host to see them here.</EmptyState>
             )
           }
         />

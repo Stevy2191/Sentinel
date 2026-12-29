@@ -109,5 +109,9 @@
     ["pending-changes", "how-to"],
     ["api", "reference"],
     ["api-tokens", "how-to"]
+  ],
+  "Hidden": [
+    ["easter-eggs", "reference"],
+    ["it-was-not-the-network", "how-to"]
   ]
 }

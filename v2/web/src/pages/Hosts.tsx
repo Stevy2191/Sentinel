@@ -296,7 +296,7 @@ export function Hosts() {
             hosts.data && hosts.data.total > 0 ? (
               <EmptyState title="This page is empty" action={<Button onClick={() => setPage(1)}>Go to the first page</Button>} />
             ) : filtered ? (
-              <EmptyState title="No host matches" action={<Button onClick={() => setAll('')}>Show all hosts</Button>}>
+              <EmptyState title="No host matches" joke="These are not the droids you are looking for." action={<Button onClick={() => setAll('')}>Show all hosts</Button>}>
                 Services that somebody else runs are under{' '}
                 <Link to="/outside" className="text-brand hover:underline">
                   Outside services
@@ -304,7 +304,7 @@ export function Hosts() {
                 .
               </EmptyState>
             ) : (
-              <EmptyState title="No hosts yet">Everything Sentinel watches is a host: a switch, a server, a website, a domain name. Add the first one under Configure &gt; Add host.</EmptyState>
+              <EmptyState title="No hosts yet" joke="The Eye has nothing to look at. It is getting restless.">Everything Sentinel watches is a host: a switch, a server, a website, a domain name. Add the first one under Configure &gt; Add host.</EmptyState>
             )
           }
         />

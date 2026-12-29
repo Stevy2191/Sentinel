@@ -1067,3 +1067,50 @@ async fn a_copy_with_ones_own() -> Result<()> {
     assert_eq!(other.seen().passwords, 0);
     Ok(s.db.drop_db().await?)
 }
+
+/// Somebody asks with their own while a try with a shared one goes on, which
+/// the device refuses.
+#[tokio::test]
+async fn ones_own_waits_for_a_try_that_runs() -> Result<()> {
+    let Some(mut s) = Setup::new().await? else {
+        return Ok(());
+    };
+    let switch = serve_ssh(Cli::cisco(), host_key(false)?).await?;
+    let core = s.host("core-sw-01", "cisco_ios", &switch).await?;
+    let mine = id(&s.c.ok("POST", OWN, Some(radius("Mine"))).await?);
+    let shared = s.c.ok("GET", "/api/v2/credentials", None).await?;
+    let wrong = json!({"name": "config-backup", "kind": "ssh", "user": "sentinel", "password": "another",
+                       "enable": false, "folders": [1]});
+    s.c.ok(
+        "PUT",
+        &format!("/api/v2/credentials/{}", id(&shared[0])),
+        Some(wrong),
+    )
+    .await?;
+    let mut copier = Copier::new(s.db.store.clone(), s.c.state.settings.key_ring());
+    let runs = tokio::spawn(async move { copier.all(now()).await });
+    for _ in 0..200 {
+        if s.config(core).await?["state"] == "running" {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    assert_eq!(s.config(core).await?["state"], "running");
+    let copy = format!("/api/v2/hosts/{core}/config/copy");
+    let body = json!({"own_credential": mine, "device_key": null});
+    let r = say_yes(&mut s.c, &copy, &body, "/device_key").await?;
+    assert!(r.status.is_success(), "{}", r.body);
+    runs.await??;
+    s.round(now()).await?;
+    let c = s.config(core).await?;
+    assert_eq!(c["versions"], 1, "{c}");
+
+    // A try that was planned before somebody asked does not take its place.
+    s.c.ok("POST", &copy, Some(body)).await?;
+    let mut conn = s.db.store.pool().acquire().await?;
+    let begun = sentinel_store::device_configs::begins(&mut conn, core, None).await?;
+    assert!(!begun);
+    assert!(sentinel_store::device_configs::begins(&mut conn, core, Some(mine)).await?);
+    drop(conn);
+    Ok(s.db.drop_db().await?)
+}

@@ -301,7 +301,7 @@ export function Problems() {
             ) : filtered ? (
               <EmptyState title="No problem matches" action={<Button onClick={() => setAll('')}>Show all open problems</Button>} />
             ) : (
-              <EmptyState title="No open problems" />
+              <EmptyState title="No open problems" joke="Inbox zero. Go touch grass." />
             )
           }
         />

@@ -5,6 +5,7 @@ import { mayOpen, useMe } from '../auth/session'
 import { ErrorState } from '../feedback/ErrorState'
 import { HelpPanel } from '../help/HelpPanel'
 import { CrumbContext, type Crumb } from './crumb'
+import { NightWatch } from '../feedback/NightWatch'
 import { useCurrentPage } from './current-page'
 import { useScrollMemory } from './scroll-memory'
 import { Sidebar } from './Sidebar'
@@ -80,6 +81,7 @@ export function Shell() {
           )}
         </main>
       </div>
+      <NightWatch />
       {help && <HelpPanel article={page?.help ?? 'getting-around'} onClose={() => setHelp(false)} />}
     </div>
   )

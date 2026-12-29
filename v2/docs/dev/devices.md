@@ -352,6 +352,8 @@ instance (`factsOf`).
   was asked. Just after adding a host, someone has chosen a moment ago.
 - `POST /hosts/{id}/offers` watches, ignores (with a reason) and restores, all or
   nothing. `GET /devices/changes` lists the hosts with something to decide.
+- `GET /hosts/{id}/offers/elsewhere` lists the other hosts that offer the same and that the caller
+  may change; `POST /devices/offers` ignores or restores it on those, all or nothing.
 - **Gone**: three polls in a row that read everything did not find what a check looks
   at, a part, sensor or port. `Verdict::Gone` closes its problems with a note (#40)
   and leaves the check PENDING with `check_status.gone_at`. Any result takes that away

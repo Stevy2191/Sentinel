@@ -93,7 +93,7 @@ export function Settings() {
                       { value: 'system', label: 'Follow each computer' },
                     ]}
                   />
-                  <SettingCheck form={form} of="look.fun" label="Jokes" help="In loading messages and other harmless places. Never in problems or reports. People can pick for themselves." />
+                  <SettingCheck form={form} of="look.fun" label="Jokes" help="Beside page titles, in empty lists and a few hidden places. Never in the facts of a problem or in reports. People can pick for themselves." />
                   <SettingCheck form={form} of="alerts.jokes" label="Jokes in alerts" help="One funny line at the end, after the facts. Never on a Disaster, in a text message, a ticket or a report." />
                   <SettingCheck form={form} of="look.eye" label="Living eye" help="The eye on the sign-in page burns, looks around and reacts as people sign in. The one in the logo moves a little too. Off: both stand still." />
                 </div>

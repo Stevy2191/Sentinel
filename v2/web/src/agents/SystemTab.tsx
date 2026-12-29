@@ -1,10 +1,16 @@
+import { useState } from 'react'
+import { Link } from 'react-router'
+import { can, useMe } from '../auth/session'
 import { useOffers } from '../devices/offers'
 import { useDeviceValues } from '../devices/ports'
 import { EmptyState } from '../feedback/EmptyState'
 import { bytes } from '../system/health'
 import { bits, formatValue } from '../status/graph'
 import type { ServiceStatus } from '../status/types'
-import { checkOf, containersOf, failedText, openText, portsOf, portText, runningText, servicesOf, upFor, type Container, type OpenPort, type Server } from './server'
+import { Switch } from '../ui'
+import { MonitorNote } from './MonitorNote'
+import { useMonitor, type Changed } from './monitor'
+import { checkOf, containersOf, failedText, isBad, openText, portsOf, portText, runningText, servicesOf, upFor, type Container, type OpenPort, type Server, type SystemService } from './server'
 import { StatesCard, type StateColumn } from './StatesCard'
 
 const TITLES = { linux: 'Linux services', windows: 'Windows services', unknown: 'Services of the system' }
@@ -14,15 +20,49 @@ const TITLES = { linux: 'Linux services', windows: 'Windows services', unknown: 
 export function SystemTab({ host, server, services }: { host: number; server: Server; services: ServiceStatus[] | undefined }) {
   const offers = useOffers(host).data?.offers ?? []
   const values = useDeviceValues(host)
+  const mayEdit = can(useMe(), 'inventory.edit')
+  const monitor = useMonitor(host)
+  const [changed, setChanged] = useState<Changed | null>(null)
+  const [touched, setTouched] = useState<ReadonlySet<string>>(new Set())
+  const set = (s: SystemService, on: boolean) =>
+    monitor.mutate(
+      { name: s.name, on },
+      {
+        onSuccess: () => {
+          setTouched(new Set([...touched, s.name]))
+          setChanged(on ? null : { name: s.name, warned: isBad(s), others: [] })
+        },
+      },
+    )
   const check = (metric: string) => (name: string) => checkOf(metric, name, offers, services ?? [])
   if (values.isPending) return <div className="h-40 animate-pulse rounded-xl bg-raised" />
-  const [containers, system] = [containersOf(values.data ?? []), servicesOf(values.data ?? [])]
+  const containers = containersOf(values.data ?? [])
+  const system = servicesOf(values.data ?? [], offers).map((s) => ({ ...s, stays: touched.has(s.name) }))
   const ports = portsOf(values.data ?? [], containers)
   if (containers.length + system.length + ports.length === 0) return <EmptyState title="Nothing read yet">The services show a minute after the agent&rsquo;s first report.</EmptyState>
+  // Without the check of all services there is nothing to leave one out of.
+  const watched = offers.some((o) => o.kind === 'agent' && o.metric === 'services_trouble' && o.service_id !== null)
+  const own = check('service_state')
+  const switches: Array<StateColumn<SystemService>> = [
+    {
+      name: 'Monitor',
+      value: (s) => (s.off ? 0 : 1),
+      render: (s) => {
+        const itself = own(s.name)
+        if (itself)
+          return (
+            <Link to={`/services/${itself.id}`} className="text-brand hover:underline" aria-label={`The check of ${s.name}`}>
+              Own check
+            </Link>
+          )
+        return mayEdit ? <Switch label={`Monitor ${s.name}`} on={!s.off} disabled={monitor.isPending} onChange={(on) => set(s, on)} /> : <span className={s.off ? 'text-muted' : ''}>{s.off ? 'Off' : 'On'}</span>
+      },
+    },
+  ]
   return (
     <div className="grid gap-4">
       <StatesCard title="Docker containers" detail={runningText(containers)} one="Container" found={containers} check={check('container_state')} more={COLUMNS} />
-      <StatesCard title={TITLES[server.os]} detail={failedText(system)} one="Service" found={system} check={check('service_state')} />
+      <StatesCard title={TITLES[server.os]} detail={failedText(system)} one="Service" found={system} check={own} more={watched ? switches : []} note={changed && <MonitorNote key={changed.name} host={host} changed={changed} onChange={setChanged} />} />
       <StatesCard title="Open ports" detail={openText(ports)} one="Port" found={ports} check={check('listening_port')} more={PROGRAM} />
     </div>
   )

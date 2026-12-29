@@ -128,7 +128,7 @@ export function DeliveryLog() {
             ) : filtered ? (
               <EmptyState title="Nothing matches" action={<Button onClick={() => setAll('')}>Clear the filters</Button>} />
             ) : (
-              <EmptyState title="No messages yet" />
+              <EmptyState title="No messages yet" joke="No news is good news." />
             )
           }
         />

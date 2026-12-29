@@ -1,12 +1,16 @@
 //! What a device offers to be watched, against what is watched (phase 3,
 //! C3): `/api/v2/hosts/{id}/offers`, and `/api/v2/devices/changes` for the
-//! hosts where there is something to decide. Developer notes:
+//! hosts where there is something to decide. `/api/v2/devices/offers` ignores
+//! the same on several hosts. Developer notes:
 //! `v2/docs/dev/devices.md`.
 
-use axum::extract::{Path, State};
-use axum::routing::get;
+use std::collections::BTreeSet;
+
+use axum::extract::{Path, Query, State};
+use axum::http::StatusCode;
+use axum::routing::{get, post};
 use axum::{Json, Router};
-use sentinel_store::audit::{AuditEvent, Outcome};
+use sentinel_store::audit::{Actor, AuditEvent, Origin, Outcome};
 use sentinel_store::{device_offers as saved, hosts, services};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -17,19 +21,26 @@ use super::services::service_error;
 use super::{ApiError, ApiJson, AppState};
 use crate::access::Permission;
 use crate::devices;
+use crate::host_groups::HostGroups;
 use crate::services::{ServiceInput, ServiceKind, Services};
 
 /// Things decided at once, at most.
 const MOST: usize = 500;
+/// Hosts changed at once, at most.
+const HOSTS: usize = 2_000;
 
 /// Routes merged into `/api/v2`.
 pub fn routes() -> Router<AppState> {
-    Router::new().route("/devices/changes", get(changed))
+    Router::new()
+        .route("/devices/changes", get(changed))
+        .route("/devices/offers", post(decide_on_several))
 }
 
 /// Routes of one host.
 pub fn host_routes() -> Router<AppState> {
-    Router::new().route("/{id}/offers", get(list).post(decide))
+    Router::new()
+        .route("/{id}/offers", get(list).post(decide))
+        .route("/{id}/offers/elsewhere", get(elsewhere))
 }
 
 /// What a device offers.
@@ -123,6 +134,30 @@ pub struct OfferDecision {
     pub restore: Vec<OfferKey>,
 }
 
+/// The same decision for several hosts.
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SeveralDecision {
+    /// The hosts, 2,000 at most. One that does not offer it is left as it is.
+    pub hosts: Vec<i64>,
+    /// What it is about.
+    pub offer: OfferKey,
+    /// `true` ignores it, `false` ends that.
+    pub ignore: bool,
+    /// Why it is ignored.
+    #[serde(default)]
+    #[schema(max_length = 500)]
+    pub reason: String,
+}
+
+/// Other hosts that offer the same.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct OfferedElsewhere {
+    /// Those where it is not ignored, has no check of its own, and the caller
+    /// may change that.
+    pub hosts: Vec<i64>,
+}
+
 /// A host whose device changed.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct ChangedDevice {
@@ -205,6 +240,136 @@ pub async fn list(
     all(&mut conn, id).await.map(Json)
 }
 
+fn why(reason: &str) -> Result<&str, ApiError> {
+    let reason = reason.trim();
+    if reason.chars().count() > 500 {
+        return Err(field_error("reason", "At most 500 characters."));
+    }
+    Ok(reason)
+}
+
+fn find<'a>(offers: &'a [saved::Offer], k: &OfferKey) -> Option<&'a saved::Offer> {
+    offers
+        .iter()
+        .find(|o| (&o.kind, &o.metric, &o.instance) == (&k.kind, &k.metric, &k.instance))
+}
+
+/// Ignores offers of a host, ends that for others, and writes both down.
+async fn leave(
+    tx: &mut sqlx::PgConnection,
+    (actor, origin): (&Actor, &Origin),
+    host: i64,
+    offers: &[saved::Offer],
+    ignore: &[OfferKey],
+    restore: &[OfferKey],
+    reason: &str,
+) -> Result<(), ApiError> {
+    let keys = |kind: &str| -> Vec<saved::Key> {
+        let of = ignore.iter().filter(|k| k.kind == kind);
+        of.map(|k| (k.metric.clone(), k.instance.clone())).collect()
+    };
+    let mut ignored = Vec::new();
+    for kind in [saved::SNMP, saved::AGENT, saved::MEDIA] {
+        let names = saved::ignore(tx, host, kind, &keys(kind), &actor.name, reason).await;
+        ignored.extend(names.map_err(ApiError::internal)?);
+    }
+    let mut restored = Vec::new();
+    for key in restore {
+        if let Some(o) = find(offers, key).filter(|o| o.ignored_at.is_some()) {
+            saved::decided(tx, host, &o.kind, &o.metric, &o.instance)
+                .await
+                .map_err(ApiError::internal)?;
+            restored.push(&o.name);
+        }
+    }
+    for (action, names) in [
+        ("device.offers_ignore", json!(ignored)),
+        ("device.offers_restore", json!(restored)),
+    ] {
+        if names.as_array().is_some_and(|n| !n.is_empty()) {
+            let event = AuditEvent {
+                action,
+                outcome: Outcome::Success,
+                target: Some(("host", &host.to_string())),
+                detail: json!({"names": names, "reason": reason}),
+            };
+            sentinel_store::audit::audit(tx, actor, origin, &event)
+                .await
+                .map_err(ApiError::internal)?;
+        }
+    }
+    Ok(())
+}
+
+/// The other hosts that offer the same, to decide there too.
+#[utoipa::path(get, path = "/api/v2/hosts/{id}/offers/elsewhere", tag = "devices",
+    params(("id" = i64, Path, description = "Host id"),
+           ("kind" = Option<String>, Query, description = "`snmp` when left out, or `agent`"),
+           ("metric" = String, Query, description = "Metric"),
+           ("instance" = Option<String>, Query, description = "Which one")),
+    responses((status = 200, body = OfferedElsewhere), (status = 403, body = super::ErrorBody),
+              (status = 404, body = super::ErrorBody)))]
+pub async fn elsewhere(
+    State(state): State<AppState>,
+    caller: Caller,
+    Path(id): Path<i64>,
+    Query(key): Query<OfferKey>,
+) -> Result<Json<OfferedElsewhere>, ApiError> {
+    let edit = Permission::InventoryEdit;
+    caller.require_on_host(&state.store, edit, id).await?;
+    let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
+    let found = saved::elsewhere(&mut conn, id, &key.kind, &key.metric, &key.instance)
+        .await
+        .map_err(ApiError::internal)?;
+    let members = HostGroups::membership(&mut conn)
+        .await
+        .map_err(ApiError::internal)?;
+    let mine = found.into_iter().filter(|h| {
+        caller.access.scope.sees_folder(h.folder_id) && caller.access.allows_host(edit, h.host_id, &members)
+    });
+    Ok(Json(OfferedElsewhere {
+        hosts: mine.map(|h| h.host_id).take(HOSTS).collect(),
+    }))
+}
+
+/// Ignores the same offer of several hosts, or ends that.
+#[utoipa::path(post, path = "/api/v2/devices/offers", tag = "devices", request_body = SeveralDecision,
+    responses((status = 204, description = "Done for all of them"), (status = 403, body = super::ErrorBody),
+              (status = 404, body = super::ErrorBody), (status = 422, body = super::ErrorBody)))]
+pub async fn decide_on_several(
+    State(state): State<AppState>,
+    caller: Caller,
+    ApiJson(body): ApiJson<SeveralDecision>,
+) -> Result<StatusCode, ApiError> {
+    // Always in the same order, so that two of these never wait for each other.
+    let ids: Vec<i64> = BTreeSet::from_iter(body.hosts).into_iter().collect();
+    if ids.is_empty() || ids.len() > HOSTS {
+        return Err(field_error("hosts", "Choose 1 to 2,000 hosts."));
+    }
+    let reason = why(&body.reason)?;
+    caller
+        .require_on_hosts(&state.store, Permission::InventoryEdit, &ids)
+        .await?;
+    let (actor, origin) = (caller.actor(), caller.origin());
+    let key = std::slice::from_ref(&body.offer);
+    let (ignore, restore) = if body.ignore {
+        (key, &[][..])
+    } else {
+        (&[][..], key)
+    };
+    let mut tx = state.store.pool().begin().await.map_err(ApiError::internal)?;
+    for id in ids {
+        hosts::get(&mut tx, id, true)
+            .await
+            .map_err(ApiError::internal)?
+            .ok_or_else(|| ApiError::NotFound("The host was not found.".to_owned()))?;
+        let offers = saved::list(&mut tx, id).await.map_err(ApiError::internal)?;
+        leave(&mut tx, (&actor, &origin), id, &offers, ignore, restore, reason).await?;
+    }
+    tx.commit().await.map_err(ApiError::internal)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 /// Watches, ignores or restores offers of a host's device.
 #[utoipa::path(post, path = "/api/v2/hosts/{id}/offers", tag = "devices",
     params(("id" = i64, Path, description = "Host id")), request_body = OfferDecision,
@@ -224,10 +389,7 @@ pub async fn decide(
     if body.watch.len() + body.ignore.len() + body.restore.len() > MOST {
         return Err(field_error("watch", "At most 500 at once."));
     }
-    let reason = body.reason.trim();
-    if reason.chars().count() > 500 {
-        return Err(field_error("reason", "At most 500 characters."));
-    }
+    let reason = why(&body.reason)?;
     let (actor, origin) = (caller.actor(), caller.origin());
     let mut tx = state.store.pool().begin().await.map_err(ApiError::internal)?;
     hosts::get(&mut tx, id, true)
@@ -235,14 +397,9 @@ pub async fn decide(
         .map_err(ApiError::internal)?
         .ok_or_else(|| ApiError::NotFound("The host was not found.".to_owned()))?;
     let offers = saved::list(&mut tx, id).await.map_err(ApiError::internal)?;
-    let find = |k: &OfferKey| {
-        offers
-            .iter()
-            .find(|o| (&o.kind, &o.metric, &o.instance) == (&k.kind, &k.metric, &k.instance))
-    };
     let adding = Services::new(state.store.clone(), state.settings.key_ring());
     for key in &body.watch {
-        let Some(o) = find(key).filter(|o| o.gone_at.is_none()) else {
+        let Some(o) = find(&offers, key).filter(|o| o.gone_at.is_none()) else {
             return Err(field_error("watch", "The device does not have this any more."));
         };
         if o.service_id.is_some() {
@@ -271,41 +428,16 @@ pub async fn decide(
             .await
             .map_err(service_error)?;
     }
-    let keys = |kind: &str| -> Vec<saved::Key> {
-        let of = body.ignore.iter().filter(|k| k.kind == kind);
-        of.map(|k| (k.metric.clone(), k.instance.clone())).collect()
-    };
-    let by = actor.name.as_str();
-    let mut ignored = Vec::new();
-    for kind in [saved::SNMP, saved::AGENT, saved::MEDIA] {
-        let names = saved::ignore(&mut tx, id, kind, &keys(kind), by, reason).await;
-        ignored.extend(names.map_err(ApiError::internal)?);
-    }
-    let mut restored = Vec::new();
-    for key in &body.restore {
-        if let Some(o) = find(key).filter(|o| o.ignored_at.is_some()) {
-            saved::decided(&mut tx, id, &o.kind, &o.metric, &o.instance)
-                .await
-                .map_err(ApiError::internal)?;
-            restored.push(&o.name);
-        }
-    }
-    for (action, names) in [
-        ("device.offers_ignore", json!(ignored)),
-        ("device.offers_restore", json!(restored)),
-    ] {
-        if names.as_array().is_some_and(|n| !n.is_empty()) {
-            let event = AuditEvent {
-                action,
-                outcome: Outcome::Success,
-                target: Some(("host", &id.to_string())),
-                detail: json!({"names": names, "reason": reason}),
-            };
-            sentinel_store::audit::audit(&mut tx, &actor, &origin, &event)
-                .await
-                .map_err(ApiError::internal)?;
-        }
-    }
+    leave(
+        &mut tx,
+        (&actor, &origin),
+        id,
+        &offers,
+        &body.ignore,
+        &body.restore,
+        reason,
+    )
+    .await?;
     let after = all(&mut tx, id).await?;
     tx.commit().await.map_err(ApiError::internal)?;
     Ok(Json(after))

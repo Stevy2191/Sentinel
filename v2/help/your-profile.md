@@ -13,8 +13,9 @@ kept on the server, so they follow you to every browser.
   page, you get that page instead.
 - **Theme**: dark, light, or whatever your computer uses. It is also in
   the menu under your name.
-- **Jokes**: small ones in loading messages and other harmless places.
-  They never appear in problems, alerts or reports.
+- **Jokes**: small ones beside page titles, in empty lists and while a page
+  loads, and a few hidden ones. They never appear in the facts of a problem,
+  in TV mode or in reports.
 
 Choose **Save** when you are done. If you leave the page with unsaved
 changes, Sentinel asks first.

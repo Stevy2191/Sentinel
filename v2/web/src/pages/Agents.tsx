@@ -223,9 +223,9 @@ export function Agents() {
           onRetry={() => void agents.refetch()}
           empty={
             known && known.length > 0 ? (
-              <EmptyState title="No agent matches" action={<Button onClick={() => setAll('')}>Show all agents</Button>} />
+              <EmptyState title="No agent matches" joke="Too good at hiding. As agents should be." action={<Button onClick={() => setAll('')}>Show all agents</Button>} />
             ) : (
-              <EmptyState title="No agent reports yet" action={mayEdit && waiting.length === 0 && add}>
+              <EmptyState title="No agent reports yet" joke="Your mission, should you choose to accept it: install one." action={mayEdit && waiting.length === 0 && add}>
                 An agent is a small program on a server. It tells Sentinel about its CPU, memory, disks and more.
               </EmptyState>
             )

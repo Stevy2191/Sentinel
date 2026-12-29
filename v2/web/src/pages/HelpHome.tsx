@@ -4,7 +4,7 @@ import { usePageTitle } from '../app/page-title'
 import { can, useMe } from '../auth/session'
 import { ErrorState } from '../feedback/ErrorState'
 import { Loading } from '../feedback/Loading'
-import { helpPath, useHelp } from '../help/data'
+import { helpPath, HIDDEN_GROUP, useHelp } from '../help/data'
 import { OWN_GROUP } from '../help/own'
 import { HelpResults } from '../help/HelpResults'
 
@@ -21,7 +21,8 @@ export function HelpHome() {
 
   if (help.error) return <ErrorState error={help.error} what="Help" onRetry={() => void help.refetch()} />
   if (!help.data) return <Loading />
-  const { articles, search } = help.data
+  const { search } = help.data
+  const articles = help.data.articles.filter((a) => a.group !== HIDDEN_GROUP)
   const mayWrite = can(me, 'settings.manage')
   const groups = [...new Set([...(mayWrite ? [OWN_GROUP] : []), ...articles.map((a) => a.group)])]
 

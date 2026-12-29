@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO config_copies (host_id, running_since) SELECT id, now() FROM hosts WHERE id = $1\n         ON CONFLICT (host_id) DO UPDATE SET running_since = now(), asked_at = NULL,\n             own_credential_id = NULL\n         WHERE config_copies.own_credential_id IS NOT DISTINCT FROM $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "93fbebaa32121c56855c9d336e2ad72a8c897649a48bb75c6fc74a0d610f20b2"
+}

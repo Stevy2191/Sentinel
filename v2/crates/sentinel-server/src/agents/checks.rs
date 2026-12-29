@@ -4,7 +4,7 @@
 //! host adds the checks that are worth having; what comes later is offered.
 //! Developer notes: `v2/docs/dev/agent.md`.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use sentinel_core::agent::catalog;
@@ -43,6 +43,10 @@ const PORTS: &str = catalog::LISTENING_PORT.name;
 /// The services and containers that should run and do not, by name.
 const SERVICES: &str = "services_trouble";
 const CONTAINERS: &str = "containers_trouble";
+/// One service.
+const SERVICE: &str = catalog::SERVICE_STATE.name;
+/// How many of those in trouble are named, as the agent does.
+const NAMED: usize = 20;
 
 /// The checks of all agents.
 #[derive(Debug)]
@@ -79,8 +83,9 @@ pub async fn profile(conn: &mut PgConnection, host: i64) -> Result<Option<String
         .map(|p| p.id.clone()))
 }
 
-/// What a server has to watch, with how it is now.
-fn samples(library: &Library, os: AgentOs, readings: &[Reading]) -> Vec<Sample> {
+/// What a server has to watch, with how it is now. `off` are the services that
+/// nobody wants to hear of.
+fn samples(library: &Library, os: AgentOs, readings: &[Reading], off: &BTreeSet<String>) -> Vec<Sample> {
     let Some(profile) = library.pick_agent(os) else {
         return Vec::new();
     };
@@ -94,7 +99,10 @@ fn samples(library: &Library, os: AgentOs, readings: &[Reading]) -> Vec<Sample> 
             of(&c.metric).filter_map(move |r| {
                 let value = r.measured.value;
                 let word = r.measured.text.as_deref();
-                let word = word.map(|text| meaning(&c.metric, text));
+                let word = word.map(|text| {
+                    let left = (c.metric == SERVICES).then(|| without(readings, off)).flatten();
+                    left.unwrap_or_else(|| meaning(&c.metric, text))
+                });
                 (value.is_some() || word.is_some()).then(|| Sample {
                     value,
                     word,
@@ -103,6 +111,44 @@ fn samples(library: &Library, os: AgentOs, readings: &[Reading]) -> Vec<Sample> 
             })
         })
         .collect()
+}
+
+/// What the check of all services says when some of those in trouble are not
+/// monitored; `None` when that makes no difference. The agent does not know
+/// which: it names them all.
+fn without(readings: &[Reading], off: &BTreeSet<String>) -> Option<(State, String)> {
+    let trouble = readings.iter().filter_map(|r| {
+        let text = r.measured.text.as_deref()?;
+        // Those that the agent counts as trouble too.
+        let bad = matches!(text.split(',').next(), Some("failed" | "stopped" | "restarting"));
+        (r.measured.metric == SERVICE && bad).then_some((r.measured.instance.as_str(), text))
+    });
+    let (quiet, loud): (Vec<_>, Vec<_>) = trouble.partition(|(name, _)| off.contains(*name));
+    if quiet.is_empty() {
+        return None;
+    }
+    let list = |all: &[(&str, &str)]| {
+        let names = all
+            .iter()
+            .take(NAMED)
+            .map(|(name, text)| format!("{name} ({text})"));
+        let more = all.len().saturating_sub(NAMED);
+        let more = if more > 0 {
+            format!(" and {more} more")
+        } else {
+            String::new()
+        };
+        names.collect::<Vec<_>>().join(", ") + &more
+    };
+    Some(if loud.is_empty() {
+        let quiet = list(&quiet);
+        (
+            State::Ok,
+            format!("Every monitored service runs. Not monitored: {quiet}"),
+        )
+    } else {
+        (State::Warning, list(&loud))
+    })
 }
 
 /// What a word of an agent means, and how a check says it.
@@ -175,14 +221,17 @@ impl Checks {
         if !readings.iter().any(|r| r.measured.metric == WHOLE) {
             return Ok(Vec::new());
         }
-        let system = {
+        let (system, off) = {
             let mut conn = store.pool().acquire().await?;
-            store_agents::system(&mut conn, host).await?
+            (
+                store_agents::system(&mut conn, host).await?,
+                device_offers::ignored(&mut conn, host, KIND, SERVICE).await?,
+            )
         };
         let Some(os) = system.as_deref().and_then(os) else {
             return Ok(Vec::new());
         };
-        let samples = samples(&profiles::current(), os, readings);
+        let samples = samples(&profiles::current(), os, readings, &off);
         if let Some(news) = self.offered.news(store, host, &samples).await? {
             write(store, keys, host, &news, &samples, at).await?;
             self.offered.written(news);
@@ -421,7 +470,12 @@ mod tests {
 
     #[test]
     fn a_report_becomes_what_can_be_watched() {
-        let all = samples(&profiles::current(), AgentOs::Linux, &readings());
+        let all = samples(
+            &profiles::current(),
+            AgentOs::Linux,
+            &readings(),
+            &BTreeSet::new(),
+        );
         let names: Vec<&str> = all.iter().map(|s| s.name.as_str()).collect();
         assert_eq!(names, ["CPU", "Storage /", "Storage /srv"]);
     }
@@ -433,7 +487,7 @@ mod tests {
             Reading::text("service_state", "cron", "running"),
             Reading::text("services_trouble", "", "backup (failed, exit code 3)"),
         ];
-        let all = samples(&profiles::current(), AgentOs::Linux, &readings);
+        let all = samples(&profiles::current(), AgentOs::Linux, &readings, &BTreeSet::new());
         let mut mem = Remembered::default();
         let mut judged: Vec<(&str, Recommend, ServiceState, String)> = all
             .iter()
@@ -491,8 +545,43 @@ mod tests {
     }
 
     #[test]
+    fn services_that_are_not_monitored_are_left_out() {
+        let service = |name: &str, text: &str| Reading::text(SERVICE, name, text);
+        let mut readings = vec![
+            service("backup", "failed, exit code 3"),
+            service("cron", "running"),
+            service("snapd", "stopped"),
+            Reading::text(SERVICES, "", "backup (failed, exit code 3), snapd (stopped)"),
+        ];
+        let says = |readings: &[Reading], off: &[&str]| {
+            let off = off.iter().map(|&name| name.to_owned()).collect();
+            let all = samples(&profiles::current(), AgentOs::Linux, readings, &off);
+            all.into_iter()
+                .find(|s| s.metric == SERVICES)
+                .and_then(|s| s.word)
+        };
+        let warning = |text: &str| Some((State::Warning, text.to_owned()));
+        let both = warning("backup (failed, exit code 3), snapd (stopped)");
+        assert_eq!(says(&readings, &[]), both);
+        // One that runs makes no difference, nor does one that is not there.
+        assert_eq!(says(&readings, &["cron", "gone"]), both);
+        assert_eq!(
+            says(&readings, &["snapd"]),
+            warning("backup (failed, exit code 3)")
+        );
+        let ok = "Every monitored service runs. Not monitored: snapd (stopped)";
+        readings.remove(0);
+        assert_eq!(says(&readings, &["snapd"]), Some((State::Ok, ok.to_owned())));
+    }
+
+    #[test]
     fn what_is_missing_is_gone_after_a_while() {
-        let all = samples(&profiles::current(), AgentOs::Linux, &readings());
+        let all = samples(
+            &profiles::current(),
+            AgentOs::Linux,
+            &readings(),
+            &BTreeSet::new(),
+        );
         let mut mem = Remembered::default();
         let full = Watched {
             name: "Storage /srv",
@@ -521,6 +610,7 @@ mod tests {
             &profiles::current(),
             AgentOs::Linux,
             &readings(&["22/tcp", "443/tcp"]),
+            &BTreeSet::new(),
         );
         let check = |sample| Watched {
             name: "Port 443/tcp",

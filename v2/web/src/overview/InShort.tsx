@@ -1,5 +1,8 @@
+import { useState } from 'react'
 import { Link } from 'react-router'
+import { quietLine } from '../feedback/fun'
 import { SiteFilter } from '../list/Filters'
+import { useFun } from '../prefs/prefs'
 import { HOST_STATES, SERVICE_STATES } from '../status/states'
 import { Lasted } from '../time/Lasted'
 import { cx } from '../ui'
@@ -20,6 +23,8 @@ interface Part {
 /** Is everything all right, and if not, how much of it is not, and what? */
 export function InShort({ f, site, onSite }: { f: Figures; site: string; onSite: (v: string) => void }) {
   const v = verdict(f)
+  const fun = useFun()
+  const [quiet] = useState(() => quietLine())
   const { hosts: h, services: s, outside: o } = f
   const at = site && `&folder_id=${site}`
   const open = useOpenProblems(site)
@@ -35,6 +40,7 @@ export function InShort({ f, site, onSite }: { f: Figures; site: string; onSite:
           </span>
           {v.text}
         </h1>
+        {fun && v.tone === 'ok' && open === 0 && <p className="text-sm italic text-muted">{quiet}</p>}
         {line && (
           <p className="text-sm">
             {line.before}
