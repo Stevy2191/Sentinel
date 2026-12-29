@@ -239,6 +239,16 @@ for (const system of wanted) {
     const shown = has.map((v) => `${v.metric}${v.instance && ` ${v.instance}`} ${v.value}`).join('\n')
     expect('its values', need.every((m) => has.some((v) => v.metric === m)), shown)
     console.log(shown)
+    // A script that root puts there, under all the limits of the service. The
+    // folder came with the package.
+    sh('cat > /etc/sentinel-agent/checks/try.sh && chmod 755 /etc/sentinel-agent/checks/try.sh', '#!/bin/sh\necho "0 \\"Who runs it\\" n=1 $(id -un)"\n')
+    let says: { metric: string; instance: string; text: string | null }[] = []
+    const line = () => says.find((v) => v.metric === 'script_check' && v.instance === 'Who runs it')?.text ?? ''
+    for (let i = 0; i < 90 && !line(); i++) {
+      await sleep(1000)
+      says = await c.call('GET', `/hosts/${mine[0]?.host?.id}/values`)
+    }
+    expect('its script', line() === 'ok, sentinel-agent', JSON.stringify(says.filter((v) => v.metric.startsWith('script_'))))
     // Its checks come with the first whole report, a moment after its values.
     const wants = ['Agent reports', 'CPU', 'Memory', 'Restarted']
     let items: { name: string; state: string; output: string }[] = []

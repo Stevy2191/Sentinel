@@ -11,6 +11,8 @@ import { LogFields } from '../agents/LogFields'
 import { allowCommand, logParams, toLog } from '../agents/logs'
 import { ProgramFields } from '../agents/ProgramFields'
 import { programParams, toProgram } from '../agents/programs'
+import { ScriptFields } from '../agents/ScriptFields'
+import { useServer } from '../agents/server'
 import { api, ApiError } from '../api/client'
 import { useCrumb } from '../app/crumb'
 import { PageHeader } from '../app/PageHeader'
@@ -31,6 +33,7 @@ const WHATS = [
   { id: 'program', title: 'Program', about: 'Does it run, and what does it use' },
   { id: 'service', title: 'Service', about: 'Is it running' },
   { id: 'log', title: 'Log file', about: 'Warn when a line appears' },
+  { id: 'script', title: 'Your own script', about: 'Whatever a script on the server says' },
 ] as const
 
 /** A check of one's own on a server with the agent. */
@@ -72,7 +75,7 @@ function Page({ host }: { host: Host }) {
             </button>
           </li>
         </ul>
-        {at === 'file' ? <FileForm host={host} /> : at === 'job' ? <JobForm host={host} onPush={() => setOther('push')} /> : at === 'program' ? <ProgramForm host={host} /> : at === 'log' ? <LogForm host={host} /> : <ServiceForm host={host} />}
+        {at === 'file' ? <FileForm host={host} /> : at === 'job' ? <JobForm host={host} onPush={() => setOther('push')} /> : at === 'program' ? <ProgramForm host={host} /> : at === 'log' ? <LogForm host={host} /> : at === 'script' ? <ScriptForm host={host} /> : <ServiceForm host={host} />}
       </div>
       {other && <ServiceDialog host={host.id} kind={other === 'push' ? 'push' : undefined} onClose={() => setOther(null)} />}
     </div>
@@ -100,9 +103,9 @@ function useAdded(host: number) {
   const client = useQueryClient()
   const navigate = useNavigate()
   const toast = useToast()
-  return async (name: string) => {
+  return async (name: string, more = 0) => {
     await client.invalidateQueries()
-    toast.push({ kind: 'success', title: `${name} was added`, detail: 'Its first result is here within about a minute.' })
+    toast.push({ kind: 'success', title: more ? `${name} and ${more} more were added` : `${name} was added`, detail: 'The first result is here within about a minute.' })
     void navigate(`/hosts/${host}?tab=services`)
   }
 }
@@ -230,6 +233,37 @@ function JobForm({ host, onPush }: { host: Host; onPush: () => void }) {
       </section>
       {!taken && <FormError error={save.error} shown={save.error instanceof ApiError ? Object.keys(save.error.fields) : []} />}
       <Buttons host={host.id} busy={save.isPending} disabled={jobs.length === 0} />
+    </form>
+  )
+}
+
+function ScriptForm({ host }: { host: Host }) {
+  const added = useAdded(host.id)
+  const server = useServer(host.id, true)
+  const offers = useOffers(host.id)
+  const values = useDeviceValues(host.id)
+  const decide = useDecide(host.id)
+  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set())
+  const free = (offers.data?.offers ?? []).filter((o) => o.kind === 'agent' && o.metric === 'script_check' && ['new', 'available', 'ignored'].includes(o.status)).sort((a, b) => a.name.localeCompare(b.name))
+  const watch = free.filter((o) => picked.has(o.instance))
+  const pick = (name: string, on: boolean) => setPicked((old) => new Set(on ? [...old, name] : [...old].filter((n) => n !== name)))
+  const error = offers.error ?? values.error
+  if (error && !(offers.data && values.data)) return <ErrorState error={error} what="its scripts" onRetry={() => void Promise.all([offers.refetch(), values.refetch()])} />
+  if (!offers.data || !values.data) return <Loading />
+  return (
+    <form
+      className="grid gap-4"
+      onSubmit={(e) => {
+        e.preventDefault()
+        const [first, ...more] = watch
+        if (first) decide.mutate({ watch }, { onSuccess: () => added(first.name, more.length) })
+      }}
+    >
+      <Card title="Your own script">
+        <ScriptFields host={host.name} windows={server.data?.os === 'windows'} offers={free} values={values.data} picked={picked} onPick={pick} />
+      </Card>
+      <FormError error={decide.error} />
+      <Buttons host={host.id} busy={decide.isPending} disabled={watch.length === 0} note="Sentinel cannot put a script on a server or change one. Only an administrator of the server can." />
     </form>
   )
 }

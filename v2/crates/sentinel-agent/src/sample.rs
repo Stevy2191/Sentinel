@@ -73,6 +73,11 @@ impl Sampler {
         self.system.allow_logs(folders, own);
     }
 
+    /// Where the scripts of this host are.
+    pub fn scripts_within(&self, folder: PathBuf) {
+        self.system.scripts_within(folder);
+    }
+
     /// What a person wants checked from now on.
     pub fn watch(&mut self, settings: &Settings) {
         self.system.watch(settings);

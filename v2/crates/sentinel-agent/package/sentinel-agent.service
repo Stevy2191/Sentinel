@@ -22,6 +22,8 @@ TimeoutStopSec=40
 CPUWeight=20
 Nice=10
 MemoryMax=128M
+# A script that takes too much of it is stopped, and not the agent.
+OOMPolicy=continue
 
 # It reads, and writes only to its own folder.
 NoNewPrivileges=yes

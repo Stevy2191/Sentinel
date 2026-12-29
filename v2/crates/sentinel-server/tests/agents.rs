@@ -2175,6 +2175,64 @@ async fn programs_of_a_server_are_watched() -> Result<()> {
     Ok(())
 }
 
+/// What scripts on a server print is offered, and has graphs when it is a
+/// check (E1).
+#[tokio::test]
+async fn scripts_of_a_server_become_checks() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let token = c.token(json!({})).await?;
+    let mut web = Server::new(&token, "web-01", 1)?;
+    web.enroll(&c, Some(&token)).await?;
+    let host: i64 = sqlx::query_scalar("SELECT id FROM hosts WHERE name = 'web-01'")
+        .fetch_one(c.state.store.pool())
+        .await?;
+    let report = |web: &Server, how: &str| -> Result<Report> {
+        let mut report = server(web, &[("/", 40.0)], 90_000.0)?;
+        for (metric, instance, text) in [
+            ("script_check", "Backup age", how),
+            ("script_numbers", "Backup age", "hours=27.5 size=812MB"),
+            ("script_state", "backup.sh", "worked, 1 check"),
+        ] {
+            report.values.push(Now {
+                metric: metric.to_owned(),
+                instance: instance.to_owned(),
+                is: Is::Text(text.to_owned()),
+            });
+        }
+        Ok(report)
+    };
+    web.say(&c, &report(&web, "ok, Fine")?).await?;
+    assert!(checks(&c).await?.iter().all(|(n, _)| n != "Backup age"));
+    let offers = format!("/api/v2/hosts/{host}/offers");
+    let one = json!({"kind": "agent", "metric": "script_check", "instance": "Backup age"});
+    c.ok(
+        "POST",
+        &offers,
+        Some(json!({"watch": [one], "ignore": [], "restore": [], "reason": ""})),
+    )
+    .await?;
+    for (how, state) in [("warning, Late", "WARNING"), ("unknown, No answer", "UNKNOWN")] {
+        web.say(&c, &report(&web, how)?).await?;
+        let found = checks(&c).await?;
+        let is = found.into_iter().find(|(n, _)| n == "Backup age").map(|(_, s)| s);
+        assert_eq!(is.as_deref(), Some(state));
+    }
+    let mut conn = c.state.store.pool().acquire().await?;
+    let series = sentinel_store::status::check_series(&mut conn, host, "Backup age", 10).await?;
+    let mut series: Vec<_> = series
+        .iter()
+        .map(|s| (s.metric.as_str(), s.unit.as_str()))
+        .collect();
+    series.sort_unstable();
+    assert_eq!(series, [("hours", ""), ("size", "MB")]);
+    drop(conn);
+    db.drop_db().await?;
+    Ok(())
+}
+
 /// A person says which words in a log are a problem; the agent searches (D10).
 #[tokio::test]
 async fn logs_of_a_server_are_searched() -> Result<()> {

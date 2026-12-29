@@ -168,6 +168,13 @@ pub const LOG_CRITICAL_AGE: Metric = each(number("log_critical_age", "s"));
 /// kept as values.
 pub const LOG_WARNING_LINE: Metric = each(word("log_warning_line"));
 pub const LOG_CRITICAL_LINE: Metric = each(word("log_critical_line"));
+/// A check from a script on the host, by its name: `ok`, `warning`, `critical`
+/// or `unknown`, and after a comma its text.
+pub const SCRIPT_CHECK: Metric = each(word("script_check"));
+/// Its numbers ([`super::scripts::write`]). The check keeps them.
+pub const SCRIPT_NUMBERS: Metric = each(word("script_numbers"));
+/// A script, by the name of its file: `worked, 2 checks`, or `failed` and why.
+pub const SCRIPT_STATE: Metric = each(word("script_state"));
 /// The programs that use the most, by name with a percentage, while that is
 /// much. They explain a check and are not kept.
 pub const TOP_CPU: Metric = word("top_cpu");
@@ -181,7 +188,7 @@ pub const AGENT_WAITING: Metric = graph("agent_waiting", "");
 pub const CLOCK_DIFFERENCE: Metric = graph("clock_difference", "s");
 
 /// What an agent may put in a report. The others are filled in by the server.
-const REPORTED: [Metric; 64] = [
+const REPORTED: [Metric; 67] = [
     CPU,
     CPU_IOWAIT,
     CPU_STEAL,
@@ -244,6 +251,9 @@ const REPORTED: [Metric; 64] = [
     LOG_CRITICAL_AGE,
     LOG_WARNING_LINE,
     LOG_CRITICAL_LINE,
+    SCRIPT_CHECK,
+    SCRIPT_NUMBERS,
+    SCRIPT_STATE,
     TOP_CPU,
     TOP_MEMORY,
 ];

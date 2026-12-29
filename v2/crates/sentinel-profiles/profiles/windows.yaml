@@ -67,6 +67,17 @@ checks:
     metric: service_state
     recommend: offer
     agent: true
+  # Lines that scripts on the server print, and the scripts themselves.
+  script:
+    name: "{label}"
+    metric: script_check
+    recommend: offer
+    agent: true
+  script_file:
+    name: "Script {label}"
+    metric: script_state
+    recommend: offer
+    agent: true
   # Critical when nothing listens there any more.
   port:
     name: "Port {label}"

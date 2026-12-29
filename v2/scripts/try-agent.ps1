@@ -113,6 +113,16 @@ try {
   $log | Out-Host
   Expect 'every value can be read by its account' (-not ($log -match 'cannot be read')) $log
 
+  # A script of an administrator, run by that account. Only its own folder can
+  # be written to, so what it says goes there.
+  Expect 'there is a folder for scripts' (Test-Path "$home_\checks")
+  Set-Content "$home_\checks\try.ps1" "whoami | Set-Content '$state\ran.txt'"
+  $ran = Wait-For { Test-Path "$state\ran.txt" } 90
+  Expect 'it runs a script' $ran (Get-Content "$state\agent.log")
+  Start-Sleep 1
+  $as = Get-Content "$state\ran.txt"
+  Expect 'as its own account' ("$as" -match 'sentinelagent') $as
+
   Get-Process sentinel-agent | Where-Object Path -eq $agent | Stop-Process -Force
   Start-Sleep 15
   Expect 'Windows starts it again' (Runs)

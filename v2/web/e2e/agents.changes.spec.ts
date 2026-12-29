@@ -1,7 +1,17 @@
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import type { Page } from '@playwright/test'
 import { sql } from './seed'
 import { expect, test } from './test'
+
+/** Some messages go by themselves meanwhile. */
+async function clearMessages(page: Page) {
+  await expect(async () => {
+    const messages = page.getByRole('button', { name: 'Dismiss' })
+    if (await messages.count()) await messages.first().click({ timeout: 500 })
+    await expect(messages).toHaveCount(0, { timeout: 100 })
+  }).toPass({ timeout: 10_000 })
+}
 
 test('a server is added with the agent, and chosen what to watch', async ({ page }) => {
   // It goes through all pages of a server, longer than the 20 seconds of one test.
@@ -183,12 +193,7 @@ test('a server is added with the agent, and chosen what to watch', async ({ page
   await page.getByRole('link', { name: 'Add a check' }).click()
   await page.getByRole('button', { name: /^Log file/ }).click()
   // The form is long, and the messages of before lie on its last button.
-  // Some of those go by themselves meanwhile.
-  await expect(async () => {
-    const messages = page.getByRole('button', { name: 'Dismiss' })
-    if (await messages.count()) await messages.first().click({ timeout: 500 })
-    await expect(messages).toHaveCount(0, { timeout: 100 })
-  }).toPass({ timeout: 10_000 })
+  await clearMessages(page)
   await page.getByLabel('Log file on app-01').fill('/var/log/nginx/error.log')
   await page.getByLabel('Name', { exact: false }).first().fill('Web server log')
   await page.getByLabel('Warning when a line has').fill('error\ntime*out')
@@ -213,6 +218,27 @@ test('a server is added with the agent, and chosen what to watch', async ({ page
   await page.getByRole('button', { name: 'Save' }).click()
   await expect(page.getByRole('table', { name: 'Thresholds' })).toContainText('A problem for4 h')
   await page.goBack()
+  // What a script on the server says.
+  sql(`
+    INSERT INTO device_offers (host_id, kind, metric, instance, name, recommend, first_seen) SELECT h.id, 'agent', 'script_check', v.name, v.name, 'offer', now() FROM hosts h, (VALUES ('Backup age'), ('Mail queue'), ('License')) v (name) WHERE h.name = 'app-01';
+    INSERT INTO device_values (host_id, metric, instance, kind, unit, text, at) SELECT h.id, v.metric, v.instance, 'gauge', '', v.text, now() FROM hosts h,
+      (VALUES ('script_check', 'Backup age', 'ok, The last backup is 7 hours old'), ('script_check', 'Mail queue', 'warning, 120 messages wait'), ('script_check', 'License', 'ok, 212 days left'),
+        ('script_state', 'backup.sh', 'worked, 3 checks'), ('script_state', 'old.sh', 'failed, others may change it: sudo chmod go-w /etc/sentinel-agent/checks/old.sh')) v (metric, instance, text)
+      WHERE h.name = 'app-01';`)
+  await page.getByRole('tab', { name: /^Services/ }).click()
+  await page.getByRole('link', { name: 'Add a check' }).click()
+  await page.getByRole('button', { name: /^Your own script/ }).click()
+  await expect(page.getByText('Warning: 120 messages wait')).toBeVisible()
+  await expect(page.getByText(/^old\.sh: others may change it/)).toBeVisible()
+  await expect(page.getByText('/etc/sentinel-agent/checks', { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Add check' })).toBeDisabled()
+  await clearMessages(page)
+  await page.getByRole('checkbox', { name: 'Backup age' }).check()
+  await page.getByRole('checkbox', { name: 'Mail queue' }).check()
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/add-script.png`, fullPage: true })
+  await page.getByRole('button', { name: 'Add check' }).click()
+  await expect(page.getByText('Backup age and 1 more were added')).toBeVisible()
+  await expect(services.getByRole('link', { name: 'Mail queue', exact: true })).toBeVisible()
   await page.getByRole('tab', { name: /^Services/ }).click()
   await page.getByRole('button', { name: /^Everything it reports \(\d+\)$/ }).click()
   await expect(page.getByRole('table', { name: 'All data' })).toBeVisible()
