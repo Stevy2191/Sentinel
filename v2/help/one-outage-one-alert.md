@@ -28,6 +28,13 @@ To set this, open the host and press **Change** in **Place in the network**:
 beside **Reached through** for its parents, or beside **Behind it** for
 everything that hangs on this host, which is quicker for a switch.
 
+Choose only what is **plugged straight into** the host. Sentinel follows the
+chain: when a firewall is down, everything on the switch behind it is
+unreachable too. So under **Behind it**, hosts that are already behind another
+are not listed. For a host with two ways in, tick **Show hosts that are already
+behind another**. Hosts that this one is reached through are never listed: they
+cannot be behind it as well.
+
 You need the **Edit inventory** permission on a host to set its parents.
 A host cannot be behind itself.
 

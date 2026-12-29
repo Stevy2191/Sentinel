@@ -22,13 +22,11 @@ test('a host says what it is reached through, and what is behind it', async ({ p
   await place.getByRole('link', { name: 'core-sw-01' }).click()
   await expect(place.getByRole('link', { name: 'backup-01' })).toBeVisible()
 
-  // A loop is refused, with the reason.
+  // What is behind it cannot be chosen: that would be a loop.
   await place.getByRole('button', { name: 'Change what is under "Reached through"' }).click()
   const back = page.getByRole('dialog', { name: 'What is core-sw-01 reached through?' })
   await back.getByRole('searchbox').fill('backup')
-  await back.getByRole('button', { name: 'backup-01' }).click()
-  await back.getByRole('button', { name: 'Save' }).click()
-  await expect(back.getByRole('alert')).toBeVisible()
+  await expect(back.getByText('Nothing found.')).toBeVisible()
   await back.getByRole('button', { name: 'Cancel' }).click()
 
   // From the other side; this list can be much longer.
@@ -36,6 +34,12 @@ test('a host says what it is reached through, and what is behind it', async ({ p
   const behind = page.getByRole('dialog', { name: 'What is behind core-sw-01?' })
   await behind.getByRole('searchbox').fill('sql')
   await expect(behind.getByRole('button', { name: 'sql-01' })).toBeVisible()
+
+  // A host behind another one is listed only when asked for.
+  await behind.getByRole('searchbox').fill('annex-fs')
+  await expect(behind.getByText('Nothing found that is not behind another host yet.')).toBeVisible()
+  await behind.getByRole('checkbox', { name: 'Show hosts that are already behind another' }).check()
+  await expect(behind.getByRole('button', { name: 'annex-fs-01 behind annex-dist-01' })).toBeVisible()
 })
 
 test('a service says what it depends on, and a host can be kept quiet', async ({ page }) => {
