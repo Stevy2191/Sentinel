@@ -42,6 +42,8 @@ struct File {
     proxy: Option<String>,
     #[serde(default)]
     docker: bool,
+    #[serde(default)]
+    logs: Vec<PathBuf>,
 }
 
 /// What `agent.toml` says.
@@ -56,6 +58,8 @@ pub struct Config {
     pub proxy: Option<String>,
     /// Whether it may ask Docker about containers.
     pub docker: bool,
+    /// Folders in which it may search log files.
+    pub logs: Vec<PathBuf>,
 }
 
 /// Why the settings cannot be used, in words for whoever reads the log.
@@ -96,6 +100,7 @@ impl Config {
             server: server.to_owned(),
             proxy,
             docker: file.docker,
+            logs: file.logs,
         })
     }
 
@@ -112,6 +117,13 @@ impl Config {
         }
         if self.docker {
             text.push_str("# Whether it asks Docker about containers.\ndocker = true\n");
+        }
+        if !self.logs.is_empty() {
+            let all: Vec<String> = self.logs.iter().map(|f| quoted(&f.to_string_lossy())).collect();
+            let all = all.join(", ");
+            text.push_str(&format!(
+                "# Folders in which it may read log files.\nlogs = [{all}]\n"
+            ));
         }
         text
     }
@@ -156,9 +168,10 @@ mod tests {
 
     #[test]
     fn what_is_written_can_be_read() -> Result<(), String> {
-        let text = "server = 'https://sentinel.example.org/'\nproxy = 'http://proxy.example.org:3128'";
+        let text = "server = 'https://sentinel.example.org/'\nproxy = 'http://proxy.example.org:3128'\nlogs = ['/var/log', 'D:\\Logs']";
         let config = Config::parse(text)?;
         assert_eq!(config.server, "https://sentinel.example.org");
+        assert_eq!(config.logs.len(), 2);
         assert_eq!(Config::parse(&config.text())?, config);
         assert!(Config::parse("server = 'https://example.org'\nproxy = 'ftp://x'").is_err());
         Ok(())

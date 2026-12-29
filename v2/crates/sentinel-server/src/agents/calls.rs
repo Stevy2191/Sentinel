@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use sentinel_core::agent::files::MAX_PATHS;
+use sentinel_core::agent::logs::{Log, MAX_LOGS};
 use sentinel_core::agent::messages::{Answer, Instruction, Outcome, Settings, ToDo, Wait, What};
 use sentinel_core::agent::programs::MAX_WATCHED;
 use sentinel_store::{Store, StoreError, agents as store_agents};
@@ -96,14 +97,18 @@ impl Known {
         let mut conn = store.pool().acquire().await?;
         let trusted = store_agents::trusted(&mut conn).await?;
         let eval = Evaluator::load(&mut conn).await?;
-        let (mut files, mut programs) = (HashMap::new(), HashMap::new());
+        let mut wanted: HashMap<i64, Wanted> = HashMap::new();
         for w in store_agents::watched(&mut conn).await? {
-            let all: &mut HashMap<i64, Vec<String>> = if w.part == super::programs::PART {
-                &mut programs
-            } else {
-                &mut files
-            };
-            all.entry(w.host).or_default().push(w.what);
+            let of = wanted.entry(w.host).or_default();
+            match w.part.as_str() {
+                super::programs::PART => of.programs.push(w.what),
+                super::logs::PART => {
+                    let params = serde_json::from_str(&w.what).unwrap_or_default();
+                    of.logs
+                        .extend(super::logs::Settings::parse(&params).map(super::logs::Settings::log));
+                }
+                _ => of.files.push(w.what),
+            }
         }
         let settings = trusted
             .into_iter()
@@ -114,8 +119,7 @@ impl Known {
                     agent,
                     settings(
                         every.unwrap_or(super::intake::REPORT_SECONDS),
-                        files.remove(&host).unwrap_or_default(),
-                        programs.remove(&host).unwrap_or_default(),
+                        wanted.remove(&host).unwrap_or_default(),
                     ),
                 )
             })
@@ -128,15 +132,25 @@ impl Known {
     }
 }
 
+/// What people want checked on one host.
+#[derive(Debug, Default)]
+struct Wanted {
+    files: Vec<String>,
+    programs: Vec<String>,
+    logs: Vec<Log>,
+}
+
 /// The version stands for the content, so that nobody has to count.
-fn settings(report_seconds: u32, mut files: Vec<String>, mut programs: Vec<String>) -> Settings {
-    files.truncate(MAX_PATHS);
-    programs.truncate(MAX_WATCHED);
+fn settings(report_seconds: u32, mut wanted: Wanted) -> Settings {
+    wanted.files.truncate(MAX_PATHS);
+    wanted.programs.truncate(MAX_WATCHED);
+    wanted.logs.truncate(MAX_LOGS);
     let mut settings = Settings {
         version: 0,
         report_seconds: report_seconds.clamp(10, 3_600),
-        files,
-        programs,
+        files: wanted.files,
+        programs: wanted.programs,
+        logs: wanted.logs,
     };
     let hash: [u8; 32] = Sha256::digest(serde_json::to_vec(&settings).unwrap_or_default()).into();
     let mut version = [0; 8];
@@ -352,9 +366,21 @@ mod tests {
     fn settings_have_a_version_of_their_own() {
         let settings = |seconds, files: &[&str]| {
             let files = files.iter().map(|f| (*f).to_owned()).collect();
-            super::settings(seconds, files, Vec::new())
+            super::settings(
+                seconds,
+                Wanted {
+                    files,
+                    ..Wanted::default()
+                },
+            )
         };
-        let counts = super::settings(30, Vec::new(), vec!["nginx".to_owned()]);
+        let counts = super::settings(
+            30,
+            Wanted {
+                programs: vec!["nginx".to_owned()],
+                ..Wanted::default()
+            },
+        );
         assert_ne!(settings(30, &[]).version, counts.version);
         assert_eq!(settings(30, &[]), settings(30, &[]));
         assert_ne!(settings(30, &[]).version, settings(60, &[]).version);

@@ -693,6 +693,28 @@ what the same look at the system finds; `POST /hosts/{id}/agent/programs` asks f
 - Linux keeps 15 bytes of a name, and a longer one that somebody typed is compared with those.
 - When the system hides its programs (`hidepid`), nothing is sent. A count of 0 would be a false alarm.
 
+### Log files (P5-D10)
+
+`Settings.logs` says which files to search and for what: texts for a warning, for critical, and those that never count,
+without regard to capital letters and with `*` for anything (`agent/logs.rs` in `sentinel-core`). There are no regular expressions: the
+library is larger than all the rest of this. The agent (`searched.rs`) looks once a minute, in a thread of its own.
+
+- **Where.** Only in folders of `logs` in `agent.toml`, which `sentinel-agent logs allow` writes. Both the folder
+  and the file are resolved first, so a link does not lead out. Never in the agent's own folder.
+- **Only what is new.** The first look goes to the end of the file. After that it goes on where it was, also after a
+  restart (`logs.json` in the agent's folder). After a day without a look it starts at the end again.
+- **Rotation.** A file is known by a hash of its first 256 bytes, not by its name, because Windows has no number for a file
+  that the standard library gives. It stays open between two looks, so its end is read after it got another name. When the
+  agent was off while that happened, that end is missed. One that was emptied, or has a new start, is read from its start.
+- **`*` in the name** follows the 20 files that were written last.
+- **How much.** 64 MB of a file in one look; of more, the older part is left out and the check says so. A line without an end waits for it.
+- **What it sends.** `log_state`, how many lines (`log_lines`, with a graph), and for warning and critical how long ago
+  the last one was, and that line with two before and two after it, of 300 characters each. The lines are for the check's
+  output and are not kept as values (`EXPLAIN` in `agents/reports.rs`).
+
+The server (`agents/logs.rs`) makes it a problem for one hour after the last line, or as long as somebody chose. The agent answers by
+the path, so a host has one check for each path.
+
 ### Scheduled jobs (P5-D13)
 
 The agent asks systemd once a minute for its timers (`system/jobs.rs`): `job_state` is how what a
@@ -723,7 +745,7 @@ offered by itself, because a failed job is already named by the check "Services"
 
 - **Add a check** (`web/src/pages/AddCheck.tsx`) has a kind on the left for what works, and
   its form. A file is a check of its own (`agents/files.ts`, `FileFields`, `FoundBox`), and so is a scheduled job
-  (`agents/jobs.ts`, `JobFields`) and a program (`agents/programs.ts`, `ProgramFields`); `EditOwnDialog` changes them. A service is an offer that is watched. "From outside" is the dialog of any other host.
+  (`agents/jobs.ts`, `JobFields`), a program (`agents/programs.ts`, `ProgramFields`) and a log (`agents/logs.ts`, `LogFields`); `EditOwnDialog` changes them. A service is an offer that is watched. "From outside" is the dialog of any other host.
 
 ## A server's own page (P5-I3)
 

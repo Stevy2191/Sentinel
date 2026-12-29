@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use sentinel_core::agent::catalog::{self, Metric};
@@ -9,6 +10,7 @@ use sentinel_core::agent::messages::Settings;
 use sentinel_core::agent::programs::Running;
 
 use crate::sample::Point;
+use crate::searched::Searched;
 use crate::watched::Watched;
 
 #[cfg(target_os = "linux")]
@@ -120,6 +122,7 @@ pub struct System {
     #[cfg(any(target_os = "linux", windows))]
     watched: watch::Watch,
     files: Watched,
+    logs: Searched,
     /// The processor was that busy at the last look.
     busy: bool,
 }
@@ -135,9 +138,15 @@ impl System {
         }
     }
 
+    /// Where log files may be searched, and where the agent's own files are.
+    pub fn allow_logs(&self, folders: &[PathBuf], own: &Path) {
+        self.logs.allow(folders, own);
+    }
+
     /// What a person wants checked from now on.
     pub fn watch(&mut self, settings: &Settings) {
         self.files.set(&settings.files);
+        self.logs.set(&settings.logs);
         #[cfg(any(target_os = "linux", windows))]
         self.watched.set(&settings.programs);
     }
@@ -162,6 +171,7 @@ impl System {
     /// Somebody waits for how things are right now.
     pub fn hurry(&mut self) {
         self.files.hurry();
+        self.logs.hurry();
         #[cfg(any(target_os = "linux", windows))]
         {
             self.services.hurry();
@@ -224,9 +234,11 @@ impl System {
         linux::read(self, &mut snapshot);
         #[cfg(windows)]
         windows::read(self, &mut snapshot);
-        let (words, levels) = self.files.read(Instant::now());
-        snapshot.words.extend(words);
-        snapshot.levels.extend(levels);
+        let now = Instant::now();
+        for (words, levels) in [self.files.read(now), self.logs.read(now)] {
+            snapshot.words.extend(words);
+            snapshot.levels.extend(levels);
+        }
         snapshot
     }
 

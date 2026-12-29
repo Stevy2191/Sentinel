@@ -15,6 +15,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use super::files::MAX_PATHS;
+use super::logs::{Log, MAX_LOGS};
 use super::programs::MAX_WATCHED;
 
 /// Values in one report.
@@ -468,6 +469,9 @@ pub struct Settings {
     /// Names of programs to count ([`super::programs`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub programs: Vec<String>,
+    /// Log files to search ([`super::logs`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub logs: Vec<Log>,
 }
 
 impl Message for Settings {
@@ -480,6 +484,9 @@ impl Message for Settings {
         }
         if self.programs.len() > MAX_WATCHED {
             return Err(Unfit("too many programs to count"));
+        }
+        if self.logs.len() > MAX_LOGS {
+            return Err(Unfit("too many log files to search"));
         }
         // What is wrong with one of them does not cost the others: the agent
         // leaves it out.

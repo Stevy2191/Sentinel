@@ -154,6 +154,20 @@ pub const JOB_AGE: Metric = each(number("job_age", "s"));
 pub const PROGRAM_COUNT: Metric = each(graph("program_count", ""));
 pub const PROGRAM_CPU: Metric = each(graph("program_cpu_pct", "%"));
 pub const PROGRAM_MEMORY: Metric = each(graph("program_memory", "B"));
+/// A log file that a person wants searched, by its path: `there`, `there, not
+/// all of it` when more was written than the agent reads, `not there`, `not
+/// allowed`, `no access` or `no answer`.
+pub const LOG_STATE: Metric = each(word("log_state"));
+/// Lines with what somebody looks for, found at the last look.
+pub const LOG_LINES: Metric = each(graph("log_lines", ""));
+/// Since the last line that is a warning, and one that is critical; not there
+/// when there was none.
+pub const LOG_WARNING_AGE: Metric = each(number("log_warning_age", "s"));
+pub const LOG_CRITICAL_AGE: Metric = each(number("log_critical_age", "s"));
+/// Those lines, with the ones around them. They are for the check and are not
+/// kept as values.
+pub const LOG_WARNING_LINE: Metric = each(word("log_warning_line"));
+pub const LOG_CRITICAL_LINE: Metric = each(word("log_critical_line"));
 /// The programs that use the most, by name with a percentage, while that is
 /// much. They explain a check and are not kept.
 pub const TOP_CPU: Metric = word("top_cpu");
@@ -167,7 +181,7 @@ pub const AGENT_WAITING: Metric = graph("agent_waiting", "");
 pub const CLOCK_DIFFERENCE: Metric = graph("clock_difference", "s");
 
 /// What an agent may put in a report. The others are filled in by the server.
-const REPORTED: [Metric; 58] = [
+const REPORTED: [Metric; 64] = [
     CPU,
     CPU_IOWAIT,
     CPU_STEAL,
@@ -224,6 +238,12 @@ const REPORTED: [Metric; 58] = [
     PROGRAM_COUNT,
     PROGRAM_CPU,
     PROGRAM_MEMORY,
+    LOG_STATE,
+    LOG_LINES,
+    LOG_WARNING_AGE,
+    LOG_CRITICAL_AGE,
+    LOG_WARNING_LINE,
+    LOG_CRITICAL_LINE,
     TOP_CPU,
     TOP_MEMORY,
 ];

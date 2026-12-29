@@ -63,6 +63,7 @@ impl Watched {
     pub fn read(&self, at: Instant) -> (Vec<Word>, Vec<Point>) {
         let mut now = open(&self.0);
         if now.at.is_none() && !now.paths.is_empty() && now.due.is_none_or(|due| at >= due) {
+            now.due = Some(at + EVERY);
             let first = now.paths[0].clone();
             now.at = Some((first, at));
             let shared = Arc::clone(&self.0);
@@ -107,7 +108,10 @@ fn round(shared: &Mutex<Now>) {
     }
     let mut now = open(shared);
     now.at = None;
-    now.due = Some(Instant::now() + EVERY.max(began.elapsed() * REST));
+    // Unless somebody asked for the next one meanwhile.
+    if now.due.is_some() {
+        now.due = Some(Instant::now() + EVERY.max(began.elapsed() * REST));
+    }
 }
 
 fn say(path: &str, found: &Found, since: Duration, words: &mut Vec<Word>, points: &mut Vec<Point>) {
@@ -371,6 +375,17 @@ mod tests {
         // The link itself is one more thing in there.
         assert_eq!((found.files, found.more), (4, false));
         Ok(())
+    }
+
+    #[test]
+    fn a_wish_during_a_look_is_not_lost() {
+        let watched = Watched::default();
+        open(&watched.0).due = Some(Instant::now());
+        round(&watched.0);
+        assert!(open(&watched.0).due.is_some_and(|due| due > Instant::now()));
+        watched.hurry();
+        round(&watched.0);
+        assert_eq!(open(&watched.0).due, None);
     }
 
     #[test]

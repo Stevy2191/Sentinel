@@ -507,7 +507,7 @@ pub async fn check_series(
                                              AND v.instance = coalesce(s.params ->> 'instance', s.params ->> 'path', s.params ->> 'program')
                 WHERE s.host_id = $1 AND s.name = $2 AND s.kind IN ('snmp', 'agent')
                       -- A program and a disk may have the same name.
-                      AND (coalesce(s.params ->> 'part', '') NOT IN ('file', 'program')
+                      AND (coalesce(s.params ->> 'part', '') NOT IN ('file', 'program', 'log')
                            OR starts_with(v.metric, s.params ->> 'part' || '_'))))
          ORDER BY array_position(ARRAY['rtt_avg', 'response_time', 'connect_time', 'days_left', 'loss', 'cpu_pct', 'memory_pct'], metric), id
          LIMIT $3",
