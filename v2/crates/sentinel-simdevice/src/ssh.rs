@@ -70,6 +70,8 @@ pub struct Cli {
     pub plain_trace: bool,
     /// What it answers to ping and traceroute instead of what others do.
     pub strange: Option<String>,
+    /// Answers no password as long as a test has this locked.
+    pub held: Option<Arc<tokio::sync::Mutex<()>>>,
 }
 
 impl Cli {
@@ -111,6 +113,7 @@ impl Cli {
             mute: false,
             plain_trace: false,
             strange: None,
+            held: None,
         }
     }
 }
@@ -321,8 +324,11 @@ impl Person {
         what(&mut self.seen.lock().unwrap_or_else(PoisonError::into_inner));
     }
 
-    fn password(&self, user: &str, password: &str) -> Auth {
+    async fn password(&self, user: &str, password: &str) -> Auth {
         self.note(|s| s.passwords += 1);
+        if let Some(held) = &self.device.held {
+            drop(held.lock().await);
+        }
         if user == self.device.user && password == self.device.password {
             Auth::Accept
         } else {
@@ -450,7 +456,7 @@ impl Handler for Person {
     type Error = russh::Error;
 
     async fn auth_password(&mut self, user: &str, password: &str) -> Result<Auth, Self::Error> {
-        Ok(self.password(user, password))
+        Ok(self.password(user, password).await)
     }
 
     async fn auth_publickey(&mut self, user: &str, key: VerifiedPublicKey<'_>) -> Result<Auth, Self::Error> {
@@ -484,7 +490,7 @@ impl Handler for Person {
             .next()
             .map(|b| String::from_utf8_lossy(&b).into_owned())
             .unwrap_or_default();
-        Ok(self.password(user, &said))
+        Ok(self.password(user, &said).await)
     }
 
     async fn channel_open_session(
