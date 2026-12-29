@@ -12,5 +12,5 @@ export default defineConfig({
   // Never inline files as data: URLs: the server's CSP blocks inlined fonts.
   build: { assetsInlineLimit: 0 },
   server: { proxy: { '/api': { target: server, changeOrigin: false } } },
-  test: { include: ['src/**/*.test.ts', 'build/**/*.test.ts'] },
+  test: { include: ['src/**/*.test.ts', 'build/**/*.test.ts', 'site/**/*.test.ts'] },
 })

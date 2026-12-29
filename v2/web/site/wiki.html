@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<title>{{title}}</title>
+<meta name="description" content="{{description}}">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="canonical" href="{{site}}{{path}}">
+<meta property="og:title" content="{{title}}">
+<meta property="og:description" content="{{description}}">
+<meta property="og:url" content="{{site}}{{path}}">
+<meta property="og:type" content="website">
+<meta property="og:image" content="{{site}}preview.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="robots" content="{{robots}}">
+<link rel="icon" href="../public/logo.svg">
+<script type="module" src="./wiki.ts"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the article</a>
+<header>
+  <div class="wrap bar">
+    <a class="brand" href="{{base}}"><img src="../public/logo-large.webp" width="40" height="40" alt="">Sentinel</a>
+    <nav aria-label="Main"><a href="{{base}}#install">Install</a><a href="{{base}}wiki/">Wiki</a><a href="https://github.com/Stevy2191/Sentinel">GitHub</a></nav>
+  </div>
+  <div class="wrap"><label class="find"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg><input id="query" type="search" autocomplete="off" placeholder="Search the wiki" aria-label="Search the wiki"></label></div>
+</header>
+<div class="wrap columns">
+  <nav class="menu" aria-label="Articles">{{menu}}</nav>
+  <main id="main">
+    <p id="count" aria-live="polite"></p>
+    <div class="hits" id="hits"></div>
+    <div id="rest">{{main}}</div>
+  </main>
+  <aside>{{aside}}</aside>
+</div>
+<footer><div class="wrap"><p>Sentinel is open source under the AGPL-3.0. <a href="https://github.com/Stevy2191/Sentinel/issues">Something wrong or missing in an article? Open an issue.</a></p></div></footer>
+</body>
+</html>

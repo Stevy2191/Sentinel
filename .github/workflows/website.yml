@@ -1,0 +1,58 @@
+name: Website
+
+# The public website (v2/web/site, with the articles of v2/help): built and
+# looked at for every pull request, published with GitHub Pages from main.
+# See v2/docs/dev/website.md.
+on:
+  pull_request:
+    paths: ["v2/web/**", "v2/help/**", "v2/docs/screenshots/**", ".github/workflows/website.yml"]
+  push:
+    branches: [main]
+    paths: ["v2/web/**", "v2/help/**", "v2/docs/screenshots/**", ".github/workflows/website.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: website-${{ github.ref }}
+  # A publish that has started goes on.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: v2/web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: v2/web/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm run site -- --logLevel error
+      - run: npx playwright install --with-deps chromium-headless-shell
+      - run: npx playwright test --config site/playwright.config.ts
+      - uses: actions/upload-pages-artifact@v5
+        if: github.ref == 'refs/heads/main'
+        with:
+          path: v2/web/dist-site
+
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      - id: pages
+        uses: actions/deploy-pages@v5

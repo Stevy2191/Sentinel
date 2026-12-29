@@ -203,7 +203,8 @@ contributors are in **[v2/README.md](v2/README.md)** and **[v2/CLAUDE.md](v2/CLA
 
 ## Documentation
 
-The **[Help articles](v2/help)** are also in Sentinel itself, behind the **?** on every page.
+The **[Help articles](v2/help)** are also in Sentinel itself, behind the **?** on every page,
+and on the **[website](https://stevy2191.github.io/Sentinel/)**, where you can search them.
 
 | Read this | For |
 |---|---|

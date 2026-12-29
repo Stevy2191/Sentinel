@@ -181,7 +181,7 @@ jobs:
       - run: npm audit --omit=dev
       - run: npm audit --audit-level=high
       - run: npx tsc --noEmit
-      - run: npx eslint src build e2e --max-warnings 0
+      - run: npx eslint src build e2e site --max-warnings 0
       - run: npx vitest run
       - run: npx vite build --logLevel error
 

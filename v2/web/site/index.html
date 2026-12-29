@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Sentinel: one eye on your whole network</title>
+<meta name="description" content="Open-source monitoring for your network, servers, websites and backups, on your own hardware. When a switch dies, you hear about the switch, not the forty things behind it.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="canonical" href="{{site}}">
+<meta property="og:title" content="Sentinel: one eye on your whole network">
+<meta property="og:description" content="Open-source monitoring for your network, servers, websites and backups, on your own hardware. When a switch dies, you hear about the switch, not the forty things behind it.">
+<meta property="og:url" content="{{site}}">
+<meta property="og:type" content="website">
+<meta property="og:image" content="{{site}}preview.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="../public/logo.svg">
+<script type="module" src="./home.ts"></script>
+</head>
+<body>
+<header class="hero" id="top">
+  <svg id="scene" role="group" aria-label="A watchtower with a flaming eye above a town of eight buildings. Choose a building to take it down."></svg>
+  <div id="eye" aria-hidden="true"><div id="fire"></div><div id="iris"></div></div>
+  <div class="wrap bar">
+    <a class="brand" href="#top"><img src="../public/logo-large.webp" width="40" height="40" alt="">Sentinel</a>
+    <nav aria-label="Main">
+      <a class="x" href="#watches">What it watches</a><a class="x" href="#look">Look around</a><a href="#install">Install</a><a href="{{base}}wiki/">Wiki</a><a href="https://github.com/Stevy2191/Sentinel">GitHub</a>
+    </nav>
+  </div>
+  <div class="wrap pitch">
+    <h1>One eye on your whole network</h1>
+    <p class="lead">Sentinel is open-source monitoring that runs on your own hardware. It watches your switches, servers, websites and backups. When a switch dies, you hear about the switch, not the forty things behind it.</p>
+    <div class="acts"><a class="btn main" href="#install">Install Sentinel</a><a class="btn" href="#wiki">Read the wiki</a></div>
+  </div>
+  <div class="wrap note" id="note" aria-live="polite">
+    <i aria-hidden="true"><svg viewBox="0 0 24 24"><path class="fine" d="m5 13 5 5L20 7"/><path class="broken" d="M6 6 18 18M18 6 6 18"/></svg></i>
+    <div><b id="note-title">All 8 are up</b><p id="note-text">Click any building to take it down, and see what Sentinel would send.</p><p class="sum" id="note-sum"></p><button id="fix" hidden>Bring everything back</button></div>
+  </div>
+  <div class="space" id="room"></div>
+</header>
+
+<main>
+<section class="once"><div class="wrap">
+  <div><h2>One outage, one message</h2>
+  <p class="lead">Sentinel knows what is plugged into what. When something in the middle fails, everything behind it goes quiet too, and Sentinel marks those as unreachable instead of sending an alert for each. <a href="{{base}}wiki/one-outage-one-alert/">How it decides</a></p></div>
+  <div><p class="ways">Email, text message, Teams, Webex, Slack, Discord, ntfy, Pushover, PagerDuty, or a webhook to anything else.</p>
+  <small>Each person picks how they are reached, for which problems and at what hours. If nobody answers, it goes to the next person.</small></div>
+</div></section>
+
+<svg class="edge" style="background:#0a262d;color:#ffc861" aria-hidden="true"></svg>
+<section class="watch" id="watches"><div class="wrap">
+  <h2>What it watches</h2>
+  <p class="lead">Add a device and Sentinel shows what it found. You tick what matters, and the limits are already sensible.</p>
+  <div class="units">{{units}}</div>
+</div></section>
+
+<svg class="edge" style="background:#ffc861;color:#4f1630" aria-hidden="true"></svg>
+<section class="look" id="look"><div class="wrap">
+  <h2>Look around</h2>
+  <div class="tabs" role="tablist" id="tabs" aria-label="Screenshots"><button role="tab" aria-controls="shot" aria-selected="true" tabindex="0">Overview</button><button role="tab" aria-controls="shot" aria-selected="false" tabindex="-1">Network map</button><button role="tab" aria-controls="shot" aria-selected="false" tabindex="-1">A switch</button><button role="tab" aria-controls="shot" aria-selected="false" tabindex="-1">A server</button><button role="tab" aria-controls="shot" aria-selected="false" tabindex="-1">A problem</button></div>
+  <figure id="shot" role="tabpanel"><img id="picture" src="../../docs/screenshots/overview.png" width="2880" height="1800" loading="lazy" alt="The Overview page: 13 of 17 hosts up, and the active problems, the worst first"><figcaption><span id="caption">What needs someone right now, in one line at the top.</span><span>The real app, with made-up sites and devices</span></figcaption></figure>
+</div></section>
+
+<svg class="edge" style="background:#4f1630;color:#ffedc9" aria-hidden="true"></svg>
+<section class="never"><div class="wrap">
+  <h2>What it never does</h2>
+  <ul>
+    <li><h3>Change your network devices</h3><p>It only reads from switches, routers and firewalls. The commands it can type are a fixed list, and all of them read.</p></li>
+    <li><h3>Open a port on your servers</h3><p>The agent sends its data out to Sentinel. Nothing listens on the server, and it does not run as root.</p></li>
+    <li><h3>Keep your data from you</h3><p>It runs on your machine, backs itself up encrypted every night, and the source is open under the AGPL.</p></li>
+  </ul>
+</div></section>
+
+<svg class="edge" style="background:#ffedc9;color:#c23a22" aria-hidden="true"></svg>
+<section class="install" id="install"><div class="wrap">
+  <div><h2>Install it in about 15 minutes</h2>
+    <p class="lead">You need a 64-bit Linux machine with 2 CPUs, 4 GB of memory and 20 GB of disk, and Docker with the Compose plugin.</p>
+    <p class="warn">Sentinel is still being built. Everything on this page works today, but its security testing is still to come, so don’t open it to the internet yet.</p>
+  </div>
+  <ol class="steps">
+    <li><span class="n">1</span><h3>Run the setup script</h3><div class="cmd full" style="grid-column:1/-1"><pre id="command">curl -fsSLO https://raw.githubusercontent.com/Stevy2191/Sentinel/main/v2/deploy/setup.sh
+sh setup.sh</pre><button id="copy">Copy</button></div></li>
+    <li><span class="n">2</span><div><h3>Say how people will reach it</h3><div class="pick"><p><b>Your own proxy,</b> such as Nginx Proxy Manager, Traefik or Caddy.</p><p><b>Caddy next to Sentinel,</b> if you have no proxy and want HTTPS.</p><p><b>Only http,</b> for a quick look. Agents can’t be installed this way.</p></div></div></li>
+    <li><span class="n">3</span><div><h3>Open the address and enter the setup code</h3><p>The script shows both. Make your account, then add your first device. <a href="{{base}}wiki/install-with-docker-compose/">Read the full guide</a></p></div></li>
+  </ol>
+</div></section>
+
+<svg class="edge" style="background:#c23a22;color:#ffc861" aria-hidden="true"></svg>
+<section class="wiki" id="wiki"><div class="wrap">
+  <h2>Search the wiki</h2>
+  <label class="find"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg><input id="query" type="search" autocomplete="off" placeholder="Try “UPS”, “passkey” or “Nagios”" aria-label="Search the wiki"></label>
+  <p id="count" aria-live="polite">{{count}} articles. These are good ones to start with.</p>
+  <div class="hits" id="hits"></div>
+  <div class="hits" id="rest">{{starters}}</div>
+  <p class="all"><a href="{{base}}wiki/">All articles</a></p>
+</div></section>
+</main>
+
+<footer>
+  <svg id="far" aria-hidden="true"></svg>
+  <div class="wrap">
+    <div><p class="big">Sentinel</p><p>Open source under the AGPL-3.0. Written in Rust. Found a problem or have an idea? Open an issue on GitHub. Report security problems privately.</p></div>
+    <nav aria-label="Footer"><a href="#install">Install</a><a href="https://github.com/Stevy2191/Sentinel">Source code</a><a href="{{base}}wiki/">Wiki</a><a href="https://github.com/Stevy2191/Sentinel/issues">Issues</a><a href="{{base}}wiki/troubleshooting/">Troubleshooting</a><a href="https://github.com/Stevy2191/Sentinel/blob/main/SECURITY.md">Security</a></nav>
+  </div>
+</footer>
+</body>
+</html>
