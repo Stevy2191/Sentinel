@@ -8,6 +8,9 @@ use super::{FILES_EVERY, Service};
 use crate::dbus::{Property, Systemd, Unit};
 
 const SERVICE: &str = ".service";
+const SOCKET: &str = ".socket";
+/// It ended with a code and not by a signal (`CLD_EXITED`).
+const EXITED: i64 = 1;
 /// A busy system takes seconds to look through its unit files.
 const PATIENCE: Duration = Duration::from_secs(10);
 /// They come and go with the people who sign in.
@@ -104,6 +107,7 @@ impl Source {
             ("active" | "reloading", "running" | "reload") => say("running", false),
             ("activating", _) if self.kind(systemd, unit)? != Kind::NotAlways => say("starting", false),
             ("inactive", _) => match self.kind(systemd, unit)? {
+                Kind::Stays if waits(systemd, unit)? => say("ended", false),
                 Kind::Stays => say("stopped", true),
                 Kind::MayEnd => say("ended", false),
                 Kind::NotAlways => Ok(None),
@@ -130,7 +134,7 @@ impl Source {
         let mut text = |name| {
             Ok::<_, io::Error>(match systemd.of_unit(unit, "Service", name)? {
                 Property::Text(text) => text,
-                Property::Number(_) => String::new(),
+                _ => String::new(),
             })
         };
         let kind = match text("Type")?.as_str() {
@@ -145,6 +149,31 @@ impl Source {
         self.kinds.insert(unit.name.clone(), kind);
         Ok(kind)
     }
+}
+
+/// Whether a service that stopped did so by itself, and a socket wakes it when
+/// somebody needs it, as with snapd on a system without snaps.
+fn waits<S: Read + Write>(systemd: &mut Systemd<S>, unit: &Unit) -> io::Result<bool> {
+    let Property::Texts(by) = systemd.of_unit(unit, "Unit", "TriggeredBy")? else {
+        return Ok(false);
+    };
+    if !by.iter().any(|name| name.ends_with(SOCKET)) {
+        return Ok(false);
+    }
+    let sockets = systemd.units(&["active"], &["*.socket"])?;
+    if !sockets.iter().any(|socket| by.contains(&socket.name)) {
+        return Ok(false);
+    }
+    if systemd.of_unit(unit, "Service", "Restart")? != Property::Text("always".to_owned()) {
+        return Ok(true);
+    }
+    // systemd starts this one again however it ends, unless it ends with a code
+    // that its file names. Otherwise somebody stopped it, as with Docker, whose
+    // containers do not wait for a socket.
+    Ok(
+        systemd.of_unit(unit, "Service", "ExecMainCode")? == Property::Number(EXITED)
+            && systemd.of_unit(unit, "Service", "ExecMainStatus")? != Property::Number(0),
+    )
 }
 
 /// `failed`, and what systemd knows about it.
@@ -177,7 +206,7 @@ pub(crate) fn why<S: Read + Write>(systemd: &mut Systemd<S>, unit: &Unit) -> io:
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dbus::tests::{bus, list, says, word};
+    use crate::dbus::tests::{bus, list, says, word, words};
 
     fn number(n: u8) -> Vec<u8> {
         says(2, &[1, b'i', 0, 0, n, 0, 0, 0])
@@ -224,11 +253,12 @@ mod tests {
             files,
             units,
             failed,
-            // backup: why; db: how it runs; gone; hello; vm-tools.
+            // backup: why; db: how it runs, what wakes it; gone; hello; vm-tools.
             word("exit-code"),
             number(3),
             word("notify"),
             yes(1),
+            words(&[]),
             says(3, b""),
             word("simple"),
             word("no"),
@@ -254,6 +284,49 @@ mod tests {
                 ("srv-data.mount", "failed", true),
             ]
         );
+        Ok(())
+    }
+
+    /// What is said of `x.service`, which systemd stopped without an error.
+    fn stopped(answers: &[Vec<u8>]) -> io::Result<Vec<(String, bool)>> {
+        let mut all = vec![
+            list(&[&["/lib/systemd/system/x.service", "enabled"]]),
+            list(&[&row("x.service", "inactive", "dead")]),
+            list(&[]),
+            word("notify"),
+            yes(1),
+        ];
+        all.extend_from_slice(answers);
+        let found = Source::default().ask(&mut bus(&all)?, Instant::now())?;
+        Ok(found.into_iter().map(|s| (s.state, s.trouble)).collect())
+    }
+
+    #[test]
+    fn one_that_waits_to_be_woken_is_no_trouble() -> io::Result<()> {
+        let ended = [("ended".to_owned(), false)];
+        let trouble = [("stopped".to_owned(), true)];
+        let waits = list(&[&row("x.socket", "active", "listening")]);
+        let other = list(&[&row("y.socket", "active", "listening")]);
+        let by = || words(&["x.socket"]);
+        // snapd without snaps: it ends with 42, which its file allows.
+        assert_eq!(
+            stopped(&[by(), waits.clone(), word("always"), number(1), number(42)])?,
+            ended
+        );
+        // Ends when nobody needs it, as libvirtd.
+        assert_eq!(stopped(&[by(), waits.clone(), word("on-failure")])?, ended);
+        // Somebody stopped Docker: by itself it would never end like this.
+        assert_eq!(
+            stopped(&[by(), waits.clone(), word("always"), number(1), number(0)])?,
+            trouble
+        );
+        // The same, and it ended by the signal.
+        assert_eq!(stopped(&[by(), waits, word("always"), number(2)])?, trouble);
+        // Its socket is stopped too, so nothing wakes it.
+        assert_eq!(stopped(&[by(), other])?, trouble);
+        // A timer does not wake it when somebody asks.
+        assert_eq!(stopped(&[words(&["x.timer"])])?, trouble);
+        assert_eq!(stopped(&[words(&[])])?, trouble);
         Ok(())
     }
 }
