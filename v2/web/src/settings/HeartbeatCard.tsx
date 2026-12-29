@@ -1,6 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api/client'
-import { useStepUp } from '../auth/step-up'
 import { FormError } from '../feedback/FormError'
 import { HEARTBEAT, type SystemHealth } from '../system/health'
 import { Time } from '../time/Time'
@@ -14,13 +13,12 @@ const ADDRESS = 'heartbeat.url'
 /** The address outside that is told every minute that Sentinel is well. */
 export function HeartbeatCard({ form }: { form: SettingsForm }) {
   const client = useQueryClient()
-  const guard = useStepUp()
   const isSet = form.setting(ADDRESS)?.set ?? false
   const health = useQuery({ queryKey: ['system-health'], queryFn: ({ signal }) => api<SystemHealth>('GET', '/system/health', undefined, signal), enabled: isSet, refetchInterval: 15_000 })
   const refresh = () => client.invalidateQueries({ queryKey: ['system-health'] })
   const send = useMutation({ mutationFn: () => api('POST', '/system/heartbeat'), onSettled: refresh })
   const stop = useMutation({
-    mutationFn: () => guard(() => api('PUT', '/settings', { changes: { [ADDRESS]: null } })),
+    mutationFn: () => api('PUT', '/settings', { changes: { [ADDRESS]: null } }),
     onSuccess: () => {
       send.reset()
       return Promise.all([client.invalidateQueries({ queryKey: ['settings'] }), refresh()])

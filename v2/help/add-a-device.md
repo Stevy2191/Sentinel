@@ -31,7 +31,7 @@ To add many at once, use [a list](add-several.md) or
 ## A server
 
 1. Choose the **folder** it goes in, and whether you add one server or several.
-2. **Show the command** asks for your second step and shows one line. Copy it and run it
+2. **Show the command** shows one line. Copy it and run it
    on the server. See [Install the agent](install-the-agent.md) for what it needs.
 3. The page waits, and says when the server has arrived. Its name, address and checks
    come from the server itself.

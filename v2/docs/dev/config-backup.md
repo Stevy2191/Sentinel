@@ -100,7 +100,7 @@ their changes, and backups have them.
 ## API and pages (G5)
 
 `src/api/configs.rs`. Seeing the host is enough for everything with secrets blanked out;
-`POST …/original` takes `configs.view` and `require_recent_mfa`. `web/src/configs/` has
+`POST …/original` takes `configs.view` and `require_person`. `web/src/configs/` has
 the host's tab, `pages/ConfigBackup.tsx` the overview.
 
 ## Trying it without a device

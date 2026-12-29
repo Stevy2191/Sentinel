@@ -1,6 +1,5 @@
 import { useCallback, useState, type ReactNode } from 'react'
 import { ApiError } from '../api/client'
-import { useStepUp } from '../auth/step-up'
 import { Button, Modal } from '../ui'
 import { MeetDeviceContext, type MeetDevice } from './meet-device'
 
@@ -12,21 +11,20 @@ interface Waiting {
 
 /** Holds the question whether a device may get your password. */
 export function MeetDeviceProvider({ children }: { children: ReactNode }) {
-  const guard = useStepUp()
   const [waiting, setWaiting] = useState<Waiting | null>(null)
   const meet = useCallback(
     async (request: (deviceKey?: string) => Promise<unknown>) => {
       let device: Record<string, string>
       try {
-        return await guard(() => request())
+        return await request()
       } catch (e) {
         if (!(e instanceof ApiError && e.code === 'unknown_device')) throw e
         device = e.fields
       }
       await new Promise<void>((yes, no) => setWaiting({ device, yes, no: () => no(new Error('Nothing was sent to the device.')) }))
-      return guard(() => request(device.fingerprint))
+      return request(device.fingerprint)
     },
-    [guard],
+    [],
   ) as MeetDevice
   const close = () => {
     // Also runs after a yes; then there is nothing to cancel.

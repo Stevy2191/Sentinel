@@ -98,8 +98,13 @@ and physical access.
 - MFA is on by default for local accounts (TOTP or passkey, recovery codes).
   An administrator can turn it off per account, and the first account starts
   without it (owner, 2026-12-28): those rest on the password rules and the
-  lockout alone, and confirm sensitive actions with the password. Audited;
-  changes to MFA, tokens and roles need a recent second step (step-up).
+  lockout alone. Audited.
+- The second step is asked for at sign-in only and covers the session (owner,
+  2026-12-29). Accepted: whoever sits down at a browser that is left signed in, or
+  steals its cookie, can do what that person may, also to accounts and
+  secrets. What limits it: the cookie rules below, the idle timeout (8 hours unless
+  changed), the audit log, and that a new password takes the current one. API tokens still
+  cannot change accounts, settings or secrets (`Caller::require_person`).
 - Sign in with Microsoft (`microsoft-sign-in.md`): code flow with PKCE,
   state and nonce sealed in the browser's own cookie; signature, issuer,
   tenant and audience checked; people matched by tenant and object id,
@@ -200,7 +205,7 @@ and physical access.
   readable. So: narrow places, a user that can only read, and a private key where
   the device takes one, since that cannot be reused.
 - A person's own credentials (`user_credentials`) have no places. Instead, their owner
-  says yes to each device once, by its SSH key, with a recent second step; before
+  says yes to each device once, by its SSH key; before
   that, not even the user name is sent. A host whose address somebody changes to their own
   computer has another key, so the owner is asked again. What others accepted (`ssh_keys`) does not count.
 - They are looked up by owner and id together, so another person's id is "not found",
@@ -215,8 +220,8 @@ and physical access.
   characters. One session at a time per device, and it is closed again.
 - The configurations it keeps hold passwords, some of them easy to turn back. They are
   sealed with the secrets key, bound to their host. Who sees the host sees them with secrets blanked out
-  (`sentinel_configs::secrets`); the whole text takes *See secrets in configurations*,
-  a recent second step, and an audit entry that is written first. No API token has it.
+  (`sentinel_configs::secrets`); the whole text takes *See secrets in configurations*
+  and an audit entry that is written first. No API token has it.
 - Blanking works by the names of commands. A secret in a command we do not know shows, as
   does one that somebody wrote in a description. Accepted; add the command there.
 - A configuration rule is matched against the text with its secrets, so that "no community
@@ -260,7 +265,7 @@ and physical access.
   threads, with limits for bytes, depth and definitions ([mibs.md](mibs.md)). A zip is
   unpacked in memory; the names in it are never paths.
 - An export has no secrets. An import takes *Edit inventory*, *Manage settings* and
-  *Manage credentials* for all sites and a recent second step, as a rule can say
+  *Manage credentials* for all sites, as a rule can say
   which credentials hosts use.
 
 ### Server -> alert channels and other outside services
@@ -278,8 +283,7 @@ and physical access.
   `Authorization` header that a server repeats.
 - The API never returns a channel's secret, and a kept secret cannot move
   to another server (`merge`). The same holds for the mail password.
-- Changing a channel takes *Manage settings* for all sites and a recent
-  second step.
+- Changing a channel takes *Manage settings* for all sites.
 - The address search (`maps/search.rs`) sends a site's address to OpenStreetMap, only when someone
   chooses Search. Only an Administrator can name another server, as the setting starts with `maps.`; the answer
   is read as places and nothing else of it is shown.
@@ -288,8 +292,7 @@ and physical access.
   (H2), since texts cost money. The log says who.
 - Whoever reads a person's alerts sees what that person may see and can
   acknowledge in their name. So changing somebody else's media takes what
-  changing their account takes: a role and sites at least as wide, and a
-  recent second step (H2).
+  changing their account takes: a role and sites at least as wide (H2).
 - People only hear of hosts they may see. A shared channel hears of all
   that its action matches, which is up to whoever sets up the action.
 
@@ -297,10 +300,9 @@ and physical access.
 
 - A waiting change is run again with the rights of whoever activates it,
   in the same transaction as the check that nothing changed since they
-  looked. An API token can leave a change, not activate one; what a token
-  left, and channel changes, need a recent second step.
+  looked. An API token can leave a change, not activate one.
 - Saved versions hold no secrets. A restored channel whose secret is gone
-  has to be given one again. Restoring needs a recent second step.
+  has to be given one again.
 
 ### Your own Help articles and Nagios files
 
@@ -335,7 +337,7 @@ One address without a sign-in, `POST /api/v2/agent`. Details:
 - A new agent is only trusted with a good install token, or after a person
   approved it. Until then nothing it reports is kept.
 - Two machines with one key are noticed; both lose their trust.
-- Revoking, approving and making a token need a fresh second step and are in
+- Revoking, approving and making a token need a person and are in
   the audit log. A revoked key never works again.
 - What is inside is unpacked only after the signature, the trust and the number
   are checked, and never beyond 8 MB.
@@ -367,7 +369,7 @@ One address without a sign-in, `POST /api/v2/agent`. Details:
 
 - The sign-in (client secret and refresh token) is sealed for `desk:zoho`;
   the API shows only the client ID. Setting it up needs `settings.manage`
-  and MFA again, and is in the audit log without the secrets.
+  and a person, and is in the audit log without the secrets.
 - Nothing listens for Zoho: Sentinel asks. So there is no address to
   attack, and no signature to check.
 - Comments and names from Zoho are untrusted: tags are stripped, control
@@ -391,7 +393,7 @@ One address without a sign-in, `POST /api/v2/agent`. Details:
   into the passwords in it.
 - A restore only takes a file that opens with a key; the key is checked before anything of
   it reaches the database. It is made beside the database in use. Restoring and
-  downloading take an administrator and a recent second step.
+  downloading take an administrator.
 - On a server without accounts, the setup code from its log is needed before an upload
   begins. Accepted: whoever has it can fill the disk of a server that is still empty.
 - File names come from Sentinel and are checked against a fixed form, so none is a path.
@@ -499,6 +501,6 @@ spawning, probe input limits, audit chain.
   trap/syslog listeners are unauthenticated UDP: rate limit and size cap.
 - Phase 5 (agents): signed reports with a key per agent, enrollment tokens, revoke, agent data untrusted.
 - Phase 8 (port actions): off by default, separate write credentials,
-  fixed command templates, MFA step-up, kill switch, full audit.
+  fixed command templates, kill switch, full audit.
 - Before production: our own security testing (phase 4 plan, J6); an outside
   penetration test is optional.

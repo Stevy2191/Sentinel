@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api/client'
-import { useStepUp } from '../auth/step-up'
 import { Confirm } from '../feedback/Confirm'
 import { Time } from '../time/Time'
 import { Button, Card } from '../ui'
@@ -12,10 +11,9 @@ import { placeOf, reasonOf, type Agent } from './agents'
 /** Agents that nobody let in yet, and why. */
 export function WaitingAgents({ agents, mayEdit }: { agents: Agent[]; mayEdit: boolean }) {
   const client = useQueryClient()
-  const guard = useStepUp()
   const [rejecting, setRejecting] = useState<Agent>()
   const reject = useMutation({
-    mutationFn: (a: Agent) => guard(() => api('POST', `/agents/${a.id}/revoke`)),
+    mutationFn: (a: Agent) => api('POST', `/agents/${a.id}/revoke`),
     onSuccess: async () => {
       await client.invalidateQueries({ queryKey: ['agents'] })
       setRejecting(undefined)

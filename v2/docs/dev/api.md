@@ -58,7 +58,6 @@ One shape everywhere:
 | `AccountDisabled` | 403 | `account_disabled` |
 | `PasswordChangeRequired` | 403 | `password_change_required` |
 | `MfaRequired` | 401 | `mfa_required` |
-| `StepUpRequired` | 403 | `mfa_step_up_required` |
 | `Forbidden` | 403 | `forbidden` |
 | `CrossSite` | 403 | `cross_site_request` (CSRF defense, see `security.md`) |
 | `NotFound(msg)` | 404 | `not_found` |

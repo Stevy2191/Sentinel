@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api/client'
-import { useStepUp } from '../auth/step-up'
 import { Button, useToast } from '../ui'
 import { ApproveDialog } from './ApproveDialog'
 import { looksLike, type Agent } from './agents'
@@ -11,12 +10,11 @@ import { looksLike, type Agent } from './agents'
 export function LetIn({ agent }: { agent: Agent }) {
   const client = useQueryClient()
   const toast = useToast()
-  const guard = useStepUp()
   const [open, setOpen] = useState<'any' | 'new'>()
   const name = agent.hostname || 'this server'
   const host = looksLike(agent)
   const same = useMutation({
-    mutationFn: (id: number) => guard(() => api('POST', `/agents/${agent.id}/approve`, { host_id: id })),
+    mutationFn: (id: number) => api('POST', `/agents/${agent.id}/approve`, { host_id: id }),
     onSuccess: async () => {
       toast.push({ kind: 'success', title: `${name} joined ${host?.name}`, detail: 'It reports within a minute.' })
       await client.invalidateQueries()

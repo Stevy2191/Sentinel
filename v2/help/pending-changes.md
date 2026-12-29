@@ -25,8 +25,7 @@ again before you can activate them.
 
 Everyone who could make the change directly. You see your own changes and
 those you may activate. A script with an API token can leave a change but
-not activate one. A change that a script left, or one of an alert channel,
-asks for your second step.
+not activate one.
 
 Each change is in the [audit log](audit-log.md) under the name of whoever
 activated it, next to an entry that says who left it.

@@ -3,7 +3,6 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import { api } from '../api/client'
 import { fieldError } from '../api/field-error'
-import { useStepUp } from '../auth/step-up'
 import { Confirm } from '../feedback/Confirm'
 import { FormError } from '../feedback/FormError'
 import { UnsavedGuard } from '../feedback/UnsavedGuard'
@@ -32,7 +31,6 @@ interface Props {
 /** The settings of a channel, or a new one. */
 export function ChannelEditor({ channel, row, onSaved, onGone }: Props) {
   const client = useQueryClient()
-  const guard = useStepUp()
   const toast = useToast()
   const [start, setStart] = useState(() => channelDraft(channel?.kind ?? 'teams', channel))
   const [draft, setDraft] = useState(start)
@@ -51,7 +49,7 @@ export function ChannelEditor({ channel, row, onSaved, onGone }: Props) {
     mutationFn: async () => {
       let id = channel?.id
       if (changed || !channel) {
-        const saved = await guard(() => (channel ? api<ChannelDetail>('PUT', `/alert-channels/${channel.id}`, channelInput(draft)) : api<ChannelDetail>('POST', '/alert-channels', channelInput(draft))))
+        const saved = await (channel ? api<ChannelDetail>('PUT', `/alert-channels/${channel.id}`, channelInput(draft)) : api<ChannelDetail>('POST', '/alert-channels', channelInput(draft)))
         const now = channelDraft(saved.kind, saved)
         setStart(now)
         setDraft(now)
@@ -69,7 +67,7 @@ export function ChannelEditor({ channel, row, onSaved, onGone }: Props) {
     },
   })
   const remove = useMutation({
-    mutationFn: () => guard(() => api('DELETE', `/alert-channels/${channel?.id}`)),
+    mutationFn: () => api('DELETE', `/alert-channels/${channel?.id}`),
     onSuccess: async () => {
       setStart(draft)
       setTextDrafts({})

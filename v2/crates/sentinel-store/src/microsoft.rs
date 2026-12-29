@@ -181,17 +181,6 @@ pub async fn find_user(conn: &mut PgConnection, external_id: &str) -> Result<Opt
     .await?)
 }
 
-/// Whether an account is the one with this id in Entra.
-pub async fn is_user(conn: &mut PgConnection, user: i64, external_id: &str) -> Result<bool, StoreError> {
-    Ok(sqlx::query_scalar!(
-        r#"SELECT EXISTS (SELECT 1 FROM users WHERE id = $1 AND source = 'entra' AND external_id = $2) AS "is!""#,
-        user,
-        external_id
-    )
-    .fetch_one(&mut *conn)
-    .await?)
-}
-
 /// Makes an account for someone from Entra. A name that is taken fails with
 /// a unique violation on [`crate::users::USERNAME_TAKEN`].
 pub async fn insert_user(

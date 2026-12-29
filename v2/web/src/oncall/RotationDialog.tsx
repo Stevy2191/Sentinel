@@ -2,7 +2,6 @@ import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api/client'
 import { fieldError } from '../api/field-error'
-import { useStepUp } from '../auth/step-up'
 import { Confirm } from '../feedback/Confirm'
 import { FormError } from '../feedback/FormError'
 import { useTimeZone } from '../time/useTimeZone'
@@ -22,7 +21,6 @@ interface Props {
 /** Who of a group takes turns, how long and in which order. */
 export function RotationDialog({ rotation, groups, onClose }: Props) {
   const client = useQueryClient()
-  const guard = useStepUp()
   const zone = useTimeZone()
   const [groupId, setGroupId] = useState(rotation?.group_id ?? groups[0]?.id ?? 0)
   const group = groups.find((g) => g.id === groupId)
@@ -39,10 +37,10 @@ export function RotationDialog({ rotation, groups, onClose }: Props) {
     onClose()
   }
   const save = useMutation({
-    mutationFn: () => guard(() => api('PUT', `/on-call/${groupId}`, { people, every_days: Number(days), starts_on: starts, handover, time_zone: own || null })),
+    mutationFn: () => api('PUT', `/on-call/${groupId}`, { people, every_days: Number(days), starts_on: starts, handover, time_zone: own || null }),
     onSuccess: done,
   })
-  const remove = useMutation({ mutationFn: () => guard(() => api('DELETE', `/on-call/${groupId}`)), onSuccess: done })
+  const remove = useMutation({ mutationFn: () => api('DELETE', `/on-call/${groupId}`), onSuccess: done })
   if (deleting)
     return (
       <Confirm title={`End the rotation of ${rotation?.group}?`} action="End rotation" busy={remove.isPending} error={remove.error} onConfirm={() => remove.mutate()} onClose={onClose}>

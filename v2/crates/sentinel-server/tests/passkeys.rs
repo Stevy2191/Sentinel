@@ -206,7 +206,7 @@ async fn add_passkey(
     Ok((finish, handle))
 }
 
-/// Answers a passkey check (second step or step-up) with `key`.
+/// Answers a passkey check (the second step) with `key`.
 async fn check_passkey(state: &AppState, key: &mut SoftPasskey, cookie: &str) -> Result<Reply> {
     let start = api(
         state,
@@ -368,7 +368,7 @@ async fn each_challenge_is_answered_once() -> Result<()> {
 }
 
 #[tokio::test]
-async fn removing_needs_a_recent_step_and_keeps_one() -> Result<()> {
+async fn removing_keeps_the_last_one() -> Result<()> {
     let Some(db) = TestDb::migrated().await? else {
         return Ok(());
     };
@@ -399,16 +399,7 @@ async fn removing_needs_a_recent_step_and_keeps_one() -> Result<()> {
         .map(Vec::len);
     assert_eq!(excluded, Some(2), "{}", start.body);
 
-    // Later, removing one needs the second step again.
-    sqlx::query("UPDATE sessions SET mfa_at = now() - interval '10 minutes'")
-        .execute(db.store.pool())
-        .await?;
     let path = format!("/api/v2/auth/passkeys/{phone_id}");
-    let late = api(&state, "DELETE", &path, Some(&full), None).await?;
-    assert_eq!(late.status, StatusCode::FORBIDDEN);
-    assert_eq!(late.code(), "mfa_step_up_required");
-    let step = check_passkey(&state, &mut phone, &full).await?;
-    assert_eq!(step.status, StatusCode::OK, "{}", step.body);
     let removed = api(&state, "DELETE", &path, Some(&full), None).await?;
     assert_eq!(removed.status, StatusCode::NO_CONTENT, "{}", removed.body);
     assert_eq!(audit_count(&db, "auth.passkey_removed").await?, 1);

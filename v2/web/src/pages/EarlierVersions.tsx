@@ -5,7 +5,6 @@ import { PageHeader } from '../app/PageHeader'
 import { Changes, Kept } from '../audit/Changes'
 import { ExportDialog, ImportDialog } from '../audit/ConfigFile'
 import { summary, type RestorePlan, type Version } from '../audit/versions'
-import { useStepUp } from '../auth/step-up'
 import { ErrorState } from '../feedback/ErrorState'
 import { FormError } from '../feedback/FormError'
 import { Loading } from '../feedback/Loading'
@@ -97,7 +96,6 @@ export function EarlierVersions() {
 }
 
 function VersionDialog({ version, onClose }: { version: Version; onClose: () => void }) {
-  const guard = useStepUp()
   const toast = useToast()
   const client = useQueryClient()
   const plan = useQuery({
@@ -107,7 +105,7 @@ function VersionDialog({ version, onClose }: { version: Version; onClose: () => 
     refetchOnWindowFocus: false,
   })
   const restore = useMutation({
-    mutationFn: (based_on: string) => guard(() => api<RestorePlan>('POST', `/config-versions/${version.id}/restore`, { based_on })),
+    mutationFn: (based_on: string) => api<RestorePlan>('POST', `/config-versions/${version.id}/restore`, { based_on }),
     onSuccess: async () => {
       onClose()
       toast.push({ kind: 'success', title: 'The configuration is back to that version' })

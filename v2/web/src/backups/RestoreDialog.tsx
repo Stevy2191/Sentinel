@@ -1,6 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api/client'
-import { useStepUp } from '../auth/step-up'
 import { FormError } from '../feedback/FormError'
 import { Time } from '../time/Time'
 import { Button, Modal } from '../ui'
@@ -10,9 +9,8 @@ import { BACKUPS_KEY, type Backup } from './backups'
  * page shows how it goes, and the sign-in page when it is done. */
 export function RestoreDialog({ backup, onClose }: { backup: Backup; onClose: () => void }) {
   const client = useQueryClient()
-  const guard = useStepUp()
   const restore = useMutation({
-    mutationFn: () => guard(() => api('POST', `/backups/${backup.name}/restore`)),
+    mutationFn: () => api('POST', `/backups/${backup.name}/restore`),
     onSuccess: async () => {
       await client.invalidateQueries({ queryKey: BACKUPS_KEY })
       onClose()

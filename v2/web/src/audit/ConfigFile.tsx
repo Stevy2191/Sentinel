@@ -1,7 +1,6 @@
 import { useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api/client'
-import { useStepUp } from '../auth/step-up'
 import { FormError } from '../feedback/FormError'
 import { Loading } from '../feedback/Loading'
 import { Button, buttonClass, Checkbox, Modal, useToast } from '../ui'
@@ -55,7 +54,6 @@ const MAX_BYTES = 3_900_000
 
 /** Adds what is in a file, after a look at what that does. */
 export function ImportDialog({ onClose }: { onClose: () => void }) {
-  const guard = useStepUp()
   const toast = useToast()
   const client = useQueryClient()
   const input = useRef<HTMLInputElement>(null)
@@ -64,7 +62,7 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
     mutationFn: async (document: unknown) => ({ document, plan: await api<ImportPlan>('POST', '/config-versions/import/preview', { document }) }),
   })
   const go = useMutation({
-    mutationFn: ({ document, plan }: { document: unknown; plan: ImportPlan }) => guard(() => api<ImportPlan>('POST', '/config-versions/import', { document, based_on: plan.based_on })),
+    mutationFn: ({ document, plan }: { document: unknown; plan: ImportPlan }) => api<ImportPlan>('POST', '/config-versions/import', { document, based_on: plan.based_on }),
     onSuccess: async () => {
       onClose()
       toast.push({ kind: 'success', title: 'The file is imported' })

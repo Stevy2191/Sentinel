@@ -493,8 +493,8 @@ looks like a copy and has to be approved again.
 
 ### Taking trust away
 
-Revoking, approving, asking for a new key and making a token need a second step
-in the last minutes. A revoked key never works again; the agent has to make
+Revoking, approving, asking for a new key and making a token need a person, not an
+API token. A revoked key never works again; the agent has to make
 another one. Deleting a host forgets its agent, which then waits like a new one.
 
 ### Strangers

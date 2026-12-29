@@ -781,28 +781,7 @@ async fn trust_can_be_taken_away() -> Result<()> {
     .await?;
     assert!(matches!(renewed.report(&c).await?, Answer::Ok(_)));
 
-    // Without a second step lately nothing about trust changes.
-    sqlx::query("UPDATE sessions SET mfa_at = now() - interval '1 day'")
-        .execute(db.store.pool())
-        .await?;
     let revoke = format!("/api/v2/agents/{}/revoke", new["id"]);
-    for (path, body) in [
-        (revoke.as_str(), None),
-        (
-            "/api/v2/agents/tokens",
-            Some(json!({"name": "x", "folder_id": 1})),
-        ),
-        (path.as_str(), Some(json!({"folder_id": 1}))),
-    ] {
-        let r = c.send("POST", path, body).await?;
-        assert_eq!(
-            (r.status, &r.body["error"]["code"]),
-            (StatusCode::FORBIDDEN, &json!("mfa_step_up_required"))
-        );
-    }
-    sqlx::query("UPDATE sessions SET mfa_at = now()")
-        .execute(db.store.pool())
-        .await?;
     c.ok("POST", &revoke, None).await?;
     assert_eq!(refused(&renewed.report(&c).await?), Some(Refusal::Revoked));
     assert_eq!(

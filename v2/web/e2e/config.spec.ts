@@ -39,27 +39,3 @@ test('System health shows every part', async ({ page }) => {
   await expect(page.getByText('services on')).toBeVisible()
   await expect(page.getByText(/ free of /)).toHaveCount(2)
 })
-
-test('a sensitive change asks for the second step again, then goes on', async ({ page }) => {
-  let confirmed = false
-  let made = 0
-  await page.route('**/api/v2/roles', async (route) => {
-    if (route.request().method() !== 'POST') return route.fallback()
-    if (!confirmed) return route.fulfill({ status: 403, json: { error: { code: 'mfa_step_up_required', message: 'Confirm it is you.' } } })
-    made++
-    return route.fulfill({ status: 201, json: { id: 99 } })
-  })
-  await page.route('**/api/v2/auth/mfa/step-up', (route) => {
-    confirmed = true
-    return route.fulfill({ status: 204 })
-  })
-  await page.goto('/admin/users?tab=roles')
-  await page.getByRole('button', { name: '+ Role' }).click()
-  await page.getByRole('dialog').getByRole('textbox', { name: 'Name' }).fill('Helper')
-  await page.getByRole('button', { name: 'Add role' }).click()
-  const confirm = page.getByRole('dialog', { name: 'Confirm it’s you' })
-  await confirm.getByRole('textbox').first().fill('123456')
-  await confirm.getByRole('textbox').first().press('Enter')
-  await expect(page.getByRole('dialog')).toHaveCount(0)
-  expect(made).toBe(1)
-})

@@ -150,8 +150,7 @@ its check has run after the restore, at most 15 minutes.
 
 ## The page
 
-- **Administrators only.** Downloading and restoring need a recent second
-  step. All of it is audited.
+- **Administrators only.** All of it is audited.
 - **A restore from the page takes only backups of a key this server has.**
   Anyone could make a file with a key of their own, administrators in it
   included, and a restore runs what is in the file as the owner of the

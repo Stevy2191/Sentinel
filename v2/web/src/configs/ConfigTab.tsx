@@ -3,7 +3,6 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router'
 import { api } from '../api/client'
 import { can, useMe } from '../auth/session'
-import { useStepUp } from '../auth/step-up'
 import { ErrorState } from '../feedback/ErrorState'
 import { FormError } from '../feedback/FormError'
 import { Loading } from '../feedback/Loading'
@@ -123,11 +122,10 @@ function Versions({ versions, picked, onPick }: { versions: Version[]; picked: n
 function Viewer({ host, versions, version, newest, broken, mayRead }: { host: Host; versions: Version[]; version: Version; newest: boolean; broken: RuleResult[]; mayRead: boolean }) {
   const [whole, setWhole] = useState(version.first)
   const [from, setFrom] = useState<number>()
-  const guard = useStepUp()
   const zone = useTimeZone()
   const diff = useDiff(host.id, whole ? undefined : version.id, from)
   const text = useText(host.id, whole ? version.id : undefined)
-  const original = useMutation({ mutationFn: () => guard(() => api<{ text: string }>('POST', `/hosts/${host.id}/config/${version.id}/original`)) })
+  const original = useMutation({ mutationFn: () => api<{ text: string }>('POST', `/hosts/${host.id}/config/${version.id}/original`) })
   const shown = original.data?.text ?? text.data?.text
   const before = versions.filter((v) => v.id < version.id)
   const mode = (to: boolean, name: string) => (
@@ -224,9 +222,8 @@ function Broken({ results, of }: { results: RuleResult[]; of: number }) {
 /** The device says it is another one than before. */
 function NewKey({ host, config }: { host: number; config: HostConfig }) {
   const client = useQueryClient()
-  const guard = useStepUp()
   const accept = useMutation({
-    mutationFn: () => guard(() => api('POST', `/hosts/${host}/config/key`, { fingerprint: config.new_key?.fingerprint })),
+    mutationFn: () => api('POST', `/hosts/${host}/config/key`, { fingerprint: config.new_key?.fingerprint }),
     onSuccess: () => client.invalidateQueries({ queryKey: ['configs'] }),
   })
   const mayAccept = can(useMe(), 'credentials.manage')

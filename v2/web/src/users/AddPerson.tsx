@@ -4,7 +4,6 @@ import { api } from '../api/client'
 import { fieldError } from '../api/field-error'
 import { NewPassword } from '../auth/NewPassword'
 import { longEnough } from '../auth/password'
-import { useStepUp } from '../auth/step-up'
 import { FormError } from '../feedback/FormError'
 import { useFolders } from '../inventory/queries'
 import { Button, Modal, TextInput, useToast } from '../ui'
@@ -17,7 +16,6 @@ const FIELDS = ['username', 'display_name', 'email', 'password']
 export function AddPerson({ roles, onClose }: { roles: Role[]; onClose: () => void }) {
   const client = useQueryClient()
   const toast = useToast()
-  const guard = useStepUp()
   const folders = useFolders()
   const [how, setHow] = useState<'password' | 'invite'>('password')
   const [username, setUsername] = useState('')
@@ -30,7 +28,7 @@ export function AddPerson({ roles, onClose }: { roles: Role[]; onClose: () => vo
   const add = useMutation({
     mutationFn: () => {
       const person = { username, display_name: name, email, ...accessBody(access, roles, folders.data ?? []) }
-      return guard(() => (how === 'invite' ? api('POST', '/users/invitations', person) : api('POST', '/users', { ...person, password })))
+      return how === 'invite' ? api('POST', '/users/invitations', person) : api('POST', '/users', { ...person, password })
     },
     onSuccess: async () => {
       await Promise.all([client.invalidateQueries({ queryKey: ['users'] }), client.invalidateQueries({ queryKey: ['invitations'] }), client.invalidateQueries({ queryKey: ['roles'] })])

@@ -160,18 +160,18 @@ pub async fn check_updates(user: Caller) -> Result<Json<Found>, ApiError> {
 
 /// Updates Sentinel: a backup first, then the newest version. `GET
 /// /system/about` tells how far it is; meanwhile the server starts anew. Needs
-/// an Administrator and a recent second step.
+/// an Administrator.
 #[utoipa::path(
     post, path = "/api/v2/system/update", tag = "system",
     responses(
         (status = 202, description = "It began"),
-        (status = 403, description = "Pass the second step again first (`mfa_step_up_required`)", body = super::ErrorBody),
+              (status = 403, body = super::ErrorBody),
         (status = 409, description = "It did not, and why", body = super::ErrorBody),
     )
 )]
 pub async fn update_now(user: Caller, desk: backups::Found) -> Result<StatusCode, ApiError> {
     let desk = backups::desk(desk, &user)?;
-    user.require_recent_mfa()?;
+    user.require_person()?;
     update::start(&desk, user.actor(), user.origin()).map_err(|e| match e {
         NotStarted::Backup(e) => backups::backups_error(e),
         e => ApiError::Conflict(e.to_string()),

@@ -172,10 +172,7 @@ async fn setup_creates_the_first_admin_with_only_a_password() -> Result<()> {
         .await?;
     assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{}", r.body);
     let mfa = c.ok("GET", "/api/v2/auth/mfa", None).await?;
-    assert_eq!(
-        (&mfa["required"], &mfa["password"], &mfa["recent"]),
-        (&json!(false), &json!(true), &json!(true))
-    );
+    assert_eq!(mfa["required"], json!(false));
     // The password alone signs in later too.
     let r = other
         .send(

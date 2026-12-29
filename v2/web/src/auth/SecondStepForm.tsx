@@ -9,8 +9,6 @@ import { CodeInput } from './CodeInput'
 import { checkPasskey, passkeysSupported } from './webauthn'
 
 export interface SecondStepFormProps {
-  /** Finishing a sign-in, or confirming it is you while signed in. */
-  path: '/auth/mfa/verify' | '/auth/mfa/step-up'
   /** What the account has set up; only these are offered. */
   steps: SecondSteps
   onDone: () => void
@@ -18,7 +16,7 @@ export interface SecondStepFormProps {
 }
 
 /** Authenticator code or passkey, whichever the account has, or a recovery code. */
-export function SecondStepForm({ path, steps, onDone, onError }: SecondStepFormProps) {
+export function SecondStepForm({ steps, onDone, onError }: SecondStepFormProps) {
   const [recovery, setRecovery] = useState(false)
   const [code, setCode] = useState('')
   const failed = (e: Error) => {
@@ -26,7 +24,7 @@ export function SecondStepForm({ path, steps, onDone, onError }: SecondStepFormP
     onError?.(e)
   }
   const verify = useMutation({
-    mutationFn: () => api('POST', path, recovery ? { recovery_code: code } : { code }),
+    mutationFn: () => api('POST', '/auth/mfa/verify', recovery ? { recovery_code: code } : { code }),
     onSuccess: onDone,
     onError: failed,
   })

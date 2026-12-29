@@ -2,7 +2,6 @@ import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { CopyLine } from '../agents/CopyLine'
 import { api } from '../api/client'
-import { useStepUp } from '../auth/step-up'
 import { Confirm } from '../feedback/Confirm'
 import { Button } from '../ui'
 import { ABOUT, SET_UP } from './about'
@@ -10,10 +9,9 @@ import { ABOUT, SET_UP } from './about'
 /** Updates Sentinel after a question; where it cannot yet, how to change that. */
 export function UpdateButton({ ready }: { ready: boolean }) {
   const client = useQueryClient()
-  const guard = useStepUp()
   const [asking, setAsking] = useState(false)
   const start = useMutation({
-    mutationFn: () => guard(() => api('POST', '/system/update')),
+    mutationFn: () => api('POST', '/system/update'),
     onSuccess: async () => {
       await client.invalidateQueries({ queryKey: ABOUT })
       setAsking(false)

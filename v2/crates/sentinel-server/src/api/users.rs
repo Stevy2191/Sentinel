@@ -84,10 +84,10 @@ fn may_read(caller: &Caller) -> Result<(), ApiError> {
     caller.require(Permission::UsersManage)
 }
 
-/// Changes need `users.manage` and a recent second step.
+/// Changes need `users.manage` and a person, not an API token.
 pub(super) fn may_change(caller: &Caller) -> Result<(), ApiError> {
     caller.require(Permission::UsersManage)?;
-    caller.require_recent_mfa()
+    caller.require_person()
 }
 
 /// A permission a role can include.

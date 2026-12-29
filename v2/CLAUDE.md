@@ -45,9 +45,11 @@ For small IT teams and homelabs alike.
    done until its Help articles exist.
 5. **Security is tier 0.** Sentinel can hold write access to switches.
    Read-only by default, write features off by default with a separate login,
-   fixed command templates, MFA step-up, secrets outside the database,
+   fixed command templates, secrets outside the database,
    tamper-evident audit log, agents that sign their reports, all device data treated as
    untrusted input, `unsafe` forbidden. See "Security design" in the plan.
+   The second step is asked for once, at sign-in, never again for an action; the audit log says who
+   did it (owner, 2026-12-29).
 6. **Local accounts are first-class.** Never assume a Windows domain. First-run
    setup creates a local admin; Active Directory and Microsoft sign-in are
    optional and set up in Configure > Integrations.

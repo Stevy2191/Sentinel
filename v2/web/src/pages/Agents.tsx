@@ -7,7 +7,6 @@ import { WaitingAgents } from '../agents/WaitingAgents'
 import { byName, canUpdate, lookOf, matches, reasonOf, useAgents, type Agent, type AgentLook } from '../agents/agents'
 import { api } from '../api/client'
 import { can, useMe } from '../auth/session'
-import { useStepUp } from '../auth/step-up'
 import { Confirm } from '../feedback/Confirm'
 import { EmptyState } from '../feedback/EmptyState'
 import { helpPath } from '../help/data'
@@ -91,7 +90,6 @@ const COLUMNS: DataColumn<Agent>[] = [
 export function Agents() {
   const client = useQueryClient()
   const toast = useToast()
-  const guard = useStepUp()
   const mayEdit = can(useMe(), 'inventory.edit')
   const { state, setFilters, setPage, setAll } = useListState(FILTERS, SORTS)
   const agents = useAgents(30_000)
@@ -103,7 +101,7 @@ export function Agents() {
   const trusted = known?.filter((a) => a.state !== 'revoked').length ?? 0
   const reporting = known?.filter((a) => lookOf(a) === 'reports').length ?? 0
   const act = useMutation({
-    mutationFn: (agent: Agent) => guard(() => api('POST', `/agents/${agent.id}/new-key`)),
+    mutationFn: (agent: Agent) => api('POST', `/agents/${agent.id}/new-key`),
     onSuccess: async (_, agent) => {
       await client.invalidateQueries()
       setAsking(undefined)
@@ -116,7 +114,7 @@ export function Agents() {
   }
   const behind = known?.filter(canUpdate) ?? []
   const update = useMutation({
-    mutationFn: (which: Agent[]) => guard(() => api<{ started: number }>('POST', '/agents/update', { agents: which.map((a) => a.id) })),
+    mutationFn: (which: Agent[]) => api<{ started: number }>('POST', '/agents/update', { agents: which.map((a) => a.id) }),
     onSuccess: async ({ started }) => {
       await client.invalidateQueries({ queryKey: ['agents'] })
       setUpdating(undefined)

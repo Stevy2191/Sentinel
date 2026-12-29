@@ -1524,17 +1524,7 @@ async fn channels_keep_their_secrets() -> Result<()> {
     let r = w.c.send("POST", "/api/v2/media", Some(mine)).await?;
     assert!(r.body["error"]["fields"]["channel_id"].is_string(), "{}", r.body);
 
-    // Changes need a recent MFA code, and settings.manage.
-    sqlx::query("UPDATE sessions SET mfa_at = now() - interval '1 day'")
-        .execute(w.db.store.pool())
-        .await?;
-    assert_eq!(
-        w.c.send("DELETE", &path, None).await?.status,
-        StatusCode::FORBIDDEN
-    );
-    sqlx::query("UPDATE sessions SET mfa_at = now()")
-        .execute(w.db.store.pool())
-        .await?;
+    // Changes need settings.manage.
     w.c.ok("DELETE", &path, None).await?;
     assert_eq!(w.c.send("GET", &path, None).await?.status, StatusCode::NOT_FOUND);
     sqlx::query("UPDATE user_roles SET role_id = (SELECT id FROM roles WHERE name = 'Viewer')")

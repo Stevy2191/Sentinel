@@ -1,6 +1,5 @@
 import { useMutation } from '@tanstack/react-query'
 import { api } from '../api/client'
-import { useStepUp } from '../auth/step-up'
 import { FormError } from '../feedback/FormError'
 import { bytes } from '../system/health'
 import { Time } from '../time/Time'
@@ -17,11 +16,10 @@ interface Props {
 }
 
 export function BackupTable({ backups, loading, busy, onRestore }: Props) {
-  const guard = useStepUp()
   const download = useMutation({
     // Asks for the second step here: the browser fetches the file itself and
     // could only show the refusal.
-    mutationFn: (name: string) => guard(() => api<Backup>('GET', `/backups/${name}`)),
+    mutationFn: (name: string) => api<Backup>('GET', `/backups/${name}`),
     onSuccess: (b) => window.location.assign(`/api/v2/backups/${b.name}/file`),
   })
   const columns: Column<Backup>[] = [

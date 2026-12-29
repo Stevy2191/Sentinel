@@ -55,8 +55,7 @@ each in a savepoint and as the person who looks. The preview rolls it back.
 
 `Op::may` repeats the permission check of the handler, for whoever
 activates. Tokens can leave changes, never activate them, or "review every
-change" would mean nothing. What a token left, and changes of alert
-channels, need a second step of the last 5 minutes.
+change" would mean nothing.
 
 ## Making something else wait
 

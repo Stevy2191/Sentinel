@@ -27,7 +27,7 @@ same server it joins that host, which keeps its history, checks and settings. Ot
 agent already, the new one replaces it. **Reject** turns it away for good; to let it in
 later, install it again with a new token.
 
-Approve only servers that you know. Both ask for your second step.
+Approve only servers that you know.
 
 ## The address of a server
 
@@ -58,7 +58,7 @@ CPU and 64 MB.
 
 A new version of Sentinel often brings a new agent. The list then says **Update** beside
 the version. **Update 5 agents** at the top updates all that Sentinel can update by itself;
-**More > Update** only one. It asks for your second step.
+**More > Update** only one.
 
 One goes first. When it reports again, the others follow. Only the agent starts again, not
 the server. If the new agent does not reach Sentinel within 5 minutes, the old one comes

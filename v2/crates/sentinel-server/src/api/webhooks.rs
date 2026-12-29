@@ -44,7 +44,7 @@ fn may_see(caller: &Caller) -> Result<(), ApiError> {
 /// A webhook sends what happens everywhere to an address outside.
 fn may_change(caller: &Caller) -> Result<(), ApiError> {
     may_see(caller)?;
-    caller.require_recent_mfa()
+    caller.require_person()
 }
 
 /// Webhooks, by name.

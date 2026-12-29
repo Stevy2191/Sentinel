@@ -58,7 +58,7 @@ async fn save(
     id: Option<i64>,
     input: &OwnInput,
 ) -> Result<OwnCredential, ApiError> {
-    caller.require_recent_mfa()?;
+    caller.require_person()?;
     let (actor, origin) = (caller.actor(), caller.origin());
     own::save(
         &state.store,
@@ -73,7 +73,7 @@ async fn save(
     .map_err(error)
 }
 
-/// Makes one (asks for a recent second step).
+/// Makes one.
 #[utoipa::path(post, path = "/api/v2/own-credentials", tag = "own credentials", request_body = OwnInput,
     responses((status = 201, body = OwnCredential), (status = 403, body = super::ErrorBody),
               (status = 409, body = super::ErrorBody), (status = 422, body = super::ErrorBody)))]
@@ -86,7 +86,7 @@ pub async fn create(
     Ok((StatusCode::CREATED, Json(made)))
 }
 
-/// Changes one (asks for a recent second step). Secrets that are left out
+/// Changes one. Secrets that are left out
 /// stay.
 #[utoipa::path(put, path = "/api/v2/own-credentials/{id}", tag = "own credentials", request_body = OwnInput,
     params(("id" = i64, Path, description = "Credential")),
@@ -180,7 +180,7 @@ async fn may_get_it(
             ("changed".to_owned(), changed.to_string()),
         ])));
     }
-    caller.require_recent_mfa()?;
+    caller.require_person()?;
     let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
     user_credentials::meet(&mut conn, caller.user.id, host, &key.kind, &key.fingerprint)
         .await

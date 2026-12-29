@@ -162,6 +162,6 @@ again.
 ## Who can change channels
 
 People with the **Manage settings** permission who are not limited to some
-sites. Sentinel asks for a fresh two-step code first. A channel that an
+sites. A channel that an
 alert action uses cannot be deleted. Deleting one also removes it from
 everyone who had added it.

@@ -100,7 +100,7 @@ Statuses: `todo`, `in progress (PR #n)`, `done`, `dropped (reason)`.
   Both then wait for a person, and Sentinel says which addresses they came
   from. (Changed in A3: the rising number alone would miss clones, or lock out
   a machine that went back to a snapshot.)
-- **Revoking works at once.** It needs MFA, the next request is refused, and
+- **Revoking works at once.** The next request is refused, and
   waiting requests are closed.
 - **Tokens for many servers** (Group Policy, scripts) have a limit: how many
   hosts, how many days, which addresses, and which folder they land in
@@ -153,7 +153,7 @@ Statuses: `todo`, `in progress (PR #n)`, `done`, `dropped (reason)`.
   list services, ping, traceroute and port check.
 - **Changing is off, twice** (choice 3). Restarting a service or running an
   approved script must be turned on when installing on that host **and** in
-  Sentinel, needs `servers.act` and a fresh MFA, and is in the audit log.
+  Sentinel, needs `servers.act`, and is in the audit log.
 - **There is no "run this command".** Scripts and plugins are files that an
   administrator put in the agent's own folder on that host. The agent
   refuses a file or folder that others can write to. The server can only
@@ -308,7 +308,7 @@ and **S** is Should, as in the feature list.
 | E4 | Network tools from an agent: ping, traceroute, port check, limited to addresses that the host's settings allow (v1's rules and tests) | B5 | M | todo |
 | E5 | Checks from several places: a website or service checked from the server and from chosen agents, to tell "down" from "down from here"; Outside services and NetPath (phase 4) use it for "from each site" | E4 | S | todo |
 | E6 | Looking on the host from a problem: top processes, largest folders, services; results go in the timeline | B5 | M | todo |
-| E7 | Changing: restart a service, run an approved script, also as a step of an action; both switches, kill switch, MFA, audit (choice 3). Last of this list, after its part of the threat model | E6 | M | todo |
+| E7 | Changing: restart a service, run an approved script, also as a step of an action; both switches, kill switch, audit (choice 3). Last of this list, after its part of the threat model | E6 | M | todo |
 | E8 | Live view: one value a second for 10 minutes, then it stops by itself | B5 | S | todo |
 | E9 | Internet speed test (owner, 2026-12-25): download, upload and latency of an internet line, by a button on the circuit (phase 3, F1) or on a schedule; off by default, a few runs a day at most, since each run fills the line. Runs from the server for its own line, or from an agent at a site for that site's line (built on E4). Results graphed on the circuit against the speed entered there; warn when the line stays well under it. Settle before building: which test service (its terms must allow automated tests; a self-hosted test server is an option) and how the page shows that a result is capped by the testing machine's own connection | E4 | M | todo |
 | E10 | Containers: stop, start and restart one from the server's page, and as a step of an action. The same safeguards as E7; only on a server where D8 is on. Asked for by the owner on 2026-12-27. Installing updates and backing up a container's data were looked at the same day and are not in this phase | E7, D8 | S | todo |

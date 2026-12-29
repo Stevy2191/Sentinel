@@ -5,7 +5,7 @@ Code: `crates/sentinel-server/src/microsoft/` (`mod.rs` the trip there and
 back, `token.rs` the ID token, `groups.rs` who gets in),
 `src/api/microsoft.rs` (endpoints), `crates/sentinel-store/src/microsoft.rs`,
 `migrations/0040_microsoft_sign_in.sql`. Web: `auth/microsoft.ts`,
-`auth/ConfirmWithMicrosoft.tsx`, `pages/MicrosoftReturn.tsx`,
+`pages/MicrosoftReturn.tsx`,
 `settings/Microsoft.tsx`. Tests: `crates/sentinel-server/tests/microsoft.rs`
 (against a stand-in for Microsoft with its own key),
 `web/e2e/microsoft.changes.spec.ts`. User-facing:
@@ -13,7 +13,7 @@ back, `token.rs` the ID token, `groups.rs` who gets in),
 
 ## The trip
 
-1. `POST /auth/microsoft/{sign-in,confirm,test}` answers with an address at
+1. `POST /auth/microsoft/{sign-in,test}` answers with an address at
    Microsoft and sets a cookie that holds state, nonce, the PKCE verifier,
    the purpose and the client id, sealed with the server's key, for 15
    minutes. Nothing is kept on the server.
@@ -71,16 +71,9 @@ cannot lock everyone out.
 
 `amr` with `mfa` or `multipleauthn` (or `microsoft.always_second_step`)
 counts as the second step. If not, the session is pending like after a
-password, and Sentinel's own follows. `amr` and `auth_time` are optional
-claims in v2 tokens: the app registration has to ask for them, and a
+password, and Sentinel's own follows. `amr` is an optional
+claim in v2 tokens: the app registration has to ask for it, and a
 missing one is never taken as "yes".
-
-Confirming (`RecentMfa`) goes to Microsoft with `prompt=login`;
-the answer counts only for the same person, with a second
-step, and with `auth_time` in the last 5 minutes. Without `auth_time` it is
-refused, since `prompt` is only a wish. The page opens a window and then
-asks `GET /auth/mfa` for `recent`: `Cross-Origin-Opener-Policy` cuts the
-link between the two windows, so neither can call the other.
 
 ## Sessions and tokens
 
@@ -99,8 +92,8 @@ Failures count against the address (`accounts.md`).
 
 ## Not here yet
 
-- A test against a real tenant. To confirm there: that `amr` and
-  `auth_time` arrive once added, and what `amr` holds for each way of
+- A test against a real tenant. To confirm there: that `amr`
+  arrives once added, and what it holds for each way of
   signing in.
 - Other OpenID Connect providers, other clouds than the public one, and
   hearing from Microsoft that someone was removed (SCIM or Graph).

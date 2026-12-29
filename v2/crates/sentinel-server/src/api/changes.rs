@@ -18,7 +18,7 @@ use sqlx::{Connection as _, PgConnection};
 use utoipa::ToSchema;
 
 use super::audit::AuditView;
-use super::auth::{Caller, Via};
+use super::auth::Caller;
 use super::{ApiError, ApiJson, AppState};
 use super::{alerts, folders, host_groups, hosts as host_api, rules, tags, time_periods};
 use crate::access::Permission;
@@ -191,11 +191,6 @@ impl Op {
             Self::Hosts { edit } => &edit.host_ids,
             _ => &[],
         }
-    }
-
-    /// Doing it by hand asks for the second step again.
-    fn sensitive(&self) -> bool {
-        matches!(self, Self::SaveChannel { .. } | Self::DeleteChannel { .. })
     }
 
     async fn run(
@@ -810,12 +805,11 @@ pub async fn preview(
 }
 
 /// Activates changes together: all of them or none. Needs a person, and a
-/// preview that still holds. Changes that were not left by a person, and
-/// those of alert channels, need a second step of the last 5 minutes.
+/// preview that still holds.
 #[utoipa::path(post, path = "/api/v2/pending-changes/activate", tag = "pending changes",
     request_body = ActivateRequest,
     responses((status = 200, body = PendingPlan),
-              (status = 403, description = "Pass the second step again first (`mfa_step_up_required`)", body = super::ErrorBody),
+              (status = 403, body = super::ErrorBody),
               (status = 404, body = super::ErrorBody),
               (status = 409, description = "Something changed since the preview, or one of them cannot be done", body = super::ErrorBody)))]
 pub async fn activate(
@@ -823,9 +817,7 @@ pub async fn activate(
     caller: Caller,
     ApiJson(body): ApiJson<ActivateRequest>,
 ) -> Result<Json<PendingPlan>, ApiError> {
-    if matches!(caller.via, Via::Token { .. }) {
-        return Err(ApiError::Forbidden);
-    }
+    caller.require_person()?;
     let gone = || {
         ApiError::NotFound(
             "One of these changes does not wait any more. Somebody else decided on it.".to_owned(),
@@ -837,12 +829,6 @@ pub async fn activate(
     let picked = pick(load(&mut tx, &state, &caller).await?, Some(&body.ids));
     if wanted.is_empty() || picked.len() != wanted.len() {
         return Err(gone());
-    }
-    if picked
-        .iter()
-        .any(|l| l.view.by_kind != ActorKind::User || l.op.as_ref().is_some_and(Op::sensitive))
-    {
-        caller.require_recent_mfa()?;
     }
     let from: BTreeSet<String> = picked.iter().map(|l| l.view.by.clone()).collect();
     let plan = run(&mut tx, &state, &caller, picked).await?;

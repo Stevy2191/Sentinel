@@ -365,17 +365,10 @@ async fn going_back_to_a_version() -> Result<()> {
     assert_eq!(texts[0], texts[1]);
     let r = c.send(post, &format!("{list}/{mess}/preview"), None).await?;
     let body = Some(json!({"based_on": r.body["based_on"]}));
-    let r = c
-        .send(post, &format!("{list}/{mess}/restore"), body.clone())
-        .await?;
+    let r = c.send(post, &format!("{list}/{mess}/restore"), body).await?;
     assert_eq!(r.status, StatusCode::CONFLICT, "nothing would change");
 
-    // Only with a fresh second step, and only administrators.
-    sqlx::query("UPDATE sessions SET mfa_at = now() - INTERVAL '1 hour'")
-        .execute(db.store.pool())
-        .await?;
-    let r = c.send(post, &format!("{one}/restore"), body).await?;
-    assert_eq!(r.body["error"]["code"], "mfa_step_up_required");
+    // Only administrators.
     sqlx::query("UPDATE user_roles SET role_id = (SELECT id FROM roles WHERE name = 'Viewer')")
         .execute(db.store.pool())
         .await?;
@@ -623,13 +616,5 @@ async fn a_file_goes_to_another_install() -> Result<()> {
         assert_eq!(r.status, StatusCode::CONFLICT);
         assert!(r.body.to_string().contains(why), "{}", r.body);
     }
-    // It needs a second step.
-    sqlx::query("UPDATE sessions SET mfa_at = now() - INTERVAL '1 hour'")
-        .execute(to.store.pool())
-        .await?;
-    let r = b
-        .send("POST", import, Some(json!({"document": file, "based_on": ""})))
-        .await?;
-    assert_eq!(r.status, StatusCode::FORBIDDEN);
     Ok(())
 }

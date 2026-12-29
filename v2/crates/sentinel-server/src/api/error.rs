@@ -83,9 +83,6 @@ pub enum ApiError {
     /// 401: the password was right; the second step is still needed.
     #[error("Finish signing in with your authenticator app or a recovery code.")]
     MfaRequired,
-    /// 403: this action needs a second step passed within the last minutes.
-    #[error("Confirm it is you: enter a code from your authenticator app.")]
-    StepUpRequired,
     /// 403: the user must choose a new password before doing anything else.
     #[error("Choose a new password to continue.")]
     PasswordChangeRequired,
@@ -148,9 +145,7 @@ impl ApiError {
             Self::BadRequest(_) => StatusCode::BAD_REQUEST,
             Self::Validation(_) => StatusCode::UNPROCESSABLE_ENTITY,
             Self::Unauthorized | Self::InvalidCredentials | Self::MfaRequired => StatusCode::UNAUTHORIZED,
-            Self::AccountDisabled | Self::PasswordChangeRequired | Self::StepUpRequired => {
-                StatusCode::FORBIDDEN
-            }
+            Self::AccountDisabled | Self::PasswordChangeRequired => StatusCode::FORBIDDEN,
             Self::Forbidden | Self::CrossSite | Self::SignInRefused(_) => StatusCode::FORBIDDEN,
             Self::NotFound(_) => StatusCode::NOT_FOUND,
             Self::MethodNotAllowed => StatusCode::METHOD_NOT_ALLOWED,
@@ -175,7 +170,6 @@ impl ApiError {
             Self::SignInRefused(_) => "sign_in_refused",
             Self::PasswordChangeRequired => "password_change_required",
             Self::MfaRequired => "mfa_required",
-            Self::StepUpRequired => "mfa_step_up_required",
             Self::Forbidden => "forbidden",
             Self::CrossSite => "cross_site_request",
             Self::NotFound(_) => "not_found",

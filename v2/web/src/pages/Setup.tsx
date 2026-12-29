@@ -9,7 +9,6 @@ import { Logo } from '../app/Logo'
 import { usePageTitle } from '../app/page-title'
 import { NewPassword } from '../auth/NewPassword'
 import { longEnough } from '../auth/password'
-import { StepUpProvider } from '../auth/StepUpProvider'
 import { ErrorState } from '../feedback/ErrorState'
 import { FormError } from '../feedback/FormError'
 import { Loading } from '../feedback/Loading'
@@ -94,18 +93,16 @@ export function Setup() {
           {current.at === 'basics' && <Basics onNext={() => setStage({ at: 'devices' })} />}
           {current.at === 'devices' && <Devices onNext={() => setStage({ at: 'alerts' })} />}
           {current.at === 'alerts' && (
-            <StepUpProvider>
-              <div className="space-y-5">
-                <StepHeading title="How do you want to hear about problems?">Set up one way now, and others later in Configure &gt; Integrations.</StepHeading>
-                <AlertsStep />
-                <FormError error={finish.error} />
-                <div className="flex justify-end">
-                  <Button busy={finish.isPending} onClick={() => finish.mutate()}>
-                    Finish
-                  </Button>
-                </div>
+            <div className="space-y-5">
+              <StepHeading title="How do you want to hear about problems?">Set up one way now, and others later in Configure &gt; Integrations.</StepHeading>
+              <AlertsStep />
+              <FormError error={finish.error} />
+              <div className="flex justify-end">
+                <Button busy={finish.isPending} onClick={() => finish.mutate()}>
+                  Finish
+                </Button>
               </div>
-            </StepUpProvider>
+            </div>
           )}
         </section>
         {current.at === 'account' && !restoring && (

@@ -392,14 +392,6 @@ async fn every_change_can_wait() -> Result<()> {
     let r = script.activate(&ids, &plan["based_on"]).await?;
     assert_eq!(r.status, StatusCode::FORBIDDEN, "a token cannot activate");
 
-    sqlx::query("UPDATE sessions SET mfa_at = now() - interval '1 hour'")
-        .execute(db.store.pool())
-        .await?;
-    let r = c.activate(&ids[7..], &plan["based_on"]).await?;
-    assert_eq!(r.body["error"]["code"], "mfa_step_up_required", "{}", r.body);
-    sqlx::query("UPDATE sessions SET mfa_at = now()")
-        .execute(db.store.pool())
-        .await?;
     let r = c.activate(&ids, &plan["based_on"]).await?;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     let channels = c.ok("GET", "/api/v2/alert-channels", None).await?;

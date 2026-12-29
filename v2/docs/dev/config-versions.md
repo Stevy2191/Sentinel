@@ -69,8 +69,7 @@ So the same checks hold and the audit log has every change.
 - `channels::save_in` refuses to send a kept token to another server, also
   here. Otherwise an old version could be used to read a token.
 - A credential made since is never removed: its secrets could not come back.
-- It needs *Edit inventory*, *Manage settings* and *Manage credentials* everywhere, and a second
-  step of the last 5 minutes. API tokens can look, not restore.
+- It needs *Edit inventory*, *Manage settings* and *Manage credentials* everywhere. API tokens can look, not restore.
 
 ## Files
 
@@ -91,8 +90,7 @@ by name:
 - Credentials and channels in a file (a downloaded version has them) are
   skipped. A file must not say where a credential may be used.
 - The preview is the real thing, rolled back; `based_on` covers the file too.
-- At most 1,000 things and 4 MB. Same permissions and second step as going
-  back.
+- At most 1,000 things and 4 MB. Same permissions as going back.
 
 ## Adding something to versions
 

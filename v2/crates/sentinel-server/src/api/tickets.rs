@@ -45,7 +45,7 @@ fn service(state: &AppState, caller: &Caller) -> Result<Tickets, ApiError> {
 /// Tickets tell an outside system what happens everywhere.
 fn may_change(state: &AppState, caller: &Caller) -> Result<Tickets, ApiError> {
     let service = service(state, caller)?;
-    caller.require_recent_mfa()?;
+    caller.require_person()?;
     Ok(service)
 }
 

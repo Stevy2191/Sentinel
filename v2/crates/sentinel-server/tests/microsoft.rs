@@ -358,15 +358,11 @@ impl World {
         assert_eq!(q["response_type"], "code");
         assert_eq!(q["code_challenge_method"], "S256");
         assert_eq!(q["redirect_uri"], "https://monitor.example.org/sign-in/microsoft");
-        assert_eq!(
-            q.get("prompt").map(String::as_str),
-            (start == "confirm").then_some("login")
-        );
         assert!(!url.as_str().contains("s3cret"));
         let mut all = json!({
             "iss": format!("https://login.microsoftonline.com/{TENANT}/v2.0"),
             "aud": CLIENT, "tid": TENANT, "oid": ALEX, "nonce": q["nonce"],
-            "exp": now() + 3600, "nbf": now() - 5, "auth_time": now() - 5,
+            "exp": now() + 3600, "nbf": now() - 5,
             "preferred_username": "alex@example.org", "name": "Alex Moss",
             "groups": [NETWORK], "amr": ["pwd", "mfa"],
         });
@@ -672,43 +668,12 @@ async fn the_second_step_is_microsofts_or_our_own() -> Result<()> {
     assert_eq!(r.body["result"], "signed_in");
     w.set("microsoft.always_second_step", json!(false)).await?;
 
-    // Signed in at Microsoft since this morning: in without a question,
-    // but sensitive changes ask.
-    let r = w
-        .trip(&mut b, "sign-in", json!({"auth_time": now() - 20_000}))
-        .await?;
+    // Its second step is enough for the whole session, also for what is
+    // sensitive.
+    let r = w.trip(&mut b, "sign-in", json!({})).await?;
     assert_eq!(r.body["result"], "signed_in");
-    let r = b
-        .send(Method::PUT, "/api/v2/settings", Some(sensitive.clone()))
-        .await?;
-    assert_eq!(r.code(), "mfa_step_up_required");
-    let mfa = b.get("/api/v2/auth/mfa").await?.body;
-    assert_eq!((&mfa["recent"], &mfa["microsoft"]), (&json!(false), &json!(true)));
-    // Only a new sign-in of the same person with a second step will do.
-    for (claims, says) in [
-        (
-            json!({"auth_time": now() - 20_000}),
-            "did not ask you to sign in again",
-        ),
-        (json!({"auth_time": null}), "auth_time"),
-        (json!({"amr": ["pwd"]}), "second step"),
-        (json!({"oid": ADMINS}), "another Microsoft account"),
-    ] {
-        let r = w.trip(&mut b, "confirm", claims).await?;
-        assert_eq!(r.status, StatusCode::FORBIDDEN);
-        assert!(r.message().contains(says), "{says}: {}", r.body);
-        assert_eq!(b.get("/api/v2/auth/mfa").await?.body["recent"], false);
-    }
-    let r = w.trip(&mut b, "confirm", json!({})).await?;
-    assert_eq!(r.body, json!({"result": "confirmed"}));
-    assert_eq!(b.get("/api/v2/auth/mfa").await?.body["recent"], true);
     let r = b.send(Method::PUT, "/api/v2/settings", Some(sensitive)).await?;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
-    // A local account has no business there.
-    let r = admin
-        .send(Method::POST, "/api/v2/auth/microsoft/confirm", None)
-        .await?;
-    assert_eq!(r.status, StatusCode::NOT_FOUND);
 
     // Wrong codes for our own second step lock this way in too.
     sqlx::query("UPDATE users SET locked_until = now() + interval '5 minutes' WHERE source = 'entra'")
@@ -738,17 +703,13 @@ async fn administrators_set_it_up_and_try_it() -> Result<()> {
     // The test says what came back, also while it is off, and signs in
     // nobody.
     let r = w
-        .trip(
-            &mut admin,
-            "test",
-            json!({"groups": [NETWORK, ADMINS], "auth_time": null}),
-        )
+        .trip(&mut admin, "test", json!({"groups": [NETWORK, ADMINS]}))
         .await?;
     assert_eq!(
         r.body,
         json!({"result": "test", "username": "alex@example.org", "name": "Alex Moss",
                "email": "alex@example.org", "groups": [NETWORK, ADMINS], "too_many_groups": false,
-               "matched": [format!("g {NETWORK}")], "second_step": true, "time_known": false})
+               "matched": [format!("g {NETWORK}")], "second_step": true})
     );
     assert_eq!(count(&db, "SELECT count(*) FROM users").await?, 1);
     // Here the reason is told, without the secret.

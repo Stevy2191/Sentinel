@@ -1,6 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api/client'
-import { useStepUp } from '../auth/step-up'
 import { Confirm } from '../feedback/Confirm'
 import { useToast } from '../ui'
 import { Uninstall } from './Uninstall'
@@ -18,9 +17,8 @@ interface RemoveAgentDialogProps {
 export function RemoveAgentDialog({ agent, name, os, osName, onClose }: RemoveAgentDialogProps) {
   const client = useQueryClient()
   const toast = useToast()
-  const guard = useStepUp()
   const remove = useMutation({
-    mutationFn: () => guard(() => api('POST', `/agents/${agent}/revoke`)),
+    mutationFn: () => api('POST', `/agents/${agent}/revoke`),
     onSuccess: async () => {
       onClose()
       await client.invalidateQueries()

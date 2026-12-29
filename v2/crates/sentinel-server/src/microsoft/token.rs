@@ -41,8 +41,6 @@ pub struct Claims {
     /// How they signed in.
     #[serde(default)]
     pub amr: Vec<String>,
-    /// When.
-    pub auth_time: Option<i64>,
 }
 
 #[derive(Deserialize)]
