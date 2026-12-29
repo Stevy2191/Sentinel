@@ -1,0 +1,36 @@
+/* What the home page and the wiki share. */
+@import '@fontsource-variable/national-park';
+
+:root{
+  --wine:#4f1630;--brick:#a82a2a;--ember:#c23a22;--orange:#f58a2e;--gold:#ffc861;--cream:#ffedc9;
+  --petrol:#10363e;--deep:#0a262d;--mist:#a9c3bd;
+}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth;scroll-padding-top:24px}
+body{margin:0;color-scheme:light;background:var(--deep);color:var(--cream);font:17px/1.55 "National Park Variable",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,p,ol,ul,figure{margin:0;padding:0}
+ol,ul{list-style:none}
+h1,h2{font-weight:800;line-height:1.02;letter-spacing:-.015em;text-wrap:balance}
+h2{font-size:clamp(34px,4.6vw,56px)}
+h3{font-size:21px;font-weight:700;line-height:1.2}
+a{color:inherit;text-underline-offset:.2em;text-decoration-thickness:1px}
+a:hover{text-decoration-thickness:2px}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--gold);outline-offset:3px;border-radius:4px}
+.wrap{width:min(1240px,100% - 40px);margin-inline:auto}
+.lead{font-size:clamp(17px,1.5vw,20px);max-width:56ch;line-height:1.5}
+
+/* top bar */
+.bar{display:flex;align-items:center;gap:8px 28px;padding-block:18px;position:relative;z-index:3}
+.bar .brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:23px;text-decoration:none;margin-inline-end:auto}
+.bar img{width:40px;height:40px}
+.bar nav{display:flex;gap:4px 28px}
+.bar nav a{font-weight:600;text-decoration:none;padding-block:10px}
+.bar nav a:hover{text-decoration:underline;text-decoration-thickness:2px}
+
+.find{display:flex;align-items:center;gap:14px;background:#fff8e8;border:3px solid var(--wine);border-radius:12px;margin-top:28px;padding:0 20px}
+.find:focus-within{outline:4px solid var(--ember);outline-offset:2px}
+.find svg{flex:none;width:26px;height:26px}
+.find input{flex:1;border:0;background:none;outline:none;font-size:clamp(18px,2vw,24px);font-weight:600;min-height:68px;color:var(--wine)}
+.find input::placeholder{color:#8a5a58;opacity:1}

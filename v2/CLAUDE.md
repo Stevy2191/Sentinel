@@ -85,7 +85,7 @@ cargo clippy --all-targets --locked -- -D warnings
 cargo test --locked                  # database tests skip without a database
 ./scripts/test-db.sh                 # all tests against a throwaway TimescaleDB (Docker)
 ./scripts/test-db.sh --prepare       # refresh .sqlx/ after changing a query or migration
-cd web && npm ci && npx tsc --noEmit && npx eslint src build e2e --max-warnings 0 && npx vitest run && npx vite build
+cd web && npm ci && npx tsc --noEmit && npx eslint src build e2e site --max-warnings 0 && npx vitest run && npx vite build
 cd web && npx playwright test        # browser tests; starts scripts/demo.sh (needs Docker and a build)
 ./scripts/demo.sh                    # look around: demo data on http://127.0.0.1:3199
 ```
@@ -121,6 +121,7 @@ Never run npm as root. Simulated SNMP devices: `docs/dev/simulated-devices.md`.
 | `crates/sentinel-agent` | Linux and Windows agent; footprint budget under 2 % CPU, 64 MB, ~10 MB binary |
 | `crates/sentinel-winapi` | Windows calls of the agent that have no safe wrapper; the only crate that may use `unsafe` (see `docs/dev/agent.md`) |
 | `web/` | React UI (see `docs/dev/web.md`); pages listed in `web/src/app/pages.ts`, kit in `web/src/ui` |
+| `web/site/` | The public website (GitHub Pages): home page and the wiki, made from `help/` (see `docs/dev/website.md`) |
 | `spikes/` | Throwaway experiments and their findings |
 | `docs/` | Plan and feature list (source of truth), phase plans in `docs/plans/`, page designs in `docs/mockups/`, developer notes in `docs/dev/` |
 

@@ -23,7 +23,7 @@ it to the README's Screenshots table and delete the preview.
 ## Checks
 
 ```
-cd web && npx tsc --noEmit && npx eslint src build e2e --max-warnings 0 && npx vitest run
+cd web && npx tsc --noEmit && npx eslint src build e2e site --max-warnings 0 && npx vitest run
 npx vite build && npx playwright test     # starts demo.sh itself
 ```
 
