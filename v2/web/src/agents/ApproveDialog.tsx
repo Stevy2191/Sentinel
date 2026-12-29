@@ -2,7 +2,6 @@ import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api/client'
 import { fieldError } from '../api/field-error'
-import { useStepUp } from '../auth/step-up'
 import { FormError } from '../feedback/FormError'
 import { folderPath, useFolders } from '../inventory/queries'
 import { Picker } from '../list/Picker'
@@ -19,7 +18,6 @@ const HOW = { token: 'its token was made for it', uuid: 'it is the same machine'
 export function ApproveDialog({ agent, asNew, onClose }: { agent: Agent; asNew?: boolean; onClose: () => void }) {
   const client = useQueryClient()
   const toast = useToast()
-  const guard = useStepUp()
   const folders = useFolders()
   const seems = agent.may_be
   const [place, setPlace] = useState<Place>(seems && !asNew ? 'same' : 'new')
@@ -28,7 +26,7 @@ export function ApproveDialog({ agent, asNew, onClose }: { agent: Agent; asNew?:
   const [host, setHost] = useState<Picked>()
   const at = place === 'same' ? seems?.host : place === 'other' ? host : undefined
   const save = useMutation({
-    mutationFn: () => guard(() => api('POST', `/agents/${agent.id}/approve`, place === 'new' ? { folder_id: Number(folder || folders.data?.[0]?.id), name: name.trim() } : { host_id: at?.id })),
+    mutationFn: () => api('POST', `/agents/${agent.id}/approve`, place === 'new' ? { folder_id: Number(folder || folders.data?.[0]?.id), name: name.trim() } : { host_id: at?.id }),
     onSuccess: async () => {
       toast.push({ kind: 'success', title: `${at?.name ?? name.trim()} is approved`, detail: 'It reports within a minute.' })
       await client.invalidateQueries()

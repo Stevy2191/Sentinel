@@ -101,8 +101,8 @@ pub async fn update(State(s): State<AppState>, user: Caller, ...) -> Result<...,
 | `PUT /users/{id}/access` | `{role_ids, scope: [folder ids]}` (`role_id` accepted for one) |
 | `GET`, `POST /users/invitations`; `DELETE /users/invitations/{id}` | invite with `{username, display_name, email, role_ids, scope}` |
 
-Reads need `users.manage`; changes also need a second step in the last
-`STEP_UP_SECONDS` (403 `mfa_step_up_required`).
+Reads need `users.manage`; changes also need a person: API
+tokens get 403.
 
 Rules (in `roles::Roles`):
 

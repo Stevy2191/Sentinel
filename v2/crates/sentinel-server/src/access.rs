@@ -249,8 +249,8 @@ pub enum TokenScope {
     /// What the owner can do, except managing users and settings and
     /// reading the audit log.
     Write,
-    /// Everything the owner can do (actions that need a fresh second step
-    /// still need a signed-in person).
+    /// Everything the owner can do (changing accounts, secrets and
+    /// settings still needs a signed-in person).
     Admin,
 }
 

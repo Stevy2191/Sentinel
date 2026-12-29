@@ -259,12 +259,6 @@ impl Microsoft {
         Ok(all)
     }
 
-    /// Whether this account is this person's.
-    pub async fn is_account_of(&self, user: i64, person: &Person) -> Result<bool, MicrosoftError> {
-        let mut conn = self.store.pool().acquire().await?;
-        Ok(db::is_user(&mut conn, user, &person.external_id).await?)
-    }
-
     /// Lets someone in by their groups, with an account that is made the
     /// first time. Every outcome is audited.
     pub async fn admit(&self, person: &Person, origin: &Origin) -> Result<Admitted, MicrosoftError> {

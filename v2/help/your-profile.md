@@ -70,8 +70,3 @@ one, and then change your password.
 Keys that let your scripts use Sentinel as you. Make, check and revoke your
 own here; see [API tokens](api-tokens.md). This part is there only if
 your role lets you **Use the API**.
-
-## Confirm it's you
-
-Changing how you sign in is sensitive, so Sentinel asks for your second
-step again if you last used it more than 5 minutes ago.

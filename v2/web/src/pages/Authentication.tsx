@@ -69,7 +69,7 @@ export function Authentication() {
                     <Fact name="Ways">Authenticator app or passkey</Fact>
                     <Fact name="Spare">10 recovery codes, each works once</Fact>
                     <Fact name="Lockout">5 wrong codes in a row, then 15 minutes</Fact>
-                    <Fact name="Asked again">Before changes to users, settings and passwords, after 5 minutes</Fact>
+                    <Fact name="Asked for">Once, when you sign in</Fact>
                   </Facts>
                 </Card>
                 <Card title="Staying signed in">

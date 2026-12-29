@@ -1,7 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import { api } from '../api/client'
-import { useStepUp } from '../auth/step-up'
 import { FormError } from '../feedback/FormError'
 import { NEWEST_LINE } from '../feedback/fun'
 import { helpPath } from '../help/data'
@@ -19,12 +18,11 @@ const LISTED = 8
 /** Whether there is a newer Sentinel, and what is new in it. */
 export function UpdateCard({ about, updates, away }: { about: AboutSentinel; updates: NonNullable<AboutSentinel['updates']>; away: boolean }) {
   const client = useQueryClient()
-  const guard = useStepUp()
   const fun = useFun()
   const refresh = () => client.invalidateQueries({ queryKey: ABOUT })
   const check = useMutation({ mutationFn: () => api<Found>('POST', '/system/updates/check'), onSuccess: refresh })
   const look = useMutation({
-    mutationFn: (on: boolean) => guard(() => api('PUT', '/settings', { changes: { 'updates.look': on } })),
+    mutationFn: (on: boolean) => api('PUT', '/settings', { changes: { 'updates.look': on } }),
     onSuccess: () => Promise.all([refresh(), client.invalidateQueries({ queryKey: ['settings'] })]),
   })
   if (!about.build)

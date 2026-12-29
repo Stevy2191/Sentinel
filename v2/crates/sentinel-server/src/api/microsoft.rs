@@ -14,15 +14,13 @@ use axum::http::{Extensions, HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
-use sentinel_store::audit::{AuditEvent, Outcome};
 use sentinel_store::microsoft::Group;
 use serde::{Deserialize, Serialize};
-use serde_json::json;
 use utoipa::ToSchema;
 
 use super::auth::{
-    self, Caller, CurrentUser, NextStep, SecondSteps, Stage, UserView, field_error, limited_sign_in,
-    load_session, start_session,
+    self, Caller, NextStep, SecondSteps, Stage, UserView, field_error, limited_sign_in, load_session,
+    start_session,
 };
 use super::security::ClientInfo;
 use super::{ApiError, ApiJson, AppState};
@@ -40,7 +38,6 @@ pub fn routes() -> Router<AppState> {
         .route("/options", get(options))
         .route("/microsoft", get(setup))
         .route("/microsoft/sign-in", post(sign_in))
-        .route("/microsoft/confirm", post(confirm))
         .route("/microsoft/test", post(test))
         .route("/microsoft/finish", post(finish))
         .route("/microsoft/groups", get(groups).post(add_group))
@@ -105,8 +102,6 @@ pub enum FinishView {
         /// What the account can use.
         second_steps: SecondSteps,
     },
-    /// The recent second step is recorded.
-    Confirmed,
     /// What a test found.
     Test(MicrosoftTest),
 }
@@ -128,8 +123,6 @@ pub struct MicrosoftTest {
     pub matched: Vec<String>,
     /// Microsoft said it asked for a second step (the `amr` claim).
     pub second_step: bool,
-    /// Microsoft said when they signed in (the `auth_time` claim).
-    pub time_known: bool,
 }
 
 /// A group in Entra and what its members get.
@@ -302,25 +295,6 @@ pub async fn sign_in(
     leave(&client, trip.map_err(for_everyone)?)
 }
 
-/// Starts "confirm it is you" with Microsoft, for accounts from there.
-/// Open `url` in a window of its own; `GET /api/v2/auth/mfa` tells when it
-/// is done (`recent`).
-#[utoipa::path(post, path = "/api/v2/auth/microsoft/confirm", tag = "auth",
-    responses((status = 200, body = TripView), (status = 401, body = super::ErrorBody),
-              (status = 404, description = "Not set up, or not a Microsoft account", body = super::ErrorBody)))]
-pub async fn confirm(
-    State(state): State<AppState>,
-    CurrentUser(session): CurrentUser,
-) -> Result<Response, ApiError> {
-    if session.user.source != "entra" {
-        return Err(ApiError::NotFound(
-            "This account does not sign in with Microsoft.".to_owned(),
-        ));
-    }
-    let trip = state.accounts.microsoft().begin(Purpose::Confirm).await;
-    leave(&session.client, trip.map_err(for_everyone)?)
-}
-
 /// Starts a test of the saved settings (administrators). Nobody is signed
 /// in by it.
 #[utoipa::path(post, path = "/api/v2/auth/microsoft/test", tag = "auth",
@@ -363,9 +337,6 @@ pub async fn finish(
     };
     let mut res = match purpose {
         Purpose::SignIn => finish_sign_in(&state, &headers, &client, person).await?,
-        Purpose::Confirm => {
-            finish_confirm(&state, &headers, &extensions, person.await.map_err(for_everyone)?).await?
-        }
         Purpose::Test => {
             finish_test(&state, &headers, &extensions, person.await.map_err(for_admins)?).await?
         }
@@ -401,14 +372,7 @@ async fn finish_sign_in(
     let agent = headers.get(USER_AGENT).and_then(|v| v.to_str().ok());
 
     let (stage, view) = if person.second_step || microsoft.vouches().await.map_err(for_everyone)? {
-        // A browser that is signed in at Microsoft comes back without a
-        // question; then sensitive actions ask again.
-        let stage = if person.is_recent() {
-            Stage::Full
-        } else {
-            Stage::Renewed
-        };
-        (stage, FinishView::SignedIn { user: (&user).into() })
+        (Stage::Full, FinishView::SignedIn { user: (&user).into() })
     } else {
         let (next, second_steps) = auth::next_step(state, user.id).await?;
         (
@@ -424,75 +388,6 @@ async fn finish_sign_in(
     let mut res = Json(view).into_response();
     res.headers_mut().append(SET_COOKIE, session);
     Ok(res)
-}
-
-async fn finish_confirm(
-    state: &AppState,
-    headers: &HeaderMap,
-    extensions: &Extensions,
-    person: Person,
-) -> Result<Response, ApiError> {
-    let (session, client) = load_session(headers, extensions, state).await?;
-    if session.mfa_pending {
-        return Err(ApiError::MfaRequired);
-    }
-    let microsoft = state.accounts.microsoft();
-    let same = microsoft
-        .is_account_of(session.user.id, &person)
-        .await
-        .map_err(for_everyone)?;
-    let why = if !same {
-        Some((
-            "other_account",
-            "That is another Microsoft account. Use the one you signed in with.",
-        ))
-    } else if !(person.second_step || microsoft.vouches().await.map_err(for_everyone)?) {
-        Some((
-            "no_second_step",
-            "Microsoft did not ask for a second step. Use your authenticator app or passkey for \
-             Sentinel instead.",
-        ))
-    } else if person.signed_in_ago.is_none() {
-        Some((
-            "no_time",
-            "Microsoft did not say when you signed in. An administrator has to add the auth_time \
-             claim to the application.",
-        ))
-    } else if !person.is_recent() {
-        Some((
-            "not_recent",
-            "Microsoft did not ask you to sign in again. Try again.",
-        ))
-    } else {
-        None
-    };
-    state
-        .store
-        .audit(
-            &sentinel_store::audit::Actor::user(session.user.id, &session.user.username),
-            &client.audit_origin(),
-            &AuditEvent {
-                action: "auth.mfa",
-                outcome: if why.is_none() {
-                    Outcome::Success
-                } else {
-                    Outcome::Failure
-                },
-                target: Some(("user", &session.user.id.to_string())),
-                detail: json!({ "method": "microsoft", "reason": why.map_or("ok", |(r, _)| r) }),
-            },
-        )
-        .await
-        .map_err(ApiError::internal)?;
-    if let Some((_, why)) = why {
-        return Err(ApiError::SignInRefused(why.to_owned()));
-    }
-    state
-        .store
-        .mark_session_mfa(session.id)
-        .await
-        .map_err(ApiError::internal)?;
-    Ok(Json(FinishView::Confirmed).into_response())
 }
 
 async fn finish_test(
@@ -522,7 +417,6 @@ async fn finish_test(
         too_many_groups: person.too_many_groups,
         matched: matched.into_iter().map(|g| g.name).collect(),
         second_step: person.second_step,
-        time_known: person.signed_in_ago.is_some(),
     }))
     .into_response())
 }
@@ -549,7 +443,7 @@ pub async fn add_group(
     ApiJson(body): ApiJson<MicrosoftGroupRequest>,
 ) -> Result<(StatusCode, Json<MicrosoftGroupView>), ApiError> {
     require_admin(&caller)?;
-    caller.require_recent_mfa()?;
+    caller.require_person()?;
     let g = state
         .accounts
         .microsoft()
@@ -571,7 +465,7 @@ pub async fn change_group(
     ApiJson(body): ApiJson<MicrosoftGroupRequest>,
 ) -> Result<Json<MicrosoftGroupView>, ApiError> {
     require_admin(&caller)?;
-    caller.require_recent_mfa()?;
+    caller.require_person()?;
     let g = state
         .accounts
         .microsoft()
@@ -592,7 +486,7 @@ pub async fn remove_group(
     Path(id): Path<i64>,
 ) -> Result<StatusCode, ApiError> {
     require_admin(&caller)?;
-    caller.require_recent_mfa()?;
+    caller.require_person()?;
     state
         .accounts
         .microsoft()

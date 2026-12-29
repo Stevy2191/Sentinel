@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use utoipa::ToSchema;
 
-use super::auth::{CurrentUser, RecentMfa, audit, field_error, idle_seconds};
+use super::auth::{CurrentUser, audit, field_error, idle_seconds};
 use super::{ApiError, ApiJson, AppState};
 use crate::accounts::mfa::{AuthenticatorChange, TotpSetup};
 use crate::accounts::preferences::{Preferences, PreferencesChange, PreferencesError};
@@ -148,19 +148,18 @@ pub async fn sign_out_others(
 }
 
 /// Starts adding an authenticator app, or replacing the one you have,
-/// which keeps working until the new one is confirmed. Needs a recent
-/// second step.
+/// which keeps working until the new one is confirmed.
 #[utoipa::path(
     post, path = "/api/v2/auth/authenticator", tag = "auth",
     responses(
         (status = 200, description = "A new secret to scan", body = TotpSetup),
         (status = 401, description = "Not signed in", body = super::ErrorBody),
-        (status = 403, description = "Pass the second step again first (`mfa_step_up_required`)", body = super::ErrorBody),
+              (status = 403, body = super::ErrorBody),
     )
 )]
 pub async fn authenticator_start(
     State(state): State<AppState>,
-    RecentMfa(session): RecentMfa,
+    CurrentUser(session): CurrentUser,
 ) -> Result<Json<TotpSetup>, ApiError> {
     state
         .accounts
@@ -193,13 +192,13 @@ pub struct AuthenticatorDone {
     responses(
         (status = 200, description = "The new app is in use; save any recovery codes", body = AuthenticatorDone),
         (status = 401, description = "Not signed in", body = super::ErrorBody),
-        (status = 403, description = "Pass the second step again first (`mfa_step_up_required`)", body = super::ErrorBody),
+              (status = 403, body = super::ErrorBody),
         (status = 422, description = "Wrong code", body = super::ErrorBody),
     )
 )]
 pub async fn authenticator_confirm(
     State(state): State<AppState>,
-    RecentMfa(session): RecentMfa,
+    CurrentUser(session): CurrentUser,
     ApiJson(body): ApiJson<AuthenticatorCode>,
 ) -> Result<Json<AuthenticatorDone>, ApiError> {
     match state

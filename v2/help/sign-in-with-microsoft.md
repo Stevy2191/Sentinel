@@ -32,9 +32,7 @@ registrations**:
    groups to Sentinel under **Enterprise applications** (groups inside
    those groups then do not count).
 6. Also under **Token configuration**, choose **Add optional claim**, then
-   **ID**, and add `auth_time`. With it, people can
-   [confirm with Microsoft](#confirming-a-sensitive-change).
-7. Add `amr` as well, so that Microsoft tells Sentinel when it asked for a
+   **ID**, and add `amr`, so that Microsoft tells Sentinel when it asked for a
    second step. If it is not in that list, open **Manifest** and add
    `{ "name": "amr", "essential": false }` to `idToken` under
    `optionalClaims`.
@@ -85,12 +83,6 @@ If your organization requires one from everybody but Microsoft does not
 tell, turn on **Microsoft always asks for a second step**. Do that only if
 it is true: Sentinel then believes it without checking.
 
-### Confirming a sensitive change
-
-Changes to users or settings ask you to confirm it is you. **Confirm with
-Microsoft** opens a small window where you sign in again; then the change
-goes on by itself.
-
 ## Staying signed in
 
 A Microsoft sign-in lasts 12 hours, or shorter with the idle timeout, so
@@ -111,7 +103,7 @@ years, use a local account.
 | **AADSTS7000222**, the secret has expired | Make a new secret at Microsoft and paste it into Sentinel |
 | You are in none of the groups | The person is in no group listed in Sentinel. **Test sign-in** shows the group IDs Microsoft sent |
 | In more groups than Microsoft lists | Choose **Groups assigned to the application** in step 5 |
-| Sentinel still asks for a code | Microsoft did not say that it asked for one. See step 7 |
+| Sentinel still asks for a code | Microsoft did not say that it asked for one. See step 6 |
 | The sign-in took too long | Come back within 15 minutes, in the same browser |
 
 Every try is in the [audit log](audit-log.md), with the reason.

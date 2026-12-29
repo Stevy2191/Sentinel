@@ -282,15 +282,12 @@ test('first-run setup, passkeys and your profile', async ({ page, context, brows
   await page.goto(`${base}/setup`)
   await expect(page).toHaveURL(`${base}/`)
 
-  // Nobody asks for a second step until there is one; the password confirms.
+  // Nobody asks for a second step until there is one, however long ago the sign-in was.
   await page.goto(`${base}/profile`)
   await expect(page.getByText('Your password alone signs you in.')).toBeVisible()
   sql("UPDATE sessions SET mfa_at = now() - interval '10 minutes'", join(dirname(fileURLToPath(import.meta.url)), SETUP_STATE))
   await page.getByRole('button', { name: 'Add', exact: true }).click()
   await page.getByRole('button', { name: 'Create a passkey' }).click()
-  const you = page.getByRole('dialog', { name: 'Confirm it’s you' })
-  await you.getByLabel('Your password').fill('quiet-otter-maps-the-harbor-42')
-  await you.getByRole('button', { name: 'Continue' }).click()
   const list = page.getByRole('dialog', { name: 'Recovery codes' }).getByRole('listitem')
   await expect(list).toHaveCount(10)
   const codes = await list.allInnerTexts()
@@ -355,16 +352,9 @@ test('first-run setup, passkeys and your profile', async ({ page, context, brows
   await expect(page.getByRole('button', { name: 'Replace' })).toBeVisible()
   await expect(page.getByText('9 left')).toBeVisible()
 
-  // Later on, Sentinel asks for the second step again first.
-  let asked = false
-  await page.route('**/api/v2/auth/mfa/recovery-codes', (r) => {
-    if (asked) return r.continue()
-    asked = true
-    return r.fulfill({ status: 403, json: { error: { code: 'mfa_step_up_required', message: 'Enter your code again.' } } })
-  })
+  // Later on, the sign-in still counts: nothing asks again.
+  sql("UPDATE sessions SET mfa_at = now() - interval '10 hours'", join(dirname(fileURLToPath(import.meta.url)), SETUP_STATE))
   await page.getByRole('button', { name: 'New codes' }).click()
-  const confirm = page.getByRole('dialog', { name: 'Confirm it’s you' })
-  await confirm.getByRole('button', { name: 'Use a passkey' }).click()
   await expect(page.getByRole('dialog', { name: 'New recovery codes' }).getByRole('listitem')).toHaveCount(10)
   await page.getByLabel('I saved these codes').check()
   await page.getByRole('button', { name: 'Done' }).click()

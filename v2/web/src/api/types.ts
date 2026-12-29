@@ -83,14 +83,8 @@ export interface MfaStatus {
   authenticator: boolean
   passkeys: number
   recovery_codes_left: number
-  /** Confirmed in the last few minutes. */
-  recent: boolean
-  /** Can confirm at Microsoft. */
-  microsoft: boolean
   /** Signing in asks for a second step. */
   required: boolean
-  /** Confirms with the password, as no second step is asked for. */
-  password: boolean
 }
 
 export interface Passkey {

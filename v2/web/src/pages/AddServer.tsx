@@ -9,7 +9,6 @@ import { installCommand, isProxmox, reachable, useAgents, wgetCommand, windowsCo
 import { api } from '../api/client'
 import { fieldError } from '../api/field-error'
 import { PageHeader } from '../app/PageHeader'
-import { useStepUp } from '../auth/step-up'
 import { FormError } from '../feedback/FormError'
 import { helpPath } from '../help/data'
 import type { Host } from '../host/host'
@@ -30,13 +29,12 @@ const SEVERAL = 50
  * asks what to watch. `back`: to the other things that can be added.
  * `on`: a host that is there already, and gets it. */
 export function AddServer({ back, on }: { back: string; on?: Host }) {
-  const guard = useStepUp()
   const folders = useFolders()
   const [folder, setFolder] = useState('')
   const [several, setSeveral] = useState(false)
   const folderId = on ? String(on.folder_id) : folder || String(folders.data?.[0]?.id ?? '')
   const make = useMutation({
-    mutationFn: () => guard(() => api<NewToken>('POST', '/agents/tokens', { name: several ? 'Add several servers' : on ? 'Install the agent' : 'Add a server', folder_id: Number(folderId), host_id: on?.id, max_uses: several ? SEVERAL : 1, hours: HOURS })),
+    mutationFn: () => api<NewToken>('POST', '/agents/tokens', { name: several ? 'Add several servers' : on ? 'Install the agent' : 'Add a server', folder_id: Number(folderId), host_id: on?.id, max_uses: several ? SEVERAL : 1, hours: HOURS }),
   })
   const made = make.data
   const agents = useAgents(made && 3_000).data

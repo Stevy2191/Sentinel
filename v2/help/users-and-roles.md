@@ -145,8 +145,6 @@ for both, so pick another one if you need to tell them apart.
   **Use the API**, their API tokens stop working too, until a role gives it
   back. Revoke them in **Admin > API tokens** to end them
   for good.
-- Changes to users and roles ask you to confirm with your second step if
-  you have not used it in the last few minutes.
 - People who manage users without being Administrators can only give
   grants they hold themselves, on the same host groups or fewer (never
   Administrator), only within their own sites, and cannot change an

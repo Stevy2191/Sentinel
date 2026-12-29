@@ -52,8 +52,7 @@ time, so a changed password alone is not noticed there.
 
 Passwords, keys and SNMP communities show as `••••••`. A line says **new secret** when
 only its password changed. **Show secrets** shows the text as the device has it. That
-needs the permission **See secrets in configurations**, which only Administrators have at first, and
-your second step. Each time is in the [audit log](audit-log.md).
+needs the permission **See secrets in configurations**, which only Administrators have at first. Each time is in the [audit log](audit-log.md).
 
 The copies are encrypted in the database, and in [backups](backups.md).
 

@@ -2,7 +2,6 @@ import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api/client'
 import { fieldError } from '../api/field-error'
-import { useStepUp } from '../auth/step-up'
 import { PrivateKey } from '../credentials/PrivateKey'
 import { TestCredential } from '../credentials/TestCredential'
 import { FormError } from '../feedback/FormError'
@@ -12,14 +11,13 @@ import { ownDraft, ownInput, type OwnCredential, type OwnDraft } from './own'
 /** One of your own credentials, or a new one. */
 export function OwnCredentialDialog({ credential, onClose }: { credential?: OwnCredential; onClose: () => void }) {
   const client = useQueryClient()
-  const guard = useStepUp()
   const toast = useToast()
   const [draft, setDraft] = useState(() => ownDraft(credential))
   const set = (part: Partial<OwnDraft>) => setDraft((d) => ({ ...d, ...part }))
   const input = ownInput(draft)
   const dirty = JSON.stringify(input) !== JSON.stringify(ownInput(ownDraft(credential)))
   const save = useMutation({
-    mutationFn: () => guard(() => (credential ? api('PUT', `/own-credentials/${credential.id}`, input) : api('POST', '/own-credentials', input))),
+    mutationFn: () => (credential ? api('PUT', `/own-credentials/${credential.id}`, input) : api('POST', '/own-credentials', input)),
     onSuccess: async () => {
       toast.push({ kind: 'success', title: 'Credential saved' })
       await client.invalidateQueries({ queryKey: ['own-credentials'] })

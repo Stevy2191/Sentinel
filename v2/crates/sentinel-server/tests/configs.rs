@@ -376,21 +376,13 @@ async fn copies_versions_and_secrets() -> Result<()> {
         (&json!(1), &json!("core-sw-01"))
     );
 
-    // With its passwords only after a second step, and never unseen.
+    // With its passwords too, and never unseen.
     let whole = format!("/api/v2/hosts/{core}/config/{v2}/original");
     let r = s.c.ok("POST", &whole, None).await?;
     assert!(r["text"].as_str().is_some_and(|t| t.contains("example-other")));
     let looked = "SELECT count(*) FROM audit_log WHERE action = 'configuration.secrets_shown'";
     assert_eq!(s.count(looked).await?, 1);
-    sqlx::query("UPDATE sessions SET mfa_at = now() - interval '1 hour'")
-        .execute(s.db.store.pool())
-        .await?;
-    let r = s.c.send("POST", &whole, None).await?;
-    assert_eq!(r.body["error"]["code"], "mfa_step_up_required", "{}", r.body);
     // Somebody without the permission does not get it at all, but sees the rest.
-    sqlx::query("UPDATE sessions SET mfa_at = now()")
-        .execute(s.db.store.pool())
-        .await?;
     sqlx::query("UPDATE user_roles SET role_id = (SELECT id FROM roles WHERE name = 'Viewer')")
         .execute(s.db.store.pool())
         .await?;
@@ -919,18 +911,9 @@ async fn own_credentials_are_for_their_owner_only() -> Result<()> {
     assert_eq!(r.body["error"]["code"], "unknown_device");
     assert_eq!(switch.seen().passwords, sent);
 
-    // Saying so asks for a fresh second step, and so does making one.
-    sqlx::query("UPDATE sessions SET mfa_at = now() - interval '1 day'")
-        .execute(s.db.store.pool())
-        .await?;
+    // The right key is a yes.
     let ask = json!({"host_id": core, "credential_id": theirs, "device_key": r.body["error"]["fields"]["fingerprint"]});
-    for (path, body) in [(format!("{OWN}/test"), ask), (OWN.to_owned(), radius("Another"))] {
-        let r = s.c.send("POST", &path, Some(body)).await?;
-        assert_eq!(r.body["error"]["code"], "mfa_step_up_required", "{}", r.body);
-    }
-    sqlx::query("UPDATE sessions SET mfa_at = now()")
-        .execute(s.db.store.pool())
-        .await?;
+    s.c.ok("POST", &format!("{OWN}/test"), Some(ask)).await?;
 
     // The audit log says that, and not which.
     let log: Vec<String> =

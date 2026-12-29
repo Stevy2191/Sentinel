@@ -7,7 +7,6 @@ import { browserName } from '../auth/browser-name'
 import { ChangePassword } from '../auth/ChangePassword'
 import { RecoveryCodes } from '../auth/RecoveryCodes'
 import { useMe } from '../auth/session'
-import { useStepUp } from '../auth/step-up'
 import { deviceName, passkeysSupported, registerPasskey } from '../auth/webauthn'
 import { ErrorState } from '../feedback/ErrorState'
 import { FormError } from '../feedback/FormError'
@@ -23,7 +22,6 @@ export function ProfileSecurity() {
   const { user } = useMe()
   const client = useQueryClient()
   const toast = useToast()
-  const guard = useStepUp()
   const [open, setOpen] = useState<Open>(null)
   const close = () => setOpen(null)
   // A dialog also says it closed when the recovery codes take its place.
@@ -45,7 +43,7 @@ export function ProfileSecurity() {
   const sessions = useQuery({ queryKey: [...KEY, 'sessions'], queryFn: ({ signal }) => api<Session[]>('GET', '/auth/sessions', undefined, signal) })
 
   const newCodes = useMutation({
-    mutationFn: () => guard(() => api<{ recovery_codes: string[] }>('POST', '/auth/mfa/recovery-codes')),
+    mutationFn: () => api<{ recovery_codes: string[] }>('POST', '/auth/mfa/recovery-codes'),
     onSuccess: (r) => {
       setOpen({ what: 'codes', codes: r.recovery_codes })
       void client.invalidateQueries({ queryKey: KEY })
@@ -169,9 +167,9 @@ export function ProfileSecurity() {
         size="sm"
       >
         <AuthenticatorSetup
-          start={() => guard(() => api('POST', '/auth/authenticator'))}
+          start={() => api('POST', '/auth/authenticator')}
           confirm={async (code) => {
-            const { recovery_codes } = await guard(() => api<{ recovery_codes: string[] | null }>('POST', '/auth/authenticator/confirm', { code }))
+            const { recovery_codes } = await api<{ recovery_codes: string[] | null }>('POST', '/auth/authenticator/confirm', { code })
             added('Authenticator app set up', recovery_codes, 'Use it from now on. Your recovery codes did not change.')
           }}
         />
@@ -206,9 +204,8 @@ function TextButton({ label, disabled, onClick, children }: { label: string; dis
 }
 
 function AddPasskey({ onDone }: { onDone: (codes: string[] | null) => void }) {
-  const guard = useStepUp()
   const [name, setName] = useState(() => deviceName())
-  const add = useMutation({ mutationFn: () => guard(() => registerPasskey(name.trim())), onSuccess: onDone })
+  const add = useMutation({ mutationFn: () => registerPasskey(name.trim()), onSuccess: onDone })
   return (
     <form
       onSubmit={(e) => {
@@ -228,8 +225,7 @@ function AddPasskey({ onDone }: { onDone: (codes: string[] | null) => void }) {
 }
 
 function RemovePasskey({ passkey, onClose, onDone }: { passkey: Passkey; onClose: () => void; onDone: () => void }) {
-  const guard = useStepUp()
-  const remove = useMutation({ mutationFn: () => guard(() => api('DELETE', `/auth/passkeys/${passkey.id}`)), onSuccess: onDone })
+  const remove = useMutation({ mutationFn: () => api('DELETE', `/auth/passkeys/${passkey.id}`), onSuccess: onDone })
   return (
     <Modal
       open

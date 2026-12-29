@@ -3,7 +3,7 @@
 //! and G4). Developer notes: `v2/docs/dev/config-backup.md`.
 //!
 //! Who sees a host sees its configuration with the secrets hidden. The text
-//! as the device has it needs `configs.view` and a recent second step.
+//! as the device has it needs `configs.view` and a person, not an API token.
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -459,7 +459,7 @@ pub async fn accept_key(
     ApiJson(body): ApiJson<AcceptKey>,
 ) -> Result<StatusCode, ApiError> {
     caller.require_all_sites(Permission::CredentialsManage)?;
-    caller.require_recent_mfa()?;
+    caller.require_person()?;
     let mut tx = state.store.pool().begin().await.map_err(ApiError::internal)?;
     host(&mut tx, &caller, id).await?;
     let before = ssh_keys::accept(&mut tx, id, &body.fingerprint)
@@ -603,7 +603,7 @@ pub async fn text(
 }
 
 /// A configuration as the device has it, with passwords and keys. Needs
-/// *See secrets in configurations* and a recent second step; the audit log
+/// *See secrets in configurations*; the audit log
 /// has who looked.
 #[utoipa::path(post, path = "/api/v2/hosts/{id}/config/{version}/original", tag = "configurations",
     params(("id" = i64, Path, description = "Host id"), ("version" = i64, Path, description = "Version id")),
@@ -617,7 +617,7 @@ pub async fn original(
     caller
         .require_on_host(&state.store, Permission::ConfigsView, id)
         .await?;
-    caller.require_recent_mfa()?;
+    caller.require_person()?;
     let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
     let one = one(&mut conn, id, version).await?;
     let keys = state.settings.key_ring();

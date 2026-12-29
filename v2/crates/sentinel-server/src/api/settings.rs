@@ -1,6 +1,6 @@
 //! `/api/v2/settings`: the server's settings, for the Settings and
 //! Authentication pages. Reading needs *Manage settings*; changing also
-//! needs a recent second step, and some settings an Administrator
+//! needs a person, not an API token, and some settings an Administrator
 //! (`SettingDef::admin_only`). A secret's value is never returned.
 //! Developer notes: `v2/docs/dev/configuration.md`.
 
@@ -113,7 +113,7 @@ pub async fn change(
     ApiJson(body): ApiJson<SettingsChange>,
 ) -> Result<Json<Vec<SettingView>>, ApiError> {
     caller.require(Permission::SettingsManage)?;
-    caller.require_recent_mfa()?;
+    caller.require_person()?;
     let mut changes = Vec::with_capacity(body.changes.len());
     for (key, value) in body.changes {
         let def =
@@ -149,7 +149,7 @@ pub async fn test_mail(
     if !caller.access.admin {
         return Err(ApiError::Forbidden);
     }
-    caller.require_recent_mfa()?;
+    caller.require_person()?;
     let email = Email {
         to: body.to.trim().to_owned(),
         subject: "Test from Sentinel".to_owned(),

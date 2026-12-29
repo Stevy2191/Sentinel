@@ -1,7 +1,7 @@
 //! `/api/v2/agents`: what people do with agents and install tokens (phase 5,
 //! B1). An agent that waits is on no site yet, and a token lets in servers, so
 //! both are for those who may change hosts on every site. Trusting and
-//! revoking need a recent second step. Developer notes: `v2/docs/dev/agent.md`.
+//! revoking need a person, not an API token. Developer notes: `v2/docs/dev/agent.md`.
 
 use std::collections::HashMap;
 
@@ -262,7 +262,7 @@ pub struct ApprovedView {
     pub host_id: i64,
 }
 
-/// Lets in an agent that waits. Needs a recent second step.
+/// Lets in an agent that waits.
 #[utoipa::path(post, path = "/api/v2/agents/{id}/approve", tag = "agents", request_body = ApproveRequest,
     params(("id" = i64, Path, description = "Agent id")),
     responses((status = 200, body = ApprovedView), (status = 403, body = super::ErrorBody),
@@ -275,7 +275,7 @@ pub async fn approve(
     ApiJson(body): ApiJson<ApproveRequest>,
 ) -> Result<Json<ApprovedView>, ApiError> {
     need(&caller)?;
-    caller.require_recent_mfa()?;
+    caller.require_person()?;
     let place = match (body.host_id, body.folder_id) {
         (Some(host), None) if body.name.is_none() => Place::Host(host),
         (None, Some(folder)) => Place::New {
@@ -300,8 +300,7 @@ pub async fn approve(
 
 /// Takes away an agent's trust, or turns away one that waits. Its next message
 /// is refused. The checks of its host that come from it are deleted, and a host
-/// that only the agent watched is pinged if it answers. Needs a recent second
-/// step.
+/// that only the agent watched is pinged if it answers.
 #[utoipa::path(post, path = "/api/v2/agents/{id}/revoke", tag = "agents",
     params(("id" = i64, Path, description = "Agent id")),
     responses((status = 204), (status = 403, body = super::ErrorBody),
@@ -312,7 +311,7 @@ pub async fn revoke(
     Path(id): Path<i64>,
 ) -> Result<StatusCode, ApiError> {
     need_for(&state, &caller, id).await?;
-    caller.require_recent_mfa()?;
+    caller.require_person()?;
     let host = Agents::new(state.store)
         .revoke(id, (&caller.actor(), &caller.origin()))
         .await
@@ -324,8 +323,7 @@ pub async fn revoke(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Has a trusted agent make a new key; it then waits for approval. Needs a
-/// recent second step.
+/// Has a trusted agent make a new key; it then waits for approval.
 #[utoipa::path(post, path = "/api/v2/agents/{id}/new-key", tag = "agents",
     params(("id" = i64, Path, description = "Agent id")),
     responses((status = 204), (status = 403, body = super::ErrorBody),
@@ -336,7 +334,7 @@ pub async fn new_key(
     Path(id): Path<i64>,
 ) -> Result<StatusCode, ApiError> {
     need_for(&state, &caller, id).await?;
-    caller.require_recent_mfa()?;
+    caller.require_person()?;
     Agents::new(state.store)
         .ask_new_key(id, (&caller.actor(), &caller.origin()))
         .await
@@ -363,7 +361,7 @@ pub struct UpdatesView {
 }
 
 /// Updates agents to the release that this server has: the first one alone, and
-/// the others when it came back. Needs a recent second step.
+/// the others when it came back.
 #[utoipa::path(post, path = "/api/v2/agents/update", tag = "agents", request_body = UpdateRequest,
     responses((status = 202, body = UpdatesView), (status = 403, body = super::ErrorBody),
               (status = 409, body = super::ErrorBody)))]
@@ -376,7 +374,7 @@ pub async fn update(
         Some([one]) => need_for(&state, &caller, *one).await?,
         _ => need(&caller)?,
     }
-    caller.require_recent_mfa()?;
+    caller.require_person()?;
     let ours = Ours::read(state.web_dir.as_deref()).await;
     let ours = ours.ok_or_else(|| ApiError::Conflict("This server has no agent to hand out.".to_owned()))?;
     let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
@@ -625,7 +623,7 @@ pub async fn tokens(
     Ok(Json(all.into_iter().map(Into::into).collect()))
 }
 
-/// Makes an install token. Needs a recent second step.
+/// Makes an install token.
 #[utoipa::path(post, path = "/api/v2/agents/tokens", tag = "agents", request_body = InstallTokenRequest,
     responses((status = 201, body = NewInstallToken), (status = 403, body = super::ErrorBody),
               (status = 422, body = super::ErrorBody)))]
@@ -636,7 +634,7 @@ pub async fn create_token(
     ApiJson(body): ApiJson<InstallTokenRequest>,
 ) -> Result<(StatusCode, Json<NewInstallToken>), ApiError> {
     need(&caller)?;
-    caller.require_recent_mfa()?;
+    caller.require_person()?;
     let wanted = tokens::Wanted {
         name: body.name,
         folder_id: body.folder_id,

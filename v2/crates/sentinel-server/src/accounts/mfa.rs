@@ -75,13 +75,6 @@ pub struct TotpSetup {
     pub otpauth_uri: String,
 }
 
-/// Whether the password confirms it is this person, before a sensitive
-/// action: only where Sentinel asks for no second step, or none is there
-/// yet (it was turned on while they were signed in).
-pub fn password_confirms(user: &User, status: &MfaStatus) -> bool {
-    user.source == "local" && (!user.second_step_required || !status.any())
-}
-
 /// Someone who sets up their first second step wants to be asked for it.
 /// Changes nothing when it is required already.
 pub(super) async fn require_from_now_on(
@@ -208,9 +201,8 @@ impl Accounts {
         Ok(Some(codes))
     }
 
-    /// Starts adding or replacing the authenticator app of a signed-in user
-    /// (the caller asks for a recent second step first). The current app
-    /// keeps working until [`Self::confirm_authenticator_change`].
+    /// Starts adding or replacing the authenticator app of a signed-in
+    /// user. The current app keeps working until [`Self::confirm_authenticator_change`].
     pub async fn begin_authenticator_change(&self, user: &User) -> Result<TotpSetup, AccountError> {
         let secret = Zeroizing::new(totp::new_secret().map_err(|e| AccountError::Random(e.to_string()))?);
         let sealed = self
@@ -354,7 +346,6 @@ impl Accounts {
     }
 
     /// Replaces the user's recovery codes (the old ones stop working).
-    /// Callers require a recent second step (step-up).
     pub async fn regenerate_recovery_codes(
         &self,
         user: &User,

@@ -126,18 +126,6 @@ good for the second step. An unfinished setup (`GET /setup` says
   Articles in the group "Hidden" of `help/index.json` are found only by search,
   and only with jokes on. The browser tests run with jokes off (`e2e/test.ts`).
 
-## Sensitive actions
-
-A request to an endpoint that takes `RecentMfa` goes through `useStepUp()`:
-
-```tsx
-const guard = useStepUp()
-useMutation({ mutationFn: () => guard(() => api('DELETE', `/auth/passkeys/${id}`)) })
-```
-
-When the server answers `mfa_step_up_required`, it asks for the second step
-(whichever the account has set up; the password if it needs none) in a dialog and sends the request again.
-
 ## Search
 
 `search/GlobalSearch.tsx` is the button in the top bar and the `/` and

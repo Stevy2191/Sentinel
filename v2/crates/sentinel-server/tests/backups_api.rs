@@ -196,28 +196,7 @@ async fn from_a_backup_to_a_restore() -> Result<()> {
     );
     let name = page["backups"][0]["name"].as_str().context("no name")?.to_owned();
 
-    // The file, only after a recent second step.
     let file = format!("/backups/{name}/file");
-    let age = |s: &Server, age: &'static str| {
-        let pool = s.state.store.pool().clone();
-        async move {
-            sqlx::query("UPDATE sessions SET mfa_at = now() - $1::text::interval")
-                .bind(age)
-                .execute(&pool)
-                .await
-        }
-    };
-    age(&s, "1 day").await?;
-    for (method, path) in [
-        ("GET", file.clone()),
-        ("GET", format!("/backups/{name}")),
-        ("POST", format!("/backups/{name}/restore")),
-    ] {
-        let (status, said) = s.send(method, &path, None).await?;
-        assert_eq!(status, StatusCode::FORBIDDEN, "{path}");
-        assert_eq!(said["error"]["code"], "mfa_step_up_required", "{path}");
-    }
-    age(&s, "0").await?;
     let (status, bytes) = s.raw("GET", &file, JSON, Body::empty()).await?;
     assert_eq!(status, StatusCode::OK);
     assert!(bytes.starts_with(b"SNTLBKUP"));
@@ -531,16 +510,7 @@ async fn the_button_makes_a_backup_and_asks_for_the_update() -> Result<()> {
     let (_, a) = s.send("GET", about, None).await?;
     assert_eq!(a["updates"]["button"], true, "{a}");
     assert!(a["updates"]["progress"].is_null(), "{a}");
-    sqlx::query("UPDATE sessions SET mfa_at = now() - INTERVAL '1 hour'")
-        .execute(s.state.store.pool())
-        .await?;
-    let (code, said) = s.send("POST", "/system/update", None).await?;
-    assert_eq!(said["error"]["code"], "mfa_step_up_required", "{code} {said}");
     assert!(!wanted.exists());
-
-    sqlx::query("UPDATE sessions SET mfa_at = now()")
-        .execute(s.state.store.pool())
-        .await?;
     let schema = s.state.store.schema_version().await?.context("migrated")?;
     assert!(!sentinel_server::backups::update::is_backed_up(
         s.desk.backups(),

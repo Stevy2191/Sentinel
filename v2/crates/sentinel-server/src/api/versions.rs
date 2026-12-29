@@ -119,12 +119,11 @@ pub struct RestoreRequest {
     pub based_on: String,
 }
 
-/// Goes back to a version. Needs a second step of the last 5 minutes, and a
-/// preview that still holds.
+/// Goes back to a version. Needs a preview that still holds.
 #[utoipa::path(post, path = "/api/v2/config-versions/{id}/restore", tag = "config versions",
     params(("id" = i64, Path, description = "Version")), request_body = RestoreRequest,
     responses((status = 200, body = RestorePlan),
-              (status = 403, description = "Pass the second step again first (`mfa_step_up_required`)", body = super::ErrorBody),
+              (status = 403, body = super::ErrorBody),
               (status = 404, body = super::ErrorBody),
               (status = 409, description = "Something changed since the preview", body = super::ErrorBody)))]
 pub async fn restore(
@@ -136,7 +135,7 @@ pub async fn restore(
     may(&caller)?;
     // A version can say where credentials may be used.
     caller.require_all_sites(Permission::CredentialsManage)?;
-    caller.require_recent_mfa()?;
+    caller.require_person()?;
     let who = Who {
         actor: &caller.actor(),
         origin: &caller.origin(),
@@ -217,11 +216,11 @@ pub async fn preview_import(
 }
 
 /// Imports a file: adds and changes what is in it, and removes nothing.
-/// Needs a second step of the last 5 minutes, and a preview that still holds.
+/// Needs a preview that still holds.
 #[utoipa::path(post, path = "/api/v2/config-versions/import", tag = "config versions",
     request_body = ImportRequest,
     responses((status = 200, body = ImportPlan),
-              (status = 403, description = "Pass the second step again first (`mfa_step_up_required`)", body = super::ErrorBody),
+              (status = 403, body = super::ErrorBody),
               (status = 409, description = "Something changed since the preview", body = super::ErrorBody)))]
 pub async fn import(
     State(state): State<AppState>,
@@ -231,7 +230,7 @@ pub async fn import(
     may(&caller)?;
     // A file can say which credentials a folder uses.
     caller.require_all_sites(Permission::CredentialsManage)?;
-    caller.require_recent_mfa()?;
+    caller.require_person()?;
     let who = Who {
         actor: &caller.actor(),
         origin: &caller.origin(),

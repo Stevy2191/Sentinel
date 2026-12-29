@@ -6,7 +6,6 @@ import { api } from '../api/client'
 import { fieldError } from '../api/field-error'
 import { ME_KEY } from '../api/query-client'
 import type { Me } from '../api/types'
-import { useStepUp } from '../auth/step-up'
 import { FormError } from '../feedback/FormError'
 import { MailFields } from '../settings/MailFields'
 import { useServerSettings, useSettingsForm, type ServerSetting } from '../settings/form'
@@ -37,13 +36,12 @@ export function AlertsStep() {
 }
 
 function ByEmail({ settings, email }: { settings: ServerSetting[]; email: string }) {
-  const guard = useStepUp()
   const { form, dirty, save } = useSettingsForm(settings)
   const [to, setTo] = useState(email)
   const test = useMutation({
     mutationFn: async () => {
       if (dirty) await save.mutateAsync()
-      await guard(() => api('POST', '/settings/test-mail', { to }))
+      await api('POST', '/settings/test-mail', { to })
     },
   })
   return (
@@ -63,12 +61,11 @@ function ByEmail({ settings, email }: { settings: ServerSetting[]; email: string
 }
 
 function ByChannel({ kind, email }: { kind: string; email: string }) {
-  const guard = useStepUp()
   const def = CHANNEL_KINDS[kind]
   const made = useRef<Made>({})
   const [values, setValues] = useState<Record<string, string>>({})
   const [address, setAddress] = useState(kind === 'webex' ? email : '')
-  const test = useMutation({ mutationFn: () => guard(() => connect(kind, values, address.trim(), made.current)) })
+  const test = useMutation({ mutationFn: () => connect(kind, values, address.trim(), made.current) })
   const outcome = useOutcome(test.data ?? null).data
   const error = (field: string) => fieldError(test.error, field)
   return (

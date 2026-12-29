@@ -137,7 +137,6 @@ function SecondStep({ steps, onDone, onRestart }: { steps: SecondSteps; onDone: 
       }
     >
       <SecondStepForm
-        path="/auth/mfa/verify"
         steps={steps}
         onDone={onDone}
         onError={(e) => {

@@ -25,7 +25,6 @@ use crate::microsoft::Microsoft;
 use crate::settings::{SettingDef, Settings};
 use address_limit::{AddressLimit, Attempt, Blocked, FAILURES, WINDOW};
 use breach::{BreachChecker, BreachStatus};
-use mfa::MfaCheck;
 use password::{HashError, Hasher, PasswordProblem, local_problems};
 
 /// Failed passwords in a row that lock an account.
@@ -344,38 +343,6 @@ impl Accounts {
         password: &SecretString,
         origin: &Origin,
     ) -> Result<PasswordSignIn, AccountError> {
-        self.check_password_for("auth.password", username, password, origin)
-            .await
-    }
-
-    /// Checks the password of someone who is signed in, to confirm it is
-    /// them, only where [`mfa::password_confirms`] says so. The same lockout
-    /// as at sign-in; the audit log has it as a second step.
-    pub async fn confirm_password(
-        &self,
-        user: &User,
-        password: &SecretString,
-        origin: &Origin,
-    ) -> Result<MfaCheck, AccountError> {
-        Ok(
-            match self
-                .check_password_for("auth.mfa", &user.username, password, origin)
-                .await?
-            {
-                PasswordSignIn::Ok(_) => MfaCheck::Ok,
-                PasswordSignIn::Failed | PasswordSignIn::Disabled => MfaCheck::Failed,
-                PasswordSignIn::Locked(seconds) => MfaCheck::Locked(seconds),
-            },
-        )
-    }
-
-    async fn check_password_for(
-        &self,
-        action: &'static str,
-        username: &str,
-        password: &SecretString,
-        origin: &Origin,
-    ) -> Result<PasswordSignIn, AccountError> {
         let username = username.trim();
         let connect = async || self.store.pool().acquire().await.map_err(StoreError::from);
         // No connection is kept while hashing or while another is taken for
@@ -400,7 +367,7 @@ impl Accounts {
                 name: shown.to_owned(),
             };
             self.audit_password(
-                action,
+                "auth.password",
                 &actor,
                 origin,
                 Outcome::Failure,
@@ -416,8 +383,15 @@ impl Accounts {
             // Same time as a wrong password, so a lockout does not show
             // that the name exists.
             self.hasher.verify_dummy(password).await?;
-            self.audit_password(action, &actor, origin, Outcome::Denied, "locked", json!({}))
-                .await?;
+            self.audit_password(
+                "auth.password",
+                &actor,
+                origin,
+                Outcome::Denied,
+                "locked",
+                json!({}),
+            )
+            .await?;
             return Ok(PasswordSignIn::Locked(seconds));
         }
         let stored = record.password_hash.unwrap_or_default();
@@ -431,7 +405,7 @@ impl Accounts {
             )
             .await?;
             self.audit_password(
-                action,
+                "auth.password",
                 &actor,
                 origin,
                 Outcome::Failure,
@@ -456,8 +430,15 @@ impl Accounts {
             return Ok(PasswordSignIn::Failed);
         }
         if user.disabled {
-            self.audit_password(action, &actor, origin, Outcome::Denied, "disabled", json!({}))
-                .await?;
+            self.audit_password(
+                "auth.password",
+                &actor,
+                origin,
+                Outcome::Denied,
+                "disabled",
+                json!({}),
+            )
+            .await?;
             return Ok(PasswordSignIn::Disabled);
         }
         if verified.needs_rehash {
@@ -465,8 +446,15 @@ impl Accounts {
             users::upgrade_password_hash(&mut *connect().await?, user.id, &stored, &new).await?;
         }
         users::record_sign_in(&mut *connect().await?, user.id).await?;
-        self.audit_password(action, &actor, origin, Outcome::Success, "password", json!({}))
-            .await?;
+        self.audit_password(
+            "auth.password",
+            &actor,
+            origin,
+            Outcome::Success,
+            "password",
+            json!({}),
+        )
+        .await?;
         Ok(PasswordSignIn::Ok(user))
     }
 

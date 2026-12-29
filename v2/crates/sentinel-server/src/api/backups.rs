@@ -1,7 +1,6 @@
 //! `/api/v2/backups`: the Backups page (phase 4, H2 and H3). For
-//! administrators only: a restore replaces everyone's accounts. Getting a
-//! file and restoring one need a recent second step. The backup key is not
-//! here, on purpose. Developer notes: `v2/docs/dev/backups.md`.
+//! administrators only: a restore replaces everyone's accounts. The backup key
+//! is not here, on purpose. Developer notes: `v2/docs/dev/backups.md`.
 
 use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, Extension, Path, Query, Request, State};
@@ -310,7 +309,7 @@ pub struct TestCopiesRequest {
 }
 
 /// Writes a small file where the copies would go with these settings, and
-/// removes it again. Needs a recent second step.
+/// removes it again.
 #[utoipa::path(post, path = "/api/v2/backups/copies/test", tag = "backups", request_body = TestCopiesRequest,
     responses((status = 204, description = "It works"), (status = 403, body = super::ErrorBody),
               (status = 409, description = "It does not, and why", body = super::ErrorBody),
@@ -322,7 +321,7 @@ pub async fn test_copies(
     ApiJson(req): ApiJson<TestCopiesRequest>,
 ) -> Result<StatusCode, ApiError> {
     let desk = desk(found, &caller)?;
-    caller.require_recent_mfa()?;
+    caller.require_person()?;
     let mut changes = Vec::new();
     for (key, value) in req.changes {
         let def = SettingDef::find(&key)
@@ -359,12 +358,11 @@ fn find(desk: &Desk, name: &str) -> Result<Kept, ApiError> {
         .ok_or_else(|| ApiError::NotFound("There is no backup of this name.".to_owned()))
 }
 
-/// One backup, for whoever may get it: needs a recent second step, like the
-/// file itself.
+/// One backup, for whoever may get it.
 #[utoipa::path(get, path = "/api/v2/backups/{name}", tag = "backups",
     params(("name" = String, Path, description = "Its file name")),
     responses((status = 200, body = BackupView), (status = 404, body = super::ErrorBody),
-              (status = 403, description = "Pass the second step again first (`mfa_step_up_required`)", body = super::ErrorBody)))]
+              (status = 403, body = super::ErrorBody)))]
 pub async fn details(
     State(state): State<AppState>,
     caller: Caller,
@@ -372,17 +370,17 @@ pub async fn details(
     Path(name): Path<String>,
 ) -> Result<Json<BackupView>, ApiError> {
     let desk = desk(found, &caller)?;
-    caller.require_recent_mfa()?;
+    caller.require_person()?;
     let kept = find(&desk, &name)?;
     Ok(Json(view(&desk, kept, &tried(&state).await?)))
 }
 
-/// The file, encrypted. Needs a recent second step.
+/// The file, encrypted.
 #[utoipa::path(get, path = "/api/v2/backups/{name}/file", tag = "backups",
     params(("name" = String, Path, description = "Its file name")),
     responses((status = 200, description = "The file", content_type = "application/octet-stream"),
               (status = 404, body = super::ErrorBody),
-              (status = 403, description = "Pass the second step again first (`mfa_step_up_required`)", body = super::ErrorBody)))]
+              (status = 403, body = super::ErrorBody)))]
 pub async fn download(
     caller: Caller,
     found: Found,
@@ -390,7 +388,7 @@ pub async fn download(
     req: Request,
 ) -> Result<Response, ApiError> {
     let desk = desk(found, &caller)?;
-    caller.require_recent_mfa()?;
+    caller.require_person()?;
     let kept = find(&desk, &name)?;
     let path = desk
         .backups()
@@ -426,14 +424,14 @@ pub async fn download(
 
 /// Starts a restore. When it succeeds the server starts anew and everybody
 /// signs in again; when it fails nothing has changed, and `GET /backups`
-/// says why. Needs a recent second step.
+/// says why.
 #[utoipa::path(post, path = "/api/v2/backups/{name}/restore", tag = "backups",
     params(("name" = String, Path, description = "Its file name")),
     responses((status = 202), (status = 404, body = super::ErrorBody), (status = 409, body = super::ErrorBody),
-              (status = 403, description = "Pass the second step again first (`mfa_step_up_required`)", body = super::ErrorBody)))]
+              (status = 403, body = super::ErrorBody)))]
 pub async fn restore(caller: Caller, found: Found, Path(name): Path<String>) -> Result<StatusCode, ApiError> {
     let desk = desk(found, &caller)?;
-    caller.require_recent_mfa()?;
+    caller.require_person()?;
     let path = desk
         .backups()
         .shelf()

@@ -28,7 +28,7 @@ Changes made within a few seconds of each other are one version.
    with who changed what.
 2. Press **Look** on the version you want. Sentinel tries it out and shows
    everything that would change. Nothing has changed yet.
-3. Press **Go back to this version** and confirm with your second step.
+3. Press **Go back to this version**.
 
 Going back makes a new version too, so you can undo it the same way. Each
 change it makes is in the [audit log](audit-log.md).

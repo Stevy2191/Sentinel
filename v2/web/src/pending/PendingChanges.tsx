@@ -3,7 +3,6 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { api, HELD, type HeldEvent } from '../api/client'
 import { objectText } from '../audit/audit'
 import { lines } from '../audit/details'
-import { useStepUp } from '../auth/step-up'
 import { ErrorState } from '../feedback/ErrorState'
 import { FormError } from '../feedback/FormError'
 import { Loading } from '../feedback/Loading'
@@ -41,7 +40,6 @@ export function PendingChanges() {
 
 function Review({ onClose }: { onClose: () => void }) {
   const [without, setWithout] = useState<number[]>([])
-  const guard = useStepUp()
   const toast = useToast()
   const client = useQueryClient()
   const all = usePending()
@@ -56,7 +54,7 @@ function Review({ onClose }: { onClose: () => void }) {
   })
   const refresh = () => client.invalidateQueries({ queryKey: PENDING })
   const activate = useMutation({
-    mutationFn: (p: PendingPlan) => guard(() => api('POST', '/pending-changes/activate', { ids: p.changes.map((c) => c.id), based_on: p.based_on })),
+    mutationFn: (p: PendingPlan) => api('POST', '/pending-changes/activate', { ids: p.changes.map((c) => c.id), based_on: p.based_on }),
     onSuccess: async () => {
       onClose()
       toast.push({ kind: 'success', title: 'The changes are live' })

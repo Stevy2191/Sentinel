@@ -1,5 +1,5 @@
 //! Passkey endpoints under `/api/v2/auth`: adding, listing and removing
-//! passkeys, using one as the second step (or step-up), and "Sign in with a
+//! passkeys, using one as the second step, and "Sign in with a
 //! passkey" without a user name. Each ceremony is two calls: `.../start`
 //! returns a `ceremony` id and the options for the browser's
 //! `navigator.credentials.create()` or `.get()`; `.../finish` takes the
@@ -18,8 +18,8 @@ use utoipa::ToSchema;
 use webauthn_rs::prelude::{PublicKeyCredential, RegisterPublicKeyCredential, Url};
 
 use super::auth::{
-    CurrentUser, LOCKED_CODE, MfaPending, RecentMfa, STEP_UP_SECONDS, SessionView, Stage, UserView,
-    field_error, finish_sign_in, limited_sign_in, load_session, start_session,
+    CurrentUser, LOCKED_CODE, MfaPending, SessionView, Stage, UserView, field_error, finish_sign_in,
+    limited_sign_in, load_session, start_session,
 };
 use super::security::{ClientInfo, normalize_origin};
 use super::{ApiError, ApiJson, AppState};
@@ -77,7 +77,7 @@ fn passkey_error(e: PasskeyError) -> ApiError {
 }
 
 /// Who may add a passkey: someone at sign-in whose account has no second
-/// step yet, or a signed-in user who passed the second step recently.
+/// step yet, or a signed-in user.
 struct Registrant {
     user: User,
     client: ClientInfo,
@@ -112,9 +112,6 @@ async fn registrant(
     }
     if session.user.must_change_password {
         return Err(ApiError::PasswordChangeRequired);
-    }
-    if !session.mfa_age_seconds.is_some_and(|age| age <= STEP_UP_SECONDS) {
-        return Err(ApiError::StepUpRequired);
     }
     Ok(Registrant {
         user: session.user,
@@ -190,13 +187,13 @@ pub async fn list(
 }
 
 /// Starts adding a passkey: at sign-in for an account with no second step
-/// yet, or later after a recent second step.
+/// yet, or later.
 #[utoipa::path(
     post, path = "/api/v2/auth/passkeys/register/start", tag = "auth",
     responses(
         (status = 200, description = "Options for `navigator.credentials.create()`", body = CeremonyView),
         (status = 401, description = "Not signed in", body = super::ErrorBody),
-        (status = 403, description = "Pass the second step again first (`mfa_step_up_required`)", body = super::ErrorBody),
+              (status = 403, body = super::ErrorBody),
         (status = 409, description = "Passkeys cannot work at this address, or a second step already exists at sign-in", body = super::ErrorBody),
     )
 )]
@@ -223,7 +220,7 @@ pub async fn register_start(
     responses(
         (status = 200, description = "Added; save any recovery codes", body = PasskeyAddedView),
         (status = 401, description = "Not signed in", body = super::ErrorBody),
-        (status = 403, description = "Pass the second step again first (`mfa_step_up_required`)", body = super::ErrorBody),
+              (status = 403, body = super::ErrorBody),
         (status = 409, description = "Already registered, or passkeys cannot work here", body = super::ErrorBody),
         (status = 422, description = "Bad name, or the answer did not verify", body = super::ErrorBody),
     )
@@ -264,22 +261,22 @@ pub async fn register_finish(
     Ok(res)
 }
 
-/// Removes a passkey. Needs a recent second step; the last second step of
-/// an account that needs one cannot be removed.
+/// Removes a passkey. The last second step of an account that
+/// needs one cannot be removed.
 #[utoipa::path(
     delete, path = "/api/v2/auth/passkeys/{id}", tag = "auth",
     params(("id" = i64, Path, description = "Passkey id")),
     responses(
         (status = 204, description = "Removed"),
         (status = 401, description = "Not signed in", body = super::ErrorBody),
-        (status = 403, description = "Pass the second step again first (`mfa_step_up_required`)", body = super::ErrorBody),
+              (status = 403, body = super::ErrorBody),
         (status = 404, description = "No such passkey", body = super::ErrorBody),
         (status = 409, description = "It is the account's only second step", body = super::ErrorBody),
     )
 )]
 pub async fn remove(
     State(state): State<AppState>,
-    RecentMfa(session): RecentMfa,
+    CurrentUser(session): CurrentUser,
     Path(id): Path<i64>,
 ) -> Result<StatusCode, ApiError> {
     state
@@ -290,29 +287,7 @@ pub async fn remove(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// The session a passkey check is for: one waiting for the second step,
-/// or a signed-in one stepping up.
-async fn checker(
-    state: &AppState,
-    headers: &HeaderMap,
-    extensions: &Extensions,
-) -> Result<(User, ClientInfo, Option<MfaPending>, i64), ApiError> {
-    let (session, client) = load_session(headers, extensions, state).await?;
-    if session.mfa_pending {
-        let pending = MfaPending {
-            user: session.user.clone(),
-            session_id: session.id,
-            client: client.clone(),
-        };
-        return Ok((session.user, client, Some(pending), session.id));
-    }
-    if session.user.must_change_password {
-        return Err(ApiError::PasswordChangeRequired);
-    }
-    Ok((session.user, client, None, session.id))
-}
-
-/// Starts a passkey check: the second sign-in step, or stepping up.
+/// Starts a passkey check, as the second sign-in step.
 #[utoipa::path(
     post, path = "/api/v2/auth/mfa/passkey/start", tag = "auth",
     responses(
@@ -324,21 +299,19 @@ async fn checker(
 )]
 pub async fn verify_start(
     State(state): State<AppState>,
-    headers: HeaderMap,
-    extensions: Extensions,
+    pending: MfaPending,
 ) -> Result<Json<CeremonyView>, ApiError> {
-    let (user, client, _, _) = checker(&state, &headers, &extensions).await?;
-    let origin = rp_origin(&state, &client).await?;
+    let origin = rp_origin(&state, &pending.client).await?;
     let (ceremony, options) = state
         .accounts
-        .passkey_verify_start(&user, &origin)
+        .passkey_verify_start(&pending.user, &origin)
         .await
         .map_err(passkey_error)?;
     Ok(Json(CeremonyView { ceremony, options }))
 }
 
-/// Finishes a passkey check. At sign-in the session becomes a full one (a
-/// new cookie is set); when stepping up, the step is recorded.
+/// Finishes a passkey check: the session becomes a full one (a new cookie is
+/// set).
 #[utoipa::path(
     post, path = "/api/v2/auth/mfa/passkey/finish", tag = "auth",
     request_body = PasskeyFinishRequest,
@@ -351,19 +324,18 @@ pub async fn verify_start(
 pub async fn verify_finish(
     State(state): State<AppState>,
     headers: HeaderMap,
-    extensions: Extensions,
+    pending: MfaPending,
     ApiJson(body): ApiJson<PasskeyFinishRequest>,
 ) -> Result<Response, ApiError> {
-    let (user, client, pending, session_id) = checker(&state, &headers, &extensions).await?;
-    let origin = rp_origin(&state, &client).await?;
+    let origin = rp_origin(&state, &pending.client).await?;
     match state
         .accounts
         .passkey_verify_finish(
-            &user,
+            &pending.user,
             &body.ceremony,
             &body.credential,
             &origin,
-            &client.audit_origin(),
+            &pending.client.audit_origin(),
         )
         .await
         .map_err(passkey_error)?
@@ -371,28 +343,20 @@ pub async fn verify_finish(
         MfaCheck::Ok => {}
         MfaCheck::Failed => return Err(passkey_error(PasskeyError::Rejected)),
         MfaCheck::Locked(_) => {
-            if pending.is_some() {
-                state
-                    .store
-                    .delete_session(session_id)
-                    .await
-                    .map_err(ApiError::internal)?;
-            }
+            state
+                .store
+                .delete_session(pending.session_id)
+                .await
+                .map_err(ApiError::internal)?;
             return Err(field_error("credential", LOCKED_CODE));
         }
     }
-    let mut res = Json(SessionView { user: (&user).into() }).into_response();
-    match &pending {
-        Some(pending) => {
-            let cookie = finish_sign_in(&state, pending, &headers).await?;
-            res.headers_mut().append(SET_COOKIE, cookie);
-        }
-        None => state
-            .store
-            .mark_session_mfa(session_id)
-            .await
-            .map_err(ApiError::internal)?,
-    }
+    let cookie = finish_sign_in(&state, &pending, &headers).await?;
+    let mut res = Json(SessionView {
+        user: (&pending.user).into(),
+    })
+    .into_response();
+    res.headers_mut().append(SET_COOKIE, cookie);
     Ok(res)
 }
 

@@ -243,13 +243,8 @@ async fn secrets_go_in_and_never_out() -> Result<()> {
         assert!(!said.contains(secret), "{secret}");
     }
 
-    // Changing asks for a fresh second step, looking does not.
-    sqlx::query("UPDATE sessions SET mfa_at = now() - INTERVAL '1 hour'")
-        .execute(db.store.pool())
-        .await?;
     let r = c.send("DELETE", &format!("{URL}/{legacy}"), None).await?;
-    assert_eq!(r.body["error"]["code"], "mfa_step_up_required");
-    assert_eq!(c.send("GET", URL, None).await?.status, StatusCode::OK);
+    assert!(r.status.is_success(), "{}", r.body);
     sqlx::query("UPDATE user_roles SET role_id = (SELECT id FROM roles WHERE name = 'Viewer')")
         .execute(db.store.pool())
         .await?;
@@ -579,15 +574,7 @@ async fn a_credential_is_tried_on_a_device() -> Result<()> {
     assert_eq!(logged.len(), 4);
     assert!(logged.iter().all(|(_, d)| !d.contains("site-ro")));
 
-    // One that is typed in asks for a fresh second step, a saved one does
-    // not; and it is not for everyone.
-    sqlx::query("UPDATE sessions SET mfa_at = now() - INTERVAL '1 hour'")
-        .execute(db.store.pool())
-        .await?;
-    let typed = json!({"host_id": sw, "credential": new("site-ro", hq)});
-    let r = c.send("POST", TEST, Some(typed)).await?;
-    assert_eq!(r.body["error"]["code"], "mfa_step_up_required");
-    assert_eq!(c.ok("POST", TEST, Some(saved.clone())).await?["ok"], true);
+    // It is not for everyone.
     sqlx::query("UPDATE user_roles SET role_id = (SELECT id FROM roles WHERE name = 'Viewer')")
         .execute(db.store.pool())
         .await?;

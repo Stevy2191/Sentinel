@@ -303,7 +303,7 @@ impl Accounts {
         Ok(())
     }
 
-    /// Starts a passkey check for a known user (second step or step-up).
+    /// Starts a passkey check for a known user (second step).
     pub async fn passkey_verify_start(
         &self,
         user: &User,

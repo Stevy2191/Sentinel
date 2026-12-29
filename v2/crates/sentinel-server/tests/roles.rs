@@ -434,21 +434,6 @@ async fn there_is_always_an_administrator() -> Result<()> {
         )
         .await?;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
-
-    // Changes need a recent second step.
-    let mut s = sign_in(&state, "second").await?;
-    sqlx::query("UPDATE sessions SET mfa_at = now() - interval '1 day'")
-        .execute(state.store.pool())
-        .await?;
-    let r = s
-        .send(
-            "PUT",
-            &format!("/api/v2/users/{noc_id}/access"),
-            Some(json!({"role_id": 3})),
-        )
-        .await?;
-    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
-    assert_eq!(r.body["error"]["code"], "mfa_step_up_required");
     Ok(())
 }
 

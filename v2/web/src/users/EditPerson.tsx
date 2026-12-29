@@ -6,7 +6,6 @@ import { fieldError } from '../api/field-error'
 import { NewPassword } from '../auth/NewPassword'
 import { longEnough } from '../auth/password'
 import { useMe } from '../auth/session'
-import { useStepUp } from '../auth/step-up'
 import { FormError } from '../feedback/FormError'
 import { useFolders } from '../inventory/queries'
 import { Button, Checkbox, Modal, TextInput, useToast } from '../ui'
@@ -25,7 +24,6 @@ interface EditPersonProps {
 /** Someone's details, roles and sites, and help when they cannot sign in. */
 export function EditPerson({ person, roles, onClose, onPassword, onSecondStep }: EditPersonProps) {
   const client = useQueryClient()
-  const guard = useStepUp()
   const folders = useFolders()
   const own = useMe().user.id === person.id
   const local = person.source === 'local'
@@ -50,8 +48,8 @@ export function EditPerson({ person, roles, onClose, onPassword, onSecondStep }:
   const save = useMutation({
     mutationFn: async () => {
       if (name !== person.display_name || email !== (person.email ?? '') || disabled !== person.disabled || secondStep !== person.second_step_required)
-        await guard(() => api('PUT', `/users/${person.id}`, { display_name: name, email, disabled, ...(local && { second_step_required: secondStep }) }))
-      if (newAccess) await guard(() => api('PUT', `/users/${person.id}/access`, wanted))
+        await api('PUT', `/users/${person.id}`, { display_name: name, email, disabled, ...(local && { second_step_required: secondStep }) })
+      if (newAccess) await api('PUT', `/users/${person.id}/access`, wanted)
     },
     onSuccess: async () => {
       // Changing one's own access ends one's session: the page then asks to sign in.
@@ -142,11 +140,10 @@ export function EditPerson({ person, roles, onClose, onPassword, onSecondStep }:
 /** A new first password for someone. */
 export function PasswordDialog({ person, onClose }: { person: Person; onClose: () => void }) {
   const client = useQueryClient()
-  const guard = useStepUp()
   const toast = useToast()
   const [password, setPassword] = useState('')
   const save = useMutation({
-    mutationFn: () => guard(() => api('POST', `/users/${person.id}/password`, { password })),
+    mutationFn: () => api('POST', `/users/${person.id}/password`, { password }),
     onSuccess: async () => {
       await client.invalidateQueries({ queryKey: ['users'] })
       onClose()
@@ -185,10 +182,9 @@ export function PasswordDialog({ person, onClose }: { person: Person; onClose: (
 
 export function DeletePerson({ person, onClose }: { person: Person; onClose: () => void }) {
   const client = useQueryClient()
-  const guard = useStepUp()
   const toast = useToast()
   const remove = useMutation({
-    mutationFn: () => guard(() => api('DELETE', `/users/${person.id}`)),
+    mutationFn: () => api('DELETE', `/users/${person.id}`),
     onSuccess: async () => {
       await Promise.all(['users', 'roles'].map((key) => client.invalidateQueries({ queryKey: [key] })))
       onClose()
@@ -204,9 +200,8 @@ export function DeletePerson({ person, onClose }: { person: Person; onClose: () 
 
 export function SecondStepDialog({ person, onClose }: { person: Person; onClose: () => void }) {
   const client = useQueryClient()
-  const guard = useStepUp()
   const reset = useMutation({
-    mutationFn: () => guard(() => api('POST', `/users/${person.id}/second-step/reset`)),
+    mutationFn: () => api('POST', `/users/${person.id}/second-step/reset`),
     onSuccess: async () => {
       await client.invalidateQueries({ queryKey: ['users'] })
       onClose()

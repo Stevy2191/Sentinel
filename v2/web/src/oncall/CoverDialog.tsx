@@ -2,7 +2,6 @@ import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api/client'
 import { fieldError } from '../api/field-error'
-import { useStepUp } from '../auth/step-up'
 import { FormError } from '../feedback/FormError'
 import { Time } from '../time/Time'
 import { useTimeZone } from '../time/useTimeZone'
@@ -14,7 +13,6 @@ import type { Rotation } from './on-call'
 /** Someone takes over for a while, such as during a vacation. */
 export function CoverDialog({ rotation, group, onClose }: { rotation: Rotation; group: UserGroup | undefined; onClose: () => void }) {
   const client = useQueryClient()
-  const guard = useStepUp()
   const zone = useTimeZone()
   const people = group?.members.filter((m) => !m.disabled) ?? []
   const [who, setWho] = useState(String(people[0]?.id ?? ''))
@@ -22,13 +20,13 @@ export function CoverDialog({ rotation, group, onClose }: { rotation: Rotation; 
   const [ends, setEnds] = useState(() => toZoned(new Date(Date.now() + 86_400_000).toISOString(), zone))
   const refresh = () => client.invalidateQueries({ queryKey: ['on-call'] })
   const save = useMutation({
-    mutationFn: () => guard(() => api('POST', `/on-call/${rotation.group_id}/covers`, { user_id: Number(who), starts_at: fromZoned(starts, zone) ?? '', ends_at: fromZoned(ends, zone) ?? '' })),
+    mutationFn: () => api('POST', `/on-call/${rotation.group_id}/covers`, { user_id: Number(who), starts_at: fromZoned(starts, zone) ?? '', ends_at: fromZoned(ends, zone) ?? '' }),
     onSuccess: async () => {
       await refresh()
       onClose()
     },
   })
-  const remove = useMutation({ mutationFn: (id: number) => guard(() => api('DELETE', `/on-call/covers/${id}`)), onSuccess: refresh })
+  const remove = useMutation({ mutationFn: (id: number) => api('DELETE', `/on-call/covers/${id}`), onSuccess: refresh })
   return (
     <Modal
       open

@@ -509,14 +509,8 @@ async fn user_managers_cannot_redirect_the_alerts_of_someone_above_them() -> Res
         let r = l.send(method, &path, body).await?;
         assert_eq!(r.status, StatusCode::FORBIDDEN, "{method} {path}: {}", r.body);
     }
-    let r = l.send("POST", &of(junior), Some(media.clone())).await?;
-    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
-    // Like changing the account, it needs a recent second step.
-    sqlx::query("UPDATE sessions SET mfa_at = now() - interval '1 day'")
-        .execute(state.store.pool())
-        .await?;
     let r = l.send("POST", &of(junior), Some(media)).await?;
-    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
     Ok(())
 }
 

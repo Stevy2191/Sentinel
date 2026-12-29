@@ -425,7 +425,7 @@ pub async fn preview_template(
 /// Channels hold secrets and decide where alerts go.
 fn may_change_channels(caller: &Caller) -> Result<(), ApiError> {
     may_manage(caller)?;
-    caller.require_recent_mfa()
+    caller.require_person()
 }
 
 /// One channel with its settings; secrets are never shown.

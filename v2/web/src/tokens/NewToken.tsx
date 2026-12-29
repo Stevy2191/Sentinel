@@ -2,7 +2,6 @@ import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api/client'
 import { fieldError } from '../api/field-error'
-import { useStepUp } from '../auth/step-up'
 import { FormError } from '../feedback/FormError'
 import { ShownOnce } from '../feedback/ShownOnce'
 import { Button, Modal, Select, TextInput } from '../ui'
@@ -11,12 +10,11 @@ import { SCOPES, type TokenScope } from './tokens'
 /** Makes a token, then shows it this once. */
 export function NewToken({ onClose }: { onClose: () => void }) {
   const client = useQueryClient()
-  const guard = useStepUp()
   const [name, setName] = useState('')
   const [scope, setScope] = useState<TokenScope>('read')
   const [days, setDays] = useState('90')
   const make = useMutation({
-    mutationFn: () => guard(() => api<{ token: string }>('POST', '/tokens', { name, scope, expires_in_days: Number(days) })),
+    mutationFn: () => api<{ token: string }>('POST', '/tokens', { name, scope, expires_in_days: Number(days) }),
     onSuccess: () => client.invalidateQueries({ queryKey: ['tokens'] }),
     // The token is a secret: it goes when the dialog does.
     gcTime: 0,

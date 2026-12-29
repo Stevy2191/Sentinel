@@ -119,7 +119,7 @@ phase 4 plan is written.
 - Flows are matched to a port when they arrive and stored with the port's id,
   not looked up later by number.
 - AI assistants act as the person they belong to, through the same API and
-  permissions. API tokens cannot pass a fresh MFA check today, which is right:
+  permissions. API tokens are refused for sensitive changes today (`require_person`), which is right:
   approving stays with a person in the browser.
 
 **7. Events**

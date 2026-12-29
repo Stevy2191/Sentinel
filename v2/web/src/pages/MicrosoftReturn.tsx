@@ -26,7 +26,7 @@ export function MicrosoftReturn() {
       else if (r.result === 'second_step') {
         const next = takeNext()
         await navigate(next === null ? '/login' : `/login?next=${encodeURIComponent(next)}`, { replace: true, state: { next: r.next, second_steps: r.second_steps } })
-      } else if (r.result === 'confirmed') window.close()
+      }
     },
   })
   const started = useRef(false)
@@ -48,13 +48,6 @@ export function MicrosoftReturn() {
             </Link>
           </p>
         </div>
-      </AuthLayout>
-    )
-  }
-  if (finish.data?.result === 'confirmed') {
-    return (
-      <AuthLayout title="Confirmed">
-        <p className="text-sm">You can close this window and go on where you were.</p>
       </AuthLayout>
     )
   }
@@ -84,7 +77,6 @@ function TestResult({ test }: { test: MicrosoftTest }) {
         <Row name="Second step">
           {test.second_step ? <Good>Microsoft asked for one, so Sentinel does not</Good> : <Bad>Microsoft did not say it asked for one, so Sentinel asks for its own. Add the optional claim “amr” at Microsoft if it does ask.</Bad>}
         </Row>
-        <Row name="Sensitive changes">{test.time_known ? <Good>Can be confirmed with Microsoft</Good> : <Bad>Cannot be confirmed with Microsoft: add the optional claim “auth_time” there.</Bad>}</Row>
         <Row name="Your groups">
           {test.groups.length > 0 ? (
             <ul className="max-h-60 space-y-1 overflow-y-auto font-mono text-xs">

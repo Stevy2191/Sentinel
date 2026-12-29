@@ -11,10 +11,9 @@ export interface MicrosoftTest {
   too_many_groups: boolean
   matched: string[]
   second_step: boolean
-  time_known: boolean
 }
 
-export type MicrosoftResult = { result: 'signed_in' } | ({ result: 'second_step' } & SignInAnswer) | { result: 'confirmed' } | ({ result: 'test' } & MicrosoftTest)
+export type MicrosoftResult = { result: 'signed_in' } | ({ result: 'second_step' } & SignInAnswer) | ({ result: 'test' } & MicrosoftTest)
 
 const NEXT = 'sentinel.after-microsoft'
 

@@ -2,8 +2,7 @@
 
 **Admin > Settings** has everything about the server itself on one page.
 Change what you need and choose **Save** at the top; either everything is
-saved or, if a value is wrong, nothing. Saving asks for your second step
-if you have not used it in the last few minutes. Changes work at once,
+saved or, if a value is wrong, nothing. Changes work at once,
 without a restart.
 
 It needs the **Manage settings** permission. The mail server and the

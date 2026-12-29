@@ -32,7 +32,7 @@ Code: `backups/update.rs`, `deploy/update.sh`, `setup.sh --updates on|off`,
 Sentinel's container may not touch Docker: whoever has the Docker socket is root on
 the host. So the two sides leave each other files in the volume of the backups:
 
-1. `POST /system/update` (Administrator, recent second step) makes a full backup
+1. `POST /system/update` (Administrator) makes a full backup
    with the reason `update`, writes `sentinel.update` in the audit log, and creates
    `update-wanted`.
 2. `sentinel-update.path` (systemd, on the host) sees that file and runs

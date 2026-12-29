@@ -46,7 +46,7 @@ People with `api.use` (`Access::may_have_tokens`). Administrators have it
 like every permission; no other built-in role does, so API access is off
 until someone turns it on in a role. For everyone else:
 
-- `POST /tokens` is 403 `forbidden`, before any second step is asked for.
+- `POST /tokens` is 403 `forbidden`.
 - Tokens they made under an earlier role are refused for everything,
   reading included. They are not revoked: like a turned-off owner's, they
   work again if the role comes back before they expire. An administrator
@@ -70,9 +70,9 @@ for 30 days (`microsoft-sign-in.md`).
 | `admin` | owner's | owner's |
 
 The site scope is always the owner's. Role or scope changes, disabling the
-owner, and revoking apply to the next request. `Caller::require_recent_mfa`
-refuses tokens (403 `forbidden`), so step-up actions (user and role
-changes, making tokens) need a person.
+owner, and revoking apply to the next request. `Caller::require_person`
+refuses tokens (403 `forbidden`), so changes of users, roles and secrets,
+and making tokens, need a person.
 
 The CSRF layer lets requests without `Origin`/`Sec-Fetch-Site` through
 (scripts); that is safe because such requests carry a bearer token, and
@@ -85,7 +85,7 @@ which Sentinel never allows.
 | --- | --- | --- |
 | `GET /tokens` | anyone signed in, or a token | own tokens |
 | `GET /tokens?all=true` | administrators | everyone's (with `username`) |
-| `POST /tokens` | someone who may have tokens, in a session with a recent second step | `{name, scope, expires_in_days}` → 201 `{token, ...}` |
+| `POST /tokens` | someone who may have tokens, in a session | `{name, scope, expires_in_days}` → 201 `{token, ...}` |
 | `DELETE /tokens/{id}` | owner, administrators; a token only itself | 204; someone else's is 404 |
 
 ## The pages

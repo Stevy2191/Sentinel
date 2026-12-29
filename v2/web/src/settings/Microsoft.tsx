@@ -4,7 +4,6 @@ import { Link } from 'react-router'
 import { api } from '../api/client'
 import { fieldError } from '../api/field-error'
 import { goToMicrosoft } from '../auth/microsoft'
-import { useStepUp } from '../auth/step-up'
 import { Confirm } from '../feedback/Confirm'
 import { ErrorState } from '../feedback/ErrorState'
 import { FormError } from '../feedback/FormError'
@@ -157,7 +156,6 @@ export function MicrosoftGroupDialog({ group, onClose }: { group: MicrosoftGroup
 
 function GroupForm({ group, roles, onClose }: { group: MicrosoftGroup | null; roles: Role[]; onClose: () => void }) {
   const client = useQueryClient()
-  const guard = useStepUp()
   const folders = useFolders()
   const [name, setName] = useState(group?.name ?? '')
   const [object, setObject] = useState(group?.object_id ?? '')
@@ -172,11 +170,11 @@ function GroupForm({ group, roles, onClose }: { group: MicrosoftGroup | null; ro
   const save = useMutation({
     mutationFn: () => {
       const body = { name, object_id: object, ...accessBody(access, roles, folders.data ?? []) }
-      return guard(() => (group ? api('PUT', `/auth/microsoft/groups/${group.id}`, body) : api('POST', '/auth/microsoft/groups', body)))
+      return group ? api('PUT', `/auth/microsoft/groups/${group.id}`, body) : api('POST', '/auth/microsoft/groups', body)
     },
     onSuccess: done,
   })
-  const remove = useMutation({ mutationFn: () => guard(() => api('DELETE', `/auth/microsoft/groups/${group?.id}`)), onSuccess: done })
+  const remove = useMutation({ mutationFn: () => api('DELETE', `/auth/microsoft/groups/${group?.id}`), onSuccess: done })
   if (removing) {
     return (
       <Confirm title={`Remove ${group?.name}?`} action="Remove group" busy={remove.isPending} error={remove.error} onConfirm={() => remove.mutate()} onClose={onClose}>

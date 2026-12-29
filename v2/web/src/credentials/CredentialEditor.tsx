@@ -4,7 +4,6 @@ import { Link } from 'react-router'
 import { Choose } from '../alerts/Choose'
 import { api } from '../api/client'
 import { fieldError } from '../api/field-error'
-import { useStepUp } from '../auth/step-up'
 import { Confirm } from '../feedback/Confirm'
 import { FormError } from '../feedback/FormError'
 import { UnsavedGuard } from '../feedback/UnsavedGuard'
@@ -29,7 +28,6 @@ interface Props {
 /** A credential, or a new one. Its secrets go in and never come out. */
 export function CredentialEditor({ credential, onSaved, onGone, inDialog }: Props) {
   const client = useQueryClient()
-  const guard = useStepUp()
   const toast = useToast()
   const [start, setStart] = useState(() => credentialDraft(credential))
   const [draft, setDraft] = useState(start)
@@ -38,7 +36,7 @@ export function CredentialEditor({ credential, onSaved, onGone, inDialog }: Prop
   const input = credentialInput(draft)
   const dirty = JSON.stringify(input) !== JSON.stringify(credentialInput(start))
   const save = useMutation({
-    mutationFn: () => guard(() => (credential ? api<Credential>('PUT', `/credentials/${credential.id}`, input) : api<Credential>('POST', '/credentials', input))),
+    mutationFn: () => (credential ? api<Credential>('PUT', `/credentials/${credential.id}`, input) : api<Credential>('POST', '/credentials', input)),
     onSuccess: async (saved) => {
       const now = credentialDraft(saved)
       setStart(now)
@@ -49,7 +47,7 @@ export function CredentialEditor({ credential, onSaved, onGone, inDialog }: Prop
     },
   })
   const remove = useMutation({
-    mutationFn: () => guard(() => api('DELETE', `/credentials/${credential?.id}`)),
+    mutationFn: () => api('DELETE', `/credentials/${credential?.id}`),
     onSuccess: async () => {
       setStart(draft)
       onGone()

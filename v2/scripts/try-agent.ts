@@ -53,13 +53,6 @@ const c = new Client()
 await c.call('POST', '/setup/account', { code, ...DEMO_USER })
 const { secret } = await c.call<{ secret: string }>('POST', '/auth/authenticator')
 await c.call('POST', '/auth/authenticator/confirm', { code: totp(secret) })
-let confirmed = Date.now()
-/** The second step lasts 5 minutes, and each code works once. */
-async function confirm() {
-  if (Date.now() - confirmed < 60_000) return
-  await c.call('POST', '/auth/mfa/step-up', { code: totp(secret) })
-  confirmed = Date.now()
-}
 await c.call('POST', '/setup/basics', { server_name: 'Trial', time_zone: 'America/Chicago' })
 await c.call('POST', '/setup/finish')
 
@@ -182,7 +175,6 @@ async function updates(sh: Shell, id: number, bad: boolean) {
   const before = sh('sha256sum /usr/bin/sentinel-agent')
   hand('good')
   await until('a new release is there', (a) => a.update === 'available')
-  await confirm()
   await c.call('POST', '/agents/update', { agents: [id] })
   await until('it is updated', (a) => a.update === 'current')
   const after = sh('sha256sum /usr/bin/sentinel-agent')
@@ -191,7 +183,6 @@ async function updates(sh: Shell, id: number, bad: boolean) {
   if (!bad) return
   hand('bad')
   await until('another release is there', (a) => a.update === 'available')
-  await confirm()
   await c.call('POST', '/agents/update', { agents: [id] })
   await until('it went back', (a) => a.update === 'failed')
   expect('the program from before', sh('sha256sum /usr/bin/sentinel-agent') === after, '')
@@ -211,7 +202,6 @@ for (const system of wanted) {
       sh('systemctl daemon-reload && systemctl enable --now sentinel-agent')
     }
     const ask = { name: `Trial ${system}`, folder_id: 1, max_uses: 1, hours: 1 }
-    await confirm()
     const { token } = await c.call<{ token: string }>('POST', '/agents/tokens', ask)
     const get = `if command -v curl > /dev/null; then curl -fsS --noproxy '*' ${BASE_URL}/install.sh; else wget -qO- ${BASE_URL}/install.sh; fi`
     const said = sh(`${get} | sh -s -- --token ${token}`)

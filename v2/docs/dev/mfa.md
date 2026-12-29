@@ -23,7 +23,7 @@ Microsoft accounts ignore it (`microsoft-sign-in.md`).
    `next: "mfa"` (an authenticator or a passkey is set up) or
    `next: "mfa_setup"`, and `second_steps` says which of the two the
    account has, so the UI asks only for those. It is sent only after a
-   right password. The step-up dialog reads the same from `GET /auth/mfa`.
+   right password.
 2. A pending session is accepted only by the `MfaPending` extractor
    (`/auth/mfa/verify`, `/auth/mfa/authenticator`, `.../confirm`, and
    sign-out) and the passkey endpoints (`passkeys.md`). `SignedIn`/`CurrentUser` answer 401 `mfa_required`.
@@ -58,26 +58,22 @@ matter). One use each (`used_at`).
 that hits the lock is deleted. Only a right second step clears the count: a
 right password does not, or someone who knows it could try codes forever.
 
-## Step-up
+## Asked once
 
-`RecentMfa` extractor: a `CurrentUser` whose session passed the second
-step within `STEP_UP_SECONDS` (5 minutes), else 403
-`mfa_step_up_required`. The UI asks for a code and calls
-`POST /auth/mfa/step-up`, which sets `sessions.mfa_at`, then retries.
-An account that needs no second step sends its `password` there instead
-(`accounts::mfa::password_confirms`; also for a session from before the step
-was turned on, with none set up yet), with the lockout of sign-in and audited
-as `auth.mfa` with method `password`. `GET /auth/mfa` says so (`password`).
-People from Microsoft can confirm there instead
-(`microsoft-sign-in.md`). `GET /auth/mfa` says whether a session is
-`recent`, and whether it can confirm with `microsoft`.
-Use `RecentMfa` for every write feature that the plan says needs "MFA
-again before this action".
+The second step is asked for at sign-in and covers the whole session, for
+every action (owner, 2026-12-29: "Once I sign in with 2FA that should cover the
+entirety of me being logged in"). Until then sensitive actions wanted one of
+the last 5 minutes. What stays instead: the change is in the audit log with who
+made it, and `Caller::require_person` keeps API tokens out of accounts, secrets
+and settings. New features do not ask again either. A new password still
+takes the current one.
+
+`sessions.mfa_at` says when the second step was passed; nothing reads it.
 
 ## Changing the authenticator app
 
-`POST /auth/authenticator` and `.../confirm` (`api/profile.rs`, both
-`RecentMfa`) add an app to an account that has only passkeys, or replace
+`POST /auth/authenticator` and `.../confirm` (`api/profile.rs`)
+add an app to an account that has only passkeys, or replace
 the one in use. A replacement waits in `mfa_totp.replacement_sealed`; the
 current secret works until a code from the new one is confirmed. Recovery
 codes are not touched. `/auth/mfa/authenticator` is only for the first

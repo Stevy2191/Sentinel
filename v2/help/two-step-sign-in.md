@@ -76,8 +76,7 @@ nothing to offer. A [passkey](passkeys.md) skips the code altogether.
 
 If you do not have your phone, enter a recovery code instead of the app
 code. Each recovery code works once. To get a fresh set (the old ones stop
-working), choose **New codes** in [Your profile](your-profile.md); Sentinel may
-ask for a code first.
+working), choose **New codes** in [Your profile](your-profile.md).
 
 ## New phone
 
@@ -90,12 +89,14 @@ until you enter a code from the new one.
 After **5 wrong codes in a row**, the account is locked for **15 minutes**
 (the password step is locked too). Every attempt is in the audit log.
 
-## Confirming it is you
+## Asked once
 
-Some actions (new recovery codes, another authenticator app, adding or removing a
-passkey; network changes later) ask for a code again if you have not entered one
-in the last 5 minutes. Without two-step sign-in, they ask for your password
-instead.
+Sentinel asks for the second step when you sign in, and not again until you
+sign in the next time, whatever you change. The [audit log](audit-log.md) has
+every change with the name of who made it.
+
+So lock your screen when you leave it, or sign out. How long Sentinel keeps
+someone signed in who does nothing is in **Admin > Authentication**.
 
 ## Lost phone and no recovery codes
 

@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api/client'
-import { useStepUp } from '../auth/step-up'
 import { ErrorState } from '../feedback/ErrorState'
 import { Time } from '../time/Time'
 import { Button, Select } from '../ui'
@@ -98,11 +97,10 @@ function Roles({ list, roles }: { list: Person['roles']; roles: Role[] }) {
 /** Invitations nobody used yet; nothing when there are none. */
 function Invitations({ roles }: { roles: Role[] }) {
   const client = useQueryClient()
-  const guard = useStepUp()
   const open = useInvitations()
   const [ending, setEnding] = useState<Invitation | null>(null)
   const revoke = useMutation({
-    mutationFn: (id: number) => guard(() => api('DELETE', `/users/invitations/${id}`)),
+    mutationFn: (id: number) => api('DELETE', `/users/invitations/${id}`),
     onSuccess: async () => {
       await client.invalidateQueries({ queryKey: ['invitations'] })
       setEnding(null)
