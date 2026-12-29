@@ -50,6 +50,12 @@ again". Every lazy route goes through it: when a route's `lazy` fails, React
 Router leaves the whole window empty. Code loaded elsewhere, such as Help,
 is covered by Vite's `vite:preloadError`.
 
+Sentinel 1 left a service worker in some browsers. It answered `/` from what it
+had saved, except when a page was loaded, so the notice came back after every
+reload. `web/public/sw.js` removes it: browsers ask for that file again when a
+page is opened, and keep the old worker when it is missing. Never delete or
+rename it, and never register a worker.
+
 ## Making a page live
 
 To make a page live, give its query the meta:
