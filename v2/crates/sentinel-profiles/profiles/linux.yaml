@@ -50,6 +50,28 @@ checks:
     metric: raid_state
     recommend: watch
     agent: true
+  disk_health:
+    name: "Disk health {label}"
+    metric: disk_health
+    recommend: watch
+    agent: true
+  # For who wants levels of their own; the check above has some that fit most.
+  disk_temperature:
+    name: "Disk temperature {label}"
+    metric: disk_temperature
+    unit: C
+    recommend: offer
+    agent: true
+    thresholds:
+      high: { warning: 60, critical: 70 }
+  disk_wear:
+    name: "Disk wear {label}"
+    metric: disk_wear_pct
+    unit: "%"
+    recommend: offer
+    agent: true
+    thresholds:
+      high: { warning: 80, critical: 95 }
   restart:
     name: Restarted
     metric: uptime

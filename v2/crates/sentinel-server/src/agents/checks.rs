@@ -190,8 +190,8 @@ fn meaning(metric: &str, text: &str) -> (State, String) {
     match text.split(',').next() {
         Some("running" | "starting" | "healthy") => said(State::Ok),
         Some("restarting") => (State::Critical, "it ends and starts again and again".to_owned()),
-        Some("paused" | "rebuilding") => said(State::Warning),
-        Some("stopped" | "ended" | "failed" | "unhealthy" | "degraded") => said(State::Critical),
+        Some("paused" | "rebuilding" | "bad sectors" | "worn" | "hot") => said(State::Warning),
+        Some("stopped" | "ended" | "failed" | "unhealthy" | "degraded" | "failing") => said(State::Critical),
         _ => said(State::Unknown),
     }
 }
@@ -583,6 +583,16 @@ mod tests {
             ("failed, inactive", State::Critical),
         ] {
             assert_eq!(meaning("raid_state", text), (state, text.to_owned()));
+        }
+        for (text, state) in [
+            ("healthy", State::Ok),
+            ("hot, 61 °C", State::Warning),
+            ("worn, 92 % of its life is used", State::Warning),
+            ("bad sectors, 8 could not be read", State::Warning),
+            ("failing, it says so itself", State::Critical),
+            ("unknown, it was not read for a day", State::Unknown),
+        ] {
+            assert_eq!(meaning("disk_health", text), (state, text.to_owned()));
         }
         assert_eq!(meaning(SERVICES, "none").0, State::Ok);
         assert_eq!(meaning(CONTAINERS, "none").0, State::Ok);

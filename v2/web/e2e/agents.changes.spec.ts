@@ -81,6 +81,18 @@ test('a server is added with the agent, and chosen what to watch', async ({ page
         ('container_health', 'web', NULL, 'healthy'), ('container_uptime', 'web', 1123200, NULL), ('container_image', 'web', NULL, 'nginx:1.29'), ('container_ports', 'web', NULL, '8080:80, 8443:443'), ('container_address', 'web', NULL, '172.20.0.2'),
         ('container_state', 'mailer', NULL, 'restarting, exit code 1'), ('container_cpu_pct', 'mailer', 0, NULL), ('container_memory', 'mailer', 12e6, NULL), ('container_restarts', 'mailer', 7, NULL)) v (metric, instance, value, text)
       WHERE h.name = 'app-01';`)
+  // Its disks, as they say themselves.
+  sql(`
+    INSERT INTO services (host_id, name, kind, params) SELECT id, 'Disk health sdb', 'agent', '{"part": "health", "metric": "disk_health", "instance": "sdb"}'::jsonb FROM hosts WHERE name = 'app-01';
+    INSERT INTO device_offers (host_id, kind, metric, instance, name, recommend, first_seen) SELECT id, 'agent', 'disk_health', 'sdb', 'Disk health sdb', 'watch', now() FROM hosts WHERE name = 'app-01';
+    INSERT INTO device_values (host_id, metric, instance, kind, unit, value, text, at) SELECT h.id, v.metric, v.instance, 'gauge', v.unit, v.value, v.text, now() FROM hosts h,
+      (VALUES ('disks_looked', '', '', NULL, 'looked'),
+        ('disk_power', 'sdb', '', NULL, 'awake'), ('disk_health', 'sdb', '', NULL, 'bad sectors, 8 could not be read and 16 were replaced'), ('disk_health_age', 'sdb', 's', 720, NULL), ('disk_verdict', 'sdb', '', NULL, 'passed'),
+        ('disk_model', 'sdb', '', NULL, 'Example HDD 8 TB'), ('disk_serial', 'sdb', '', NULL, 'EXAMPLE01'), ('disk_kind', 'sdb', '', NULL, 'hard disk'), ('disk_size', 'sdb', 'B', 8e12, NULL), ('disk_temperature', 'sdb', 'C', 41, NULL),
+        ('disk_powered_on', 'sdb', 's', 131500800, NULL), ('disk_sectors_unread', 'sdb', '', 8, NULL), ('disk_sectors_replaced', 'sdb', '', 16, NULL),
+        ('disk_power', 'sdc', '', NULL, 'asleep'), ('disk_health', 'sdc', '', NULL, 'healthy'), ('disk_health_age', 'sdc', 's', 10800, NULL), ('disk_verdict', 'sdc', '', NULL, 'passed'), ('disk_model', 'sdc', '', NULL, 'Example HDD 4 TB'), ('disk_kind', 'sdc', '', NULL, 'hard disk'), ('disk_powered_on', 'sdc', 's', 49973760, NULL),
+        ('disk_power', 'nvme0n1', '', NULL, 'awake'), ('disk_health', 'nvme0n1', '', NULL, 'healthy'), ('disk_health_age', 'nvme0n1', 's', 720, NULL), ('disk_verdict', 'nvme0n1', '', NULL, 'passed'), ('disk_model', 'nvme0n1', '', NULL, 'Example NVMe 1 TB'), ('disk_kind', 'nvme0n1', '', NULL, 'NVMe'), ('disk_temperature', 'nvme0n1', 'C', 46, NULL), ('disk_wear_pct', 'nvme0n1', '%', 31, NULL), ('disk_powered_on', 'nvme0n1', 's', 39744000, NULL)) v (metric, instance, unit, value, text)
+      WHERE h.name = 'app-01';`)
   await page.getByRole('tab', { name: 'Overview' }).click()
   await page.reload()
   await expect(page.getByText(/Debian GNU\/Linux 13 .*.* · up 43 days/)).toBeVisible()
@@ -97,6 +109,17 @@ test('a server is added with the agent, and chosen what to watch', async ({ page
   await expect(disks.getByRole('row', { name: /^\/ / })).toContainText('35%')
   await expect(disks.getByRole('row', { name: /^\/var/ })).toContainText('Known after two days')
   await expect(disks.getByRole('link', { name: '/var' })).toHaveAttribute('href', /^\/services\/\d+$/)
+  const health = page.getByRole('table', { name: 'Disk health' })
+  await expect(health.getByRole('row').nth(1)).toContainText('Example HDD 8 TB · Hard disk▲ Bad sectors41 °C—4 y 2 mo')
+  await expect(health.getByRole('link', { name: 'sdb' })).toHaveAttribute('href', /^\/services\/\d+$/)
+  // One in trouble is open, the others are not.
+  await expect(health).toContainText('8 sectors could not be read and 16 were replaced.')
+  await expect(health.getByRole('row', { name: /nvme0n1/ })).toContainText('✓ Healthy46 °C31% used1 y 3 mo')
+  await expect(health.getByRole('row', { name: /sdc/ })).toContainText('Asleep, healthy 3 h ago—')
+  await expect(health.getByText('Serial number')).toHaveCount(1)
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/disk-health.png`, fullPage: true })
+  await health.getByRole('button', { name: 'More about sdc' }).click()
+  await expect(health.getByText('Serial number')).toHaveCount(2)
   await page.getByRole('tab', { name: 'Network' }).click()
   await expect(page.getByRole('table', { name: 'Network cards' }).getByRole('row', { name: /^eno1/ })).toContainText('12.1 Mb/s3 Mb/s')
   await page.getByRole('tab', { name: 'System services' }).click()

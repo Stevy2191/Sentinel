@@ -1,0 +1,40 @@
+# How the disks of this host are (S.M.A.R.T.), for the agent. A service of its
+# own, because only root may ask a disk. It takes no word from the agent or from
+# Sentinel, changes nothing on a disk, and does not wake one that sleeps. To
+# turn it off: systemctl mask --now sentinel-agent-disks.timer
+[Unit]
+Description=Sentinel agent: how the disks are
+Documentation=https://github.com/Stevy2191/Sentinel
+# There the disks are those of its host.
+ConditionVirtualization=!container
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/sentinel-agent look-at-disks
+# The agent may read what it writes, and not change it.
+Group=sentinel-agent
+StateDirectory=sentinel-agent-disks
+StateDirectoryMode=0750
+UMask=0027
+TimeoutStartSec=35min
+Nice=19
+CPUWeight=10
+MemoryMax=128M
+
+# Of root's rights it keeps those that the kernel wants for the question: the
+# first for SATA and SAS, the second for NVMe.
+CapabilityBoundingSet=CAP_SYS_RAWIO CAP_SYS_ADMIN
+PrivateNetwork=yes
+InaccessiblePaths=-/var/lib/sentinel-agent
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native

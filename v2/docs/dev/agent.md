@@ -197,7 +197,7 @@ with the new program, the others follow, one every 2 seconds; when it failed, th
 left alone. What goes on is in memory: after a restart of the server, those not
 told yet are still behind and can be updated again.
 
-- Only `updater.rs`, `scripts.rs` and `packages.rs` start programs (`clippy.toml`
+- Only `updater.rs`, `scripts.rs`, `packages.rs` and `disk_health.rs` start programs (`clippy.toml`
   refuses it everywhere else). None of its words come from the server or the agent.
 - `/etc/sentinel-agent/release-keys` holds more public keys, one on a line, for who
   builds an image alone. CI uses it to try a real update.
@@ -297,6 +297,23 @@ Microsoft's is needed to build.
 - A value that cannot be read is left out, and the log says so once.
 - Averages count each sample as long as it lasted. A counter that went back
   started again: that sample is left out.
+
+### Disk health on Linux (P5-D5)
+
+`sentinel-agent look-at-disks` (`disk_health.rs`) asks each disk with `smartctl --json`, once an hour, from
+`sentinel-agent-disks.timer`. It writes `found.json` to `/var/lib/sentinel-agent-disks`, and the agent reports that.
+
+- **As root, in a service of its own**, because the kernel lets nobody else ask. It keeps `CAP_SYS_RAWIO` (SATA, SAS) and
+  `CAP_SYS_ADMIN` (NVMe), takes no word from the agent or the server, and its folder is root's: the agent's group only reads it.
+- **`--nocheck=standby,3`**: a disk that sleeps is not woken, and smartctl ends with 3. The page keeps what the disk said before.
+  smartctl's other exit codes also tell of old errors, so only its answer counts.
+- **Which disk it is** comes from its `wwid`: after a restart another may be called `sda`, and must not get what the first one said.
+- **Left out:** USB, disks that a hypervisor makes up (`MADE_UP`), and those without S.M.A.R.T.
+- **`disk_health` is judged here**, by `said`. Sectors (5, 197, 198) only count for hard disks: on SSDs each maker counts
+  something else there. "Passed: no" of an NVMe drive also means that it is hot, so the bits of `critical_warning` count instead.
+- **Unknown, never healthy**, when nobody looked for 26 hours.
+- **To try it without such disks:** QEMU emulates S.M.A.R.T. for `ide-hd` and `nvme`. Give the first `model="Example HDD"`, because
+  disks called QEMU are left out. It does not emulate sleep.
 
 ### What it reads on Windows (P5-D1)
 

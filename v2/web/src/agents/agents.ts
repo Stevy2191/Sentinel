@@ -90,7 +90,7 @@ export function uninstallCommand(osName: string): string {
   if (/debian|ubuntu|proxmox|mint|raspbian|kali|pop!_os/i.test(osName)) return 'sudo apt purge sentinel-agent'
   if (/suse/i.test(osName)) return 'sudo zypper remove sentinel-agent'
   if (/red hat|alma|rocky|centos|fedora|oracle|amazon/i.test(osName)) return 'sudo dnf remove sentinel-agent'
-  return "sudo sh -c 'systemctl disable --now sentinel-agent-update.path sentinel-agent-packages.timer sentinel-agent; rm -rf /usr/bin/sentinel-agent /usr/libexec/sentinel-agent /etc/systemd/system/sentinel-agent.service /etc/systemd/system/sentinel-agent-*.* /var/lib/sentinel-agent /var/lib/sentinel-agent-packages /etc/sentinel-agent'"
+  return "sudo sh -c 'systemctl disable --now sentinel-agent-update.path sentinel-agent-packages.timer sentinel-agent-disks.timer sentinel-agent; rm -rf /usr/bin/sentinel-agent /usr/libexec/sentinel-agent /etc/systemd/system/sentinel-agent.service /etc/systemd/system/sentinel-agent-*.* /var/lib/sentinel-agent /var/lib/sentinel-agent-packages /var/lib/sentinel-agent-disks /etc/sentinel-agent'"
 }
 
 /** The agent speaks nothing else, but to the machine it runs on. */

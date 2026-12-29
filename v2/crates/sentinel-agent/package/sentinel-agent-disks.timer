@@ -1,0 +1,12 @@
+[Unit]
+Description=Sentinel agent: ask the disks each hour how they are
+Documentation=https://github.com/Stevy2191/Sentinel
+
+[Timer]
+OnActiveSec=30s
+OnBootSec=2min
+OnUnitActiveSec=1h
+RandomizedDelaySec=5min
+
+[Install]
+WantedBy=timers.target

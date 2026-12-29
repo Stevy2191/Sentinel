@@ -3,7 +3,8 @@
 # package manager for a signed update of the agent, in
 # crates/sentinel-agent/src/updater.rs, and the scripts that its administrator
 # put there as checks, in crates/sentinel-agent/src/scripts.rs, with the package
-# manager that says which updates wait, in crates/sentinel-agent/src/packages.rs. See docs/dev/backups.md before you add
+# manager that says which updates wait, in crates/sentinel-agent/src/packages.rs, and smartctl, which
+# asks the disks how they are, in crates/sentinel-agent/src/disk_health.rs. See docs/dev/backups.md before you add
 # another.
 disallowed-types = [
     { path = "std::process::Command", reason = "Sentinel starts no programs but pg_dump and pg_restore, and the agent's updater and scripts (see clippy.toml)" },

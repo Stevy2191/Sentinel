@@ -120,6 +120,8 @@ pub struct System {
     jobs: jobs::Jobs,
     #[cfg(target_os = "linux")]
     packages: crate::packages::Packages,
+    #[cfg(target_os = "linux")]
+    disk_health: crate::disk_health::DiskHealth,
     #[cfg(any(target_os = "linux", windows))]
     top: top::Top,
     #[cfg(any(target_os = "linux", windows))]

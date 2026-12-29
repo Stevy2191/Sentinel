@@ -9,7 +9,8 @@ install -m 0755 sentinel-agent /usr/bin/sentinel-agent.new
 mv /usr/bin/sentinel-agent.new /usr/bin/sentinel-agent
 install -D -m 0755 which-machine.sh /usr/libexec/sentinel-agent/which-machine
 for unit in sentinel-agent.service sentinel-agent-update.service sentinel-agent-update.path \
-  sentinel-agent-packages.service sentinel-agent-packages.timer; do
+  sentinel-agent-packages.service sentinel-agent-packages.timer \
+  sentinel-agent-disks.service sentinel-agent-disks.timer; do
   install -D -m 0644 "$unit" "/etc/systemd/system/$unit"
 done
 # Arch: the agent downloads package lists of its own, since to renew those of

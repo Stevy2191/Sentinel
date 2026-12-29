@@ -86,6 +86,31 @@ pub const DISK_DELAY: Metric = each(graph("disk_delay", "ms"));
 /// `healthy`, `rebuilding`, `degraded` (one more that breaks may be the end) or
 /// `failed`; some say more after a comma.
 pub const RAID_STATE: Metric = each(word("raid_state"));
+/// Whether the disks could be asked how they are (S.M.A.R.T.): `looked`, or
+/// `failed` and why.
+pub const DISKS_LOOKED: Metric = word("disks_looked");
+/// What a disk said the last time: `healthy`, `hot`, `worn`, `bad sectors`,
+/// `failing` or `unknown`, and after a comma what about it.
+pub const DISK_HEALTH: Metric = each(word("disk_health"));
+/// Since it said that.
+pub const DISK_HEALTH_AGE: Metric = each(number("disk_health_age", "s"));
+/// `awake`, `asleep` (it was not asked) or `no answer`, and why.
+pub const DISK_POWER: Metric = each(word("disk_power"));
+/// Its own verdict: `passed` or `failed`.
+pub const DISK_VERDICT: Metric = each(word("disk_verdict"));
+pub const DISK_MODEL: Metric = each(word("disk_model"));
+pub const DISK_SERIAL: Metric = each(word("disk_serial"));
+/// `hard disk`, `SSD` or `NVMe`.
+pub const DISK_KIND: Metric = each(word("disk_kind"));
+pub const DISK_SIZE: Metric = each(number("disk_size", "B"));
+pub const DISK_TEMPERATURE: Metric = each(graph("disk_temperature", "C"));
+/// Of what its maker promises for an SSD; it can be over 100.
+pub const DISK_WEAR: Metric = each(graph("disk_wear_pct", "%"));
+/// All the time that it ran.
+pub const DISK_POWERED_ON: Metric = each(number("disk_powered_on", "s"));
+/// Parts of a hard disk that it could not read, and those that it replaced.
+pub const DISK_SECTORS_UNREAD: Metric = each(number("disk_sectors_unread", ""));
+pub const DISK_SECTORS_REPLACED: Metric = each(number("disk_sectors_replaced", ""));
 pub const NETWORK_IN: Metric = each(graph("network_in", "bps"));
 pub const NETWORK_OUT: Metric = each(graph("network_out", "bps"));
 pub const NETWORK_ERRORS: Metric = each(graph("network_errors", "/s"));
@@ -202,7 +227,7 @@ pub const AGENT_WAITING: Metric = graph("agent_waiting", "");
 pub const CLOCK_DIFFERENCE: Metric = graph("clock_difference", "s");
 
 /// What an agent may put in a report. The others are filled in by the server.
-const REPORTED: [Metric; 74] = [
+const REPORTED: [Metric; 88] = [
     CPU,
     CPU_IOWAIT,
     CPU_STEAL,
@@ -223,6 +248,20 @@ const REPORTED: [Metric; 74] = [
     DISK_BUSY,
     DISK_DELAY,
     RAID_STATE,
+    DISKS_LOOKED,
+    DISK_HEALTH,
+    DISK_HEALTH_AGE,
+    DISK_POWER,
+    DISK_VERDICT,
+    DISK_MODEL,
+    DISK_SERIAL,
+    DISK_KIND,
+    DISK_SIZE,
+    DISK_TEMPERATURE,
+    DISK_WEAR,
+    DISK_POWERED_ON,
+    DISK_SECTORS_UNREAD,
+    DISK_SECTORS_REPLACED,
     NETWORK_IN,
     NETWORK_OUT,
     NETWORK_ERRORS,

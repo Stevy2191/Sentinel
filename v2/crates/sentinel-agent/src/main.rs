@@ -59,6 +59,15 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
+        // The same, as root: nobody else may ask a disk.
+        #[cfg(target_os = "linux")]
+        ["look-at-disks"] => match sentinel_agent::disk_health::look() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("{e:#}");
+                ExitCode::FAILURE
+            }
+        },
         ["release", folder] => release(folder.as_ref()),
         #[cfg(windows)]
         ["service"] => windows::service(),

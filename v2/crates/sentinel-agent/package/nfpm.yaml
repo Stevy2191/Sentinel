@@ -34,6 +34,12 @@ contents:
   - src: sentinel-agent-packages.timer
     dst: /usr/lib/systemd/system/sentinel-agent-packages.timer
     file_info: { mode: 0644 }
+  - src: sentinel-agent-disks.service
+    dst: /usr/lib/systemd/system/sentinel-agent-disks.service
+    file_info: { mode: 0644 }
+  - src: sentinel-agent-disks.timer
+    dst: /usr/lib/systemd/system/sentinel-agent-disks.timer
+    file_info: { mode: 0644 }
   - src: sysusers.conf
     dst: /usr/lib/sysusers.d/sentinel-agent.conf
     file_info: { mode: 0644 }

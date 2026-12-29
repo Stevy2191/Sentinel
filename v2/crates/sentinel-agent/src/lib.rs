@@ -7,6 +7,8 @@ pub mod clock;
 pub mod config;
 #[cfg(unix)]
 mod dbus;
+#[cfg(target_os = "linux")]
+pub mod disk_health;
 pub mod engine;
 mod files;
 pub mod identity;

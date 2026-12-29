@@ -19,5 +19,6 @@ done
 tar -czf "$out/sentinel-agent_$arch.tar.gz" --owner=0 --group=0 \
   sentinel-agent.service sentinel-agent-update.service sentinel-agent-update.path sysusers.conf which-machine.sh \
   sentinel-agent-packages.service sentinel-agent-packages.timer \
+  sentinel-agent-disks.service sentinel-agent-disks.timer \
   before-install.sh after-install.sh place.sh -C "$(dirname "$program")" sentinel-agent
 (cd "$out" && sha256sum sentinel-agent_* > sha256.txt)

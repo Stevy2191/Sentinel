@@ -249,6 +249,10 @@ for (const system of wanted) {
       says = await c.call('GET', `/hosts/${mine[0]?.host?.id}/values`)
     }
     expect('its script', line() === 'ok, sentinel-agent', JSON.stringify(says.filter((v) => v.metric.startsWith('script_'))))
+    // The disks of a container are those of its host: the service that asks them
+    // is there, and leaves them alone.
+    const disks = sh('systemctl is-enabled sentinel-agent-disks.timer; systemctl start sentinel-agent-disks.service; systemctl show -p ConditionResult sentinel-agent-disks.service')
+    expect('its disks', (system === 'here' ? /^enabled\s/ : /^enabled\s+ConditionResult=no\s*$/).test(disks), disks)
     // Which updates wait, from the lists that the making of the image left or not:
     // it says so either way, and a service of its own does it.
     if (/^(here|debian|ubuntu|alma)$/.test(system)) {

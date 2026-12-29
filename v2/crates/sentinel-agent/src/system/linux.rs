@@ -42,6 +42,9 @@ pub fn read(system: &mut System, out: &mut Snapshot) {
     let (words, points) = system.packages.read(Instant::now());
     out.words.extend(words);
     out.levels.extend(points);
+    let (words, points) = system.disk_health.read(Instant::now());
+    out.words.extend(words);
+    out.levels.extend(points);
     let jobs = system.jobs.read(Instant::now());
     let (words, points) = system.try_read("the scheduled jobs", jobs).unwrap_or_default();
     out.words.extend(words);
