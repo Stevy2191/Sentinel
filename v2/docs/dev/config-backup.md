@@ -97,8 +97,8 @@ date. Saving a rule waits up to 3 seconds for the results; the Copier does the r
 An EdgeSwitch's `show running-config` leaves out what is at its default, so a "must have" rule
 fails on a good one. Telnet is off by default since firmware 1.7.4 (before: on, and off
 gave `no ip telnet server enable`); the SNTP client is on with two servers of Ubiquiti. Seen
-on 1.12.2: neither has a line. Migration 0182 has the two rules look for the line that says otherwise. The lines
-it looks for follow from the defaults and were not yet seen on a device with Telnet on or SNTP off.
+on 1.12.2: neither has a line, and with Telnet on and SNTP off there are `ip telnet server enable`
+(before `configure`) and `no sntp client mode`. Migration 0182 has the two rules look for those.
 
 Rules are not part of [earlier versions](config-versions.md): the audit log has
 their changes, and backups have them.
