@@ -32,12 +32,14 @@ const FIELD = 'h-9 w-full min-w-0 rounded-md border border-line bg-bg px-2.5 tex
 interface AddSeveralDialogProps {
   candidates: Candidate[]
   folder: number
+  /** Those that were added, by the key of the candidate, before it closes. */
+  onAdded?: (added: Array<{ key: string; id: number }>) => Promise<unknown>
   onClose: () => void
 }
 
 /** Adds hosts that something found, such as neighbors of a switch: each is
  * asked over SNMP what it is, and can be corrected before it is saved. */
-export function AddSeveralDialog({ candidates, folder: start, onClose }: AddSeveralDialogProps) {
+export function AddSeveralDialog({ candidates, folder: start, onAdded, onClose }: AddSeveralDialogProps) {
   const client = useQueryClient()
   const toast = useToast()
   const folders = useFolders()
@@ -59,13 +61,14 @@ export function AddSeveralDialog({ candidates, folder: start, onClose }: AddSeve
   const save = useMutation({
     mutationFn: async () => {
       const failed = new Map<string, string>()
+      const added: Array<{ key: string; id: number }> = []
       const left = rows.map((r, i) => ({ r, d: found(i) }))
       const work = async () => {
         for (let n = left.shift(); n; n = left.shift()) {
           const { r, d } = n
           const wanted = recommended(d?.offers ?? [])
           const read = watch && d ? d.offers.filter((o) => wanted.has(offerKey(o.params))).map(toCheck) : []
-          await api('POST', '/hosts', {
+          await api<{ id: number }>('POST', '/hosts', {
             folder_id: folder,
             name: r.name.trim(),
             kind: r.picked ?? d?.kind ?? r.kind,
@@ -74,10 +77,13 @@ export function AddSeveralDialog({ candidates, folder: start, onClose }: AddSeve
             check_mode: 'icmp',
             credential_id: d?.credential?.id,
             services: [...OFFERED.filter((p) => p.id === 'ping').map(toService), ...read],
-          }).catch((e: Error) => failed.set(r.key, e instanceof ApiError ? (Object.values(e.fields)[0] ?? e.message) : e.message))
+          })
+            .then((h) => added.push({ key: r.key, id: h.id }))
+            .catch((e: Error) => failed.set(r.key, e instanceof ApiError ? (Object.values(e.fields)[0] ?? e.message) : e.message))
         }
       }
       await Promise.all(Array.from({ length: AT_ONCE }, work))
+      if (added.length > 0) await onAdded?.(added)
       return failed
     },
     onSuccess: async (failed) => {

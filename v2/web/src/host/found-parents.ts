@@ -18,7 +18,7 @@ export interface FoundParent {
 }
 
 export interface FoundParents {
-  /** Until Sentinel knows where it is plugged in it finds none. */
+  /** Until Sentinel knows where to begin it finds none. */
   place_known: boolean
   items: FoundParent[]
 }

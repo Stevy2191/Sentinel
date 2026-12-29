@@ -659,3 +659,146 @@ async fn a_person_decides_about_found_parents() -> Result<()> {
     assert_eq!(parents_of(&mut c, far).await?, ["sw-01 traceroute"]);
     Ok(db.drop_db().await?)
 }
+
+/// What is known of the neighbors of a host: name, side, and whether it is set.
+async fn around(c: &mut Client, host: i64) -> Result<Vec<String>> {
+    let r = c.ok("GET", &format!("/api/v2/hosts/{host}/around"), None).await?;
+    let all = r["near"].as_array().into_iter().flatten();
+    Ok(all
+        .map(|n| {
+            let set = if n["set"] == true { " set" } else { "" };
+            format!(
+                "{} {}{set}",
+                n["name"].as_str().unwrap_or(""),
+                n["side"].as_str().unwrap_or("?")
+            )
+        })
+        .collect())
+}
+
+/// A site behind a VPN: no link leads there from Sentinel. A person says how
+/// one device is connected, and the rest follows.
+#[tokio::test]
+async fn a_person_says_how_a_device_is_connected() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let mut ids = Vec::new();
+    for name in ["fw-01", "sw-01", "sw-02", "sw-03", "nas-01"] {
+        ids.push(host(&mut c, name, &[]).await?);
+    }
+    let [fw, sw1, sw2, sw3, nas] = ids[..] else {
+        anyhow::bail!("five hosts")
+    };
+    sqlx::query("UPDATE hosts SET kind = 'network' WHERE id <> $1")
+        .bind(nas)
+        .execute(db.store.pool())
+        .await?;
+    hears(&db, fw, &[sw1], T0).await?;
+    hears(&db, sw1, &[fw, sw2, nas], T0).await?;
+    hears(&db, sw2, &[sw1, sw3], T0).await?;
+    hears(&db, sw3, &[sw2], T0).await?;
+    round(&db, T0).await?;
+
+    // Nobody can tell which switch is in front.
+    assert_eq!(
+        around(&mut c, sw1).await?,
+        ["fw-01 ?", "sw-02 ?", "nas-01 behind"]
+    );
+    let put = |first: bool, all: &[(i64, &str)]| {
+        let near: Vec<Value> = all
+            .iter()
+            .map(|(h, s)| json!({"host_id": h, "side": s}))
+            .collect();
+        Some(json!({"first": first, "near": near}))
+    };
+    let path = |h: i64| format!("/api/v2/hosts/{h}/around");
+    let bad = [
+        put(true, &[(fw, "through")]),
+        put(false, &[(fw, "through"), (fw, "behind")]),
+        put(false, &[(sw1, "behind")]),
+        put(false, &[(999_999, "behind")]),
+    ];
+    for b in bad {
+        let r = c.send("PUT", &path(sw1), b).await?;
+        assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+    }
+    c.ok(
+        "PUT",
+        &path(sw1),
+        put(false, &[(fw, "through"), (sw2, "behind"), (nas, "behind")]),
+    )
+    .await?;
+    assert_eq!(
+        around(&mut c, sw1).await?,
+        ["fw-01 through set", "nas-01 behind set", "sw-02 behind set"]
+    );
+    // It is kept as something links tell, so that it can move along.
+    round(&db, T0 + 60).await?;
+    assert_eq!(parents_of(&mut c, sw1).await?, ["fw-01 links"]);
+    assert_eq!(parents_of(&mut c, nas).await?, ["sw-01 links"]);
+    assert_eq!(parents_of(&mut c, sw3).await?, Vec::<String>::new());
+
+    // The first device at the site: the rest is filled in at once.
+    c.ok("PUT", &path(fw), put(true, &[(sw1, "behind")])).await?;
+    assert_eq!(parents_of(&mut c, sw3).await?, ["sw-02 links"]);
+    let r = c.ok("GET", &path(fw), None).await?;
+    assert_eq!(r["first"], true);
+    let found = c.ok("GET", "/api/v2/parents/found", None).await?;
+    assert_eq!(found["place_known"], true);
+
+    // A loop is refused, and nothing changes.
+    let r = c.send("PUT", &path(sw3), put(false, &[(fw, "behind")])).await?;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+
+    // The other way around than the links say: the person's own from now on.
+    c.ok("PUT", &path(sw3), put(false, &[(sw2, "neither")])).await?;
+    round(&db, T0 + 120).await?;
+    assert_eq!(parents_of(&mut c, sw3).await?, Vec::<String>::new());
+    assert_eq!(around(&mut c, sw3).await?, ["sw-02 neither set"]);
+    // sw-02 is behind sw-01, so sw-01 cannot be behind it by way of sw-03.
+    let r = c
+        .send(
+            "PUT",
+            &path(sw3),
+            put(false, &[(sw1, "behind"), (sw2, "through")]),
+        )
+        .await?;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+    c.ok("PUT", &path(sw3), put(false, &[(sw2, "through")])).await?;
+    round(&db, T0 + 180).await?;
+    assert_eq!(parents_of(&mut c, sw3).await?, ["sw-02 links"]);
+    Ok(db.drop_db().await?)
+}
+
+/// A device that was only just added has no links yet: what was said of it
+/// stays until it is read.
+#[tokio::test]
+async fn what_is_said_of_a_new_device_stays() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let core = host(&mut c, "core-sw-01", &[]).await?;
+    let new = host(&mut c, "sw-01", &[]).await?;
+    sqlx::query("UPDATE hosts SET kind = 'network'")
+        .execute(db.store.pool())
+        .await?;
+    let near = json!({"near": [{"host_id": core, "side": "through"}]});
+    let path = format!("/api/v2/hosts/{new}/around");
+    c.ok("PUT", &path, Some(near)).await?;
+    let now: i64 = sqlx::query_scalar("SELECT extract(epoch FROM now())::BIGINT")
+        .fetch_one(db.store.pool())
+        .await?;
+    round(&db, now + 60).await?;
+    assert_eq!(parents_of(&mut c, new).await?, ["core-sw-01 links"]);
+    hears(&db, new, &[core], now + 120).await?;
+    round(&db, now + 120).await?;
+    assert_eq!(parents_of(&mut c, new).await?, ["core-sw-01 links"]);
+    let links: i64 = sqlx::query_scalar("SELECT count(*) FROM links")
+        .fetch_one(db.store.pool())
+        .await?;
+    assert_eq!(links, 1);
+    Ok(db.drop_db().await?)
+}

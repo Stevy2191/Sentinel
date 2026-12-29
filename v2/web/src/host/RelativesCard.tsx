@@ -10,6 +10,8 @@ import { LIVE } from '../live/live'
 import { StateBadge } from '../status/StateBadge'
 import type { HostState } from '../status/states'
 import { Button, Card, Modal, ScrollBox } from '../ui'
+import { AroundDialog } from './AroundDialog'
+import { connections, useAround, waiting } from './around'
 import type { Host } from './host'
 
 interface Relative {
@@ -38,6 +40,9 @@ export function RelativesCard({ host }: { host: Host }) {
   const mayEdit = can(useMe(), 'inventory.edit')
   const [editing, setEditing] = useState<Side | null>(null)
   const next = useQuery({ queryKey: ['host', host.id, 'relatives'], queryFn: ({ signal }) => api<Relatives>('GET', `/hosts/${host.id}/relatives`, undefined, signal), meta: LIVE })
+  const around = useAround(host.id, mayEdit)
+  const [looking, setLooking] = useState(false)
+  const found = waiting(around.data)
   const list = (side: Side) => (
     <div>
       <div className="mb-1 flex items-baseline gap-3">
@@ -80,9 +85,17 @@ export function RelativesCard({ host }: { host: Host }) {
             {list('parents')}
             {list('children')}
           </div>
+          {!!around.data?.near.length && (
+            <div className="mt-3">
+              <Button size="sm" variant={found > 0 ? 'primary' : 'secondary'} onClick={() => setLooking(true)}>
+                {found > 0 ? `${connections(found)} found. Look at ${found === 1 ? 'it' : 'them'}` : 'How it is connected'}
+              </Button>
+            </div>
+          )}
           {next.data.hidden > 0 && <p className="mt-3 text-sm text-muted">{next.data.hidden} more outside your sites</p>}
         </>
       )}
+      {looking && around.data && <AroundDialog host={host} around={around.data} onClose={() => setLooking(false)} />}
       {editing && next.data && <RelativesDialog host={host} side={editing} now={next.data[editing]} onClose={() => setEditing(null)} />}
     </Card>
   )

@@ -42,6 +42,9 @@ export const useNeighbors = (host: number, enabled = true) =>
 
 const KINDS: Record<Neighbor['kind'], string> = { switch: 'Switch', router: 'Router', access_point: 'Access point', phone: 'Phone', server: 'Server', other: '' }
 
+/** "Access point"; empty for one that nobody knows. */
+export const whatKind = (kind: Neighbor['kind']) => KINDS[kind]
+
 /** Longer than this is a whole sentence about its software. */
 const SHORT = 40
 
@@ -75,7 +78,7 @@ export function bundleSpeed(b: Pick<Bundle, 'speed_bps' | 'full_speed_bps'>): st
  * many, and nobody waits for one. */
 export const canAdd = (n: Neighbor): n is Neighbor & { address: string } => !n.in_sentinel && !n.gone && n.kind !== 'phone' && !!n.address
 
-export const hostKindOf = (n: Neighbor) => (['switch', 'router', 'access_point'].includes(n.kind) ? 'network' : 'device')
+export const hostKindOf = (n: Pick<Neighbor, 'kind'>) => (['switch', 'router', 'access_point'].includes(n.kind) ? 'network' : 'device')
 
 /** The form for it, with what is known filled in. */
 export function addLink(n: Neighbor, folder: number, from: number): string | null {

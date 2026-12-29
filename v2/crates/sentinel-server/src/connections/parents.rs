@@ -31,61 +31,125 @@ pub struct Above {
     pub sure: bool,
 }
 
-/// How many steps each host is from the place, by these links.
-fn steps(
-    links: &[&Link],
-    place: i64,
-    passing: &BTreeSet<i64>,
-) -> (HashMap<i64, usize>, HashMap<i64, BTreeSet<i64>>) {
-    let mut next_to: HashMap<i64, BTreeSet<i64>> = HashMap::new();
-    for l in links {
-        next_to.entry(l.a.host_id).or_default().insert(l.b.host_id);
-        next_to.entry(l.b.host_id).or_default().insert(l.a.host_id);
+/// From where everything is worked out.
+#[derive(Debug, Clone, Default)]
+pub struct From {
+    /// What Sentinel is plugged into.
+    pub place: Option<i64>,
+    /// The first device of each site that no link leads to.
+    pub firsts: BTreeSet<i64>,
+    /// Parents that no link tells of, by host and parent: whoever is behind
+    /// such a host is reached that way too.
+    pub ways: Vec<(i64, i64)>,
+}
+
+impl From {
+    /// Reads what is known.
+    pub async fn read(conn: &mut PgConnection, place: Option<i64>) -> Result<Self, StoreError> {
+        let firsts = store::firsts(conn).await?;
+        let mut ways = store::all(conn).await?;
+        ways.retain(|p| p.source != "links");
+        Ok(Self {
+            place,
+            firsts,
+            ways: ways.into_iter().map(|p| (p.host_id, p.parent_id)).collect(),
+        })
     }
-    let mut far = HashMap::from([(place, 0)]);
-    let mut queue = VecDeque::from([place]);
-    while let Some(h) = queue.pop_front() {
-        // A server with two cables is not a way to anything.
-        if h != place && !passing.contains(&h) {
-            continue;
+
+    /// Nothing can be worked out without a place to begin.
+    pub fn nowhere(&self) -> bool {
+        self.place.is_none() && self.firsts.is_empty()
+    }
+}
+
+/// How many steps each host is from where it begins, by these links.
+struct Steps {
+    far: HashMap<i64, usize>,
+    next_to: HashMap<i64, BTreeSet<i64>>,
+    begins: BTreeSet<i64>,
+}
+
+impl Steps {
+    fn count(links: &[&Link], from: &From, passing: &BTreeSet<i64>) -> Self {
+        let mut out = Self {
+            far: HashMap::new(),
+            next_to: HashMap::new(),
+            begins: BTreeSet::new(),
+        };
+        for l in links {
+            out.next_to.entry(l.a.host_id).or_default().insert(l.b.host_id);
+            out.next_to.entry(l.b.host_id).or_default().insert(l.a.host_id);
         }
-        let d = far.get(&h).copied().unwrap_or_default() + 1;
-        for n in next_to.get(&h).into_iter().flatten() {
-            if !far.contains_key(n) {
-                far.insert(*n, d);
-                queue.push_back(*n);
+        let mut ways: HashMap<i64, Vec<i64>> = HashMap::new();
+        for (host, parent) in &from.ways {
+            ways.entry(*parent).or_default().push(*host);
+        }
+        out.walk(from.place.into_iter().collect(), &ways, passing);
+        // A site that can be reached from Sentinel needs no beginning.
+        let firsts = from.firsts.iter().filter(|f| !out.far.contains_key(f));
+        out.walk(firsts.copied().collect(), &ways, passing);
+        out
+    }
+
+    fn walk(&mut self, begins: Vec<i64>, ways: &HashMap<i64, Vec<i64>>, passing: &BTreeSet<i64>) {
+        let mut queue = VecDeque::new();
+        for b in begins {
+            self.far.insert(b, 0);
+            self.begins.insert(b);
+            queue.push_back(b);
+        }
+        while let Some(h) = queue.pop_front() {
+            let d = self.far.get(&h).copied().unwrap_or_default() + 1;
+            // A server with two cables is not a way to anything.
+            let through = self.begins.contains(&h) || passing.contains(&h);
+            let linked = self.next_to.get(&h).filter(|_| through).into_iter().flatten();
+            for n in linked.chain(ways.get(&h).into_iter().flatten()) {
+                if !self.far.contains_key(n) {
+                    self.far.insert(*n, d);
+                    queue.push_back(*n);
+                }
             }
         }
     }
-    (far, next_to)
+
+    /// The neighbors of a host that are one step closer.
+    fn closer(&self, h: i64, passing: &BTreeSet<i64>) -> BTreeSet<i64> {
+        let Some(d) = self.far.get(&h) else {
+            return BTreeSet::new();
+        };
+        let near = self.next_to.get(&h).into_iter().flatten();
+        near.filter(|n| self.begins.contains(n) || passing.contains(n))
+            .filter(|n| self.far.get(n).is_some_and(|m| m + 1 == *d))
+            .copied()
+            .collect()
+    }
+}
+
+fn there(links: &[Link]) -> Vec<&Link> {
+    links.iter().filter(|l| !l.hidden && !l.faded).collect()
+}
+
+/// How many steps each host is from where it begins.
+pub fn far(links: &[Link], from: &From, passing: &BTreeSet<i64>) -> HashMap<i64, usize> {
+    Steps::count(&there(links), from, passing).far
 }
 
 /// What each host that the links lead to is reached through.
-pub fn above(links: &[Link], place: i64, passing: &BTreeSet<i64>) -> BTreeMap<i64, Above> {
-    let there: Vec<&Link> = links.iter().filter(|l| !l.hidden && !l.faded).collect();
+pub fn above(links: &[Link], from: &From, passing: &BTreeSet<i64>) -> BTreeMap<i64, Above> {
+    let there = there(links);
     let firm: Vec<&Link> = there
         .iter()
         .copied()
         .filter(|l| matches!(l.basis, Basis::BothEnds | Basis::Person))
         .collect();
-    let closer =
-        |(far, next_to): &(HashMap<i64, usize>, HashMap<i64, BTreeSet<i64>>), h: i64| -> BTreeSet<i64> {
-            let Some(d) = far.get(&h) else {
-                return BTreeSet::new();
-            };
-            next_to
-                .get(&h)
-                .into_iter()
-                .flatten()
-                .filter(|n| (**n == place || passing.contains(n)) && far.get(n).is_some_and(|m| m + 1 == *d))
-                .copied()
-                .collect()
-        };
-    let (all, sure) = (steps(&there, place, passing), steps(&firm, place, passing));
+    let (all, sure) = (
+        Steps::count(&there, from, passing),
+        Steps::count(&firm, from, passing),
+    );
     let mut out = BTreeMap::new();
-    for h in all.0.keys().filter(|h| **h != place) {
-        let parents = closer(&all, *h);
-        let sure = parents == closer(&sure, *h);
+    for h in all.far.keys().filter(|h| Some(**h) != from.place) {
+        let parents = all.closer(*h, passing);
+        let sure = parents == sure.closer(*h, passing);
         out.insert(*h, Above { parents, sure });
     }
     out
@@ -171,7 +235,7 @@ pub fn plan(above: &BTreeMap<i64, Above>, links: &[Link], now: &Now) -> Plan {
                 waits.insert(pair);
             }
         }
-        if sure {
+        if sure && !a.parents.is_empty() {
             // Links know better than a traced way.
             let traced = kept
                 .get(h)
@@ -243,17 +307,19 @@ pub async fn work_out(s: &Store, own: Option<IpAddr>, at: i64) -> Result<(), Sto
     let mut tx = s.pool().begin().await?;
     host_parents::lock(&mut tx).await?;
     let links = links_between::list(&mut tx).await?;
-    let Some(place) = find_place(&mut tx, own, &links).await? else {
+    let place = find_place(&mut tx, own, &links).await?;
+    let from = From::read(&mut tx, place).await?;
+    if from.nowhere() {
         tx.commit().await?;
         return Ok(());
-    };
+    }
     let passing = store::passing_on(&mut tx).await?;
     let now = Now {
         kept: store::all(&mut tx).await?,
         proposed: store::proposed(&mut tx).await?,
         declined: store::declined(&mut tx).await?,
     };
-    let plan = plan(&above(&links, place, &passing), &links, &now);
+    let plan = plan(&above(&links, &from, &passing), &links, &now);
     for (h, p) in &plan.unpropose {
         store::unpropose(&mut tx, *h, *p).await?;
     }
@@ -285,7 +351,7 @@ pub async fn work_out(s: &Store, own: Option<IpAddr>, at: i64) -> Result<(), Sto
 }
 
 /// Writes down whose parents changed.
-async fn record(
+pub(super) async fn record(
     conn: &mut PgConnection,
     before: Vec<(i64, Vec<String>)>,
     actor: &Actor,
@@ -466,6 +532,13 @@ mod tests {
         }
     }
 
+    fn at(place: i64) -> From {
+        From {
+            place: Some(place),
+            ..From::default()
+        }
+    }
+
     use Basis::{BothEnds, OneEnd, WorkedOut};
 
     /// Two cores, an access switch on both, a server on that and on a core.
@@ -489,7 +562,7 @@ mod tests {
     #[test]
     fn a_parent_is_one_step_closer() {
         let (links, passing) = net();
-        let a = above(&links, 1, &passing);
+        let a = above(&links, &at(1), &passing);
         assert_eq!(
             of(&a, 1),
             (vec![], false),
@@ -500,21 +573,21 @@ mod tests {
         assert_eq!(of(&a, 4), (vec![3], true));
         assert_eq!(of(&a, 5), (vec![4], false), "only one of them says so");
         // From the other end everything turns around, and 3 has two.
-        let a = above(&links, 5, &passing);
+        let a = above(&links, &at(5), &passing);
         assert_eq!(of(&a, 1), (vec![3], false));
         let (mut links, passing) = net();
         links.push(link(4, 1, BothEnds));
-        let a = above(&links, 3, &passing);
+        let a = above(&links, &at(3), &passing);
         assert_eq!(of(&a, 4), (vec![3], true));
         links.retain(|l| l.id != 304);
         links.push(link(2, 4, BothEnds));
-        assert_eq!(of(&above(&links, 3, &passing), 4), (vec![1, 2], true));
+        assert_eq!(of(&above(&links, &at(3), &passing), 4), (vec![1, 2], true));
     }
 
     #[test]
     fn a_server_with_two_cables_leads_nowhere() {
         let links = [link(1, 7, BothEnds), link(7, 2, BothEnds)];
-        let a = above(&links, 1, &BTreeSet::from([1, 2]));
+        let a = above(&links, &at(1), &BTreeSet::from([1, 2]));
         assert_eq!(of(&a, 7), (vec![1], true));
         assert!(!a.contains_key(&2));
     }
@@ -525,18 +598,18 @@ mod tests {
         // first as a parent, an outage of that one would keep 4 quiet.
         let (mut links, passing) = net();
         links.push(link(2, 4, OneEnd));
-        assert_eq!(of(&above(&links, 1, &passing), 4), (vec![2, 3], false));
+        assert_eq!(of(&above(&links, &at(1), &passing), 4), (vec![2, 3], false));
         // Hidden and faded links do not count.
         if let Some(l) = links.last_mut() {
             l.hidden = true;
         }
-        assert_eq!(of(&above(&links, 1, &passing), 4), (vec![3], true));
+        assert_eq!(of(&above(&links, &at(1), &passing), 4), (vec![3], true));
     }
 
     #[test]
     fn sure_ones_are_filled_in_and_others_wait() {
         let (links, passing) = net();
-        let a = above(&links, 1, &passing);
+        let a = above(&links, &at(1), &passing);
         let p = plan(&a, &links, &Now::default());
         assert_eq!(
             p.add,
@@ -558,9 +631,73 @@ mod tests {
     }
 
     #[test]
+    fn a_site_that_no_link_leads_to_begins_at_its_first_device() {
+        // 1 to 3 are where Sentinel is, 11 to 14 at another site.
+        let links = [
+            link(1, 2, BothEnds),
+            link(11, 12, BothEnds),
+            link(12, 13, BothEnds),
+            link(13, 14, OneEnd),
+        ];
+        let passing = BTreeSet::from([1, 2, 11, 12, 13]);
+        let mut from = at(1);
+        assert!(!above(&links, &from, &passing).contains_key(&12));
+        from.firsts.insert(11);
+        let a = above(&links, &from, &passing);
+        assert_eq!(of(&a, 2), (vec![1], true));
+        assert_eq!(of(&a, 11), (vec![], true), "it is the first");
+        assert_eq!(of(&a, 12), (vec![11], true));
+        assert_eq!(of(&a, 13), (vec![12], true));
+        assert_eq!(of(&a, 14), (vec![13], false));
+        // The same without knowing where Sentinel is.
+        from.place = None;
+        assert!(!from.nowhere());
+        assert_eq!(of(&above(&links, &from, &passing), 13), (vec![12], true));
+        // Where a link leads to the site, that counts.
+        let mut joined = links.to_vec();
+        joined.push(link(2, 12, BothEnds));
+        from.place = Some(1);
+        let a = above(&joined, &from, &passing);
+        assert_eq!(of(&a, 12), (vec![2], true));
+        assert_eq!(of(&a, 11), (vec![12], true));
+    }
+
+    #[test]
+    fn two_first_devices_share_what_is_between_them() {
+        let links = [
+            link(11, 12, BothEnds),
+            link(12, 13, BothEnds),
+            link(13, 14, BothEnds),
+        ];
+        let from = From {
+            firsts: BTreeSet::from([11, 14]),
+            ..From::default()
+        };
+        let a = above(&links, &from, &BTreeSet::from([11, 12, 13, 14]));
+        assert_eq!((of(&a, 12), of(&a, 13)), ((vec![11], true), (vec![14], true)));
+    }
+
+    #[test]
+    fn it_goes_on_from_a_parent_that_a_person_set() {
+        let links = [link(1, 2, BothEnds), link(11, 12, BothEnds)];
+        let passing = BTreeSet::from([1, 2, 11, 12]);
+        let mut from = at(1);
+        from.ways.push((11, 2));
+        let a = above(&links, &from, &passing);
+        assert_eq!(of(&a, 12), (vec![11], true));
+        // A traced way to 11 stays: no link knows better.
+        let now = Now {
+            kept: vec![pair(2, 1, "links"), pair(11, 2, "traceroute")],
+            ..Now::default()
+        };
+        let p = plan(&a, &links, &now);
+        assert_eq!((p.add, p.remove), (vec![pair(12, 11, "links")], vec![]));
+    }
+
+    #[test]
     fn what_a_person_said_stays() {
         let (links, passing) = net();
-        let a = above(&links, 1, &passing);
+        let a = above(&links, &at(1), &passing);
         let now = Now {
             // 4 is behind 9, says a person; 3 is not behind 1, nor is 5
             // behind 4.
@@ -581,7 +718,7 @@ mod tests {
             kept: vec![pair(2, 1, "links"), pair(3, 1, "links"), pair(5, 2, "links")],
             ..Now::default()
         };
-        let p = plan(&above(&links, 1, &passing), &links, &now);
+        let p = plan(&above(&links, &at(1), &passing), &links, &now);
         assert_eq!(p.remove, [(5, 2)]);
         assert_eq!(p.propose, [pair(5, 3, "links")]);
         // Its link has faded, so no way to it is known: its parent stays for
@@ -589,14 +726,17 @@ mod tests {
         let mut faded = link(2, 5, OneEnd);
         faded.faded = true;
         let links = [links[0].clone(), links[1].clone(), faded];
-        assert_eq!(plan(&above(&links, 1, &passing), &links, &now), Plan::default());
         assert_eq!(
-            plan(&above(&links[..2], 1, &passing), &links[..2], &now).remove,
+            plan(&above(&links, &at(1), &passing), &links, &now),
+            Plan::default()
+        );
+        assert_eq!(
+            plan(&above(&links[..2], &at(1), &passing), &links[..2], &now).remove,
             [(5, 2)]
         );
         // A traced way gives way to links that are certain.
         now.kept[1].source = "traceroute".to_owned();
-        let p = plan(&above(&links, 1, &passing), &links, &now);
+        let p = plan(&above(&links, &at(1), &passing), &links, &now);
         assert_eq!((p.add, p.remove), (vec![pair(3, 1, "links")], vec![(3, 1)]));
     }
 

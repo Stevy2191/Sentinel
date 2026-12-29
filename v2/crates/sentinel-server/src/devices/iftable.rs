@@ -8,7 +8,7 @@ use std::time::Instant;
 
 use regex::Regex;
 use sentinel_snmp::{Device, Oid, SnmpError, Value};
-use sentinel_store::interfaces::{Kind, Seen};
+use sentinel_store::interfaces::{Interface, Kind, Seen};
 
 use super::traffic::{Count, Counts};
 
@@ -205,6 +205,32 @@ pub async fn ports(
         }
     };
     Ok((out, complete))
+}
+
+/// The ports of a device by number, with their names only, for one that is no
+/// host yet: their ids are their numbers.
+pub async fn names(device: &mut Device) -> Result<BTreeMap<u32, Interface>, SnmpError> {
+    let (long, _) = table(device, &IF_ENTRY, &[2]).await?;
+    let (short, _) = table(device, &IFX_ENTRY, &[1]).await?;
+    let text = |all: &BTreeMap<u32, BTreeMap<u32, Value>>, n: u32, c: u32| {
+        all.get(&n).and_then(|r| r.get(&c)?.text()).unwrap_or_default()
+    };
+    let one = |n: u32| {
+        let (name, long) = (text(&short, n, 1), text(&long, n, 2));
+        let seen = Seen {
+            name: cut(if name.is_empty() { long.clone() } else { name }, 200),
+            long_name: cut(long, 255),
+            if_index: i64::from(n),
+            ..Seen::default()
+        };
+        Interface {
+            id: i64::from(n),
+            seen,
+            ..Interface::default()
+        }
+    };
+    let numbers: BTreeSet<u32> = long.keys().chain(short.keys()).copied().collect();
+    Ok(numbers.into_iter().map(|n| (n, one(n))).collect())
 }
 
 /// One column of a table that is indexed by one number.

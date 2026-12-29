@@ -12,7 +12,7 @@ test('found parents are checked, and Sentinel is told where it is', async ({ pag
                  ('found-sw-02', 'found-srv-04', 'worked_out', 'mac_table')) v (a, b, basis, source)
     JOIN hosts a ON a.name = v.a JOIN hosts b ON b.name = v.b;`)
   await page.goto('/admin/system')
-  await expect(page.getByText('Not known, so Sentinel cannot fill in')).toBeVisible()
+  await expect(page.getByText('Not known. Until it is')).toBeVisible()
   await page.getByRole('button', { name: 'Choose' }).click()
   const dialog = page.getByRole('dialog')
   await dialog.getByLabel('Find a host').fill('found-sw-01')
