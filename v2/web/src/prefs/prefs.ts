@@ -9,7 +9,7 @@ export interface Prefs {
   timeZone: string | null
   /** The page to open after signing in, or null for their roles' one. */
   startPage: string | null
-  /** Jokes in loading messages and the 404 page. */
+  /** Jokes: see feedback/fun.ts. */
   fun: boolean
   /** Sidebar groups the user folded; all are open by default. */
   closedGroups: string[]

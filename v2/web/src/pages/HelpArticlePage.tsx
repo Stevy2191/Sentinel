@@ -50,7 +50,7 @@ export function HelpArticlePage() {
   if (!data) return <Loading />
   if (!article) {
     return (
-      <EmptyState title="No such article" action={<Link to="/help" className="text-sm text-brand hover:underline">All articles</Link>}>
+      <EmptyState title="No such article" joke="The author is probably still on lunch break." action={<Link to="/help" className="text-sm text-brand hover:underline">All articles</Link>}>
         It may have been renamed. Search for it in the Help wiki.
       </EmptyState>
     )

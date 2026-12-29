@@ -117,7 +117,7 @@ export function Inbox({ ignored = false, onScan }: { ignored?: boolean; onScan?:
           ignored ? (
             <EmptyState title="Nothing is ignored" />
           ) : (
-            <EmptyState title="Nothing new" action={onScan && <Button onClick={onScan}>Scan subnets</Button>}>
+            <EmptyState title="Nothing new" joke="No strangers on the network. That you know of." action={onScan && <Button onClick={onScan}>Scan subnets</Button>}>
               Devices that a scan finds wait here until you add or ignore them.
             </EmptyState>
           )

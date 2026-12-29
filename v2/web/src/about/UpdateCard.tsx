@@ -3,7 +3,9 @@ import { Link } from 'react-router'
 import { api } from '../api/client'
 import { useStepUp } from '../auth/step-up'
 import { FormError } from '../feedback/FormError'
+import { NEWEST_LINE } from '../feedback/fun'
 import { helpPath } from '../help/data'
+import { useFun } from '../prefs/prefs'
 import { Time } from '../time/Time'
 import { Button, Card, Checkbox } from '../ui'
 import { Chip } from '../ui/Chip'
@@ -18,6 +20,7 @@ const LISTED = 8
 export function UpdateCard({ about, updates, away }: { about: AboutSentinel; updates: NonNullable<AboutSentinel['updates']>; away: boolean }) {
   const client = useQueryClient()
   const guard = useStepUp()
+  const fun = useFun()
   const refresh = () => client.invalidateQueries({ queryKey: ABOUT })
   const check = useMutation({ mutationFn: () => api<Found>('POST', '/system/updates/check'), onSuccess: refresh })
   const look = useMutation({
@@ -46,7 +49,10 @@ export function UpdateCard({ about, updates, away }: { about: AboutSentinel; upd
           {updates.button !== null && <UpdateButton ready={updates.button} />}
         </>
       ) : updates.checked_at ? (
-        <Chip kind="ok">✓ This is the newest Sentinel</Chip>
+        <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <Chip kind="ok">✓ This is the newest Sentinel</Chip>
+          {fun && <span className="text-sm italic text-muted">{NEWEST_LINE}</span>}
+        </p>
       ) : (
         !updates.error &&
         !progress && <p className="text-sm">Sentinel has not looked for a newer version yet.</p>

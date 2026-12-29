@@ -78,7 +78,7 @@ export function WallJacks() {
         }
       />
       {all.data?.length === 0 ? (
-        <EmptyState title="No wall jacks yet" action={add || undefined}>
+        <EmptyState title="No wall jacks yet" joke="You do not know Jack. Yet." action={add || undefined}>
           Import your patch list (switch, port, room, jack), and Find a device says the room and the jack.
         </EmptyState>
       ) : (
