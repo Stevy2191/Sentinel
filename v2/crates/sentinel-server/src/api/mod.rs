@@ -278,6 +278,7 @@ pub struct AppState {
         system::heartbeat,
         system::about,
         system::check_updates,
+        system::update_now,
         parents::place,
         parents::set_place,
         parents::list,

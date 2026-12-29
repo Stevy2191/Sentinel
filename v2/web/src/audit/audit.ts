@@ -174,6 +174,7 @@ const ACTIONS: Record<string, string> = {
   'secrets.key_registered': 'Registered the secrets key',
   'secrets.key_mismatch': 'Wrong secrets key',
   'security.breached_list_loaded': 'Loaded the breached password list',
+  'sentinel.update': 'Updated Sentinel',
   'backup.create': 'Made a backup',
   'backup.download': 'Downloaded a backup',
   'backup.upload': 'Uploaded a backup',

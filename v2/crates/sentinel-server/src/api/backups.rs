@@ -53,7 +53,7 @@ pub fn routes() -> Router<AppState> {
 /// Missing where the server runs without them, as in most tests.
 pub(super) type Found = Option<Extension<Desk>>;
 
-fn desk(found: Found, caller: &Caller) -> Result<Desk, ApiError> {
+pub(super) fn desk(found: Found, caller: &Caller) -> Result<Desk, ApiError> {
     if !caller.access.admin {
         return Err(ApiError::Forbidden);
     }

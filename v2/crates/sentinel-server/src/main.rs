@@ -282,6 +282,11 @@ async fn back_up_before_update(
         tracing::warn!(error = %e, "no backup before this update");
         return Ok(None);
     }
+    let schema = store.schema_version().await?.unwrap_or_default();
+    if backups::update::is_backed_up(backups, schema) {
+        tracing::info!("this version changes the database; it was backed up for this update");
+        return Ok(None);
+    }
     tracing::info!("this version changes the database; backing it up first");
     let run = backups.before_update().await.context(
         "the backup before the update failed, so the database was left as it was. Fix the cause, go back \

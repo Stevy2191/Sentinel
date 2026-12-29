@@ -1,12 +1,13 @@
 name: v2 (setup script)
 
-# Runs v2/deploy/setup.sh with every choice, with the published image.
+# Runs v2/deploy/setup.sh with every choice, and v2/deploy/update.sh, with the
+# published image.
 on:
   pull_request:
-    paths: ["v2/deploy/**", "v2/scripts/try-setup.sh", ".github/workflows/v2-setup.yml"]
+    paths: ["v2/deploy/**", "v2/scripts/try-setup.sh", "v2/scripts/try-update.sh", ".github/workflows/v2-setup.yml"]
   push:
     branches: [main]
-    paths: ["v2/deploy/**", "v2/scripts/try-setup.sh", ".github/workflows/v2-setup.yml"]
+    paths: ["v2/deploy/**", "v2/scripts/try-setup.sh", "v2/scripts/try-update.sh", ".github/workflows/v2-setup.yml"]
 
 permissions:
   contents: read
@@ -18,6 +19,24 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Look for mistakes in the scripts
-        run: shellcheck v2/deploy/setup.sh v2/scripts/try-setup.sh
+        run: shellcheck v2/deploy/*.sh v2/scripts/try-setup.sh v2/scripts/try-update.sh
+      # GitHub's proxy ("outbound-proxy") listens on 127.0.0.2:443 of some of its
+      # machines, so nothing can have all of port 443 there. A Docker with a network
+      # of its own has its ports to itself; the script runs in that same network.
       - name: Set up Sentinel in every way
-        run: v2/scripts/try-setup.sh
+        run: |
+          docker run -d --name ports --privileged -e DOCKER_TLS_CERTDIR= -v /tmp:/tmp docker:29-dind \
+            dockerd --host=unix:///tmp/ports.sock --group="$(id -g)"
+          export DOCKER_HOST=unix:///tmp/ports.sock
+          timeout 60 sh -c 'until docker info > /dev/null 2>&1; do sleep 1; done'
+          pid="$(env -u DOCKER_HOST docker inspect ports -f '{{.State.Pid}}')"
+          # As this user again, and without a trace of sudo, which setup.sh looks for.
+          sudo nsenter -t "$pid" -n setpriv --reuid "$(id -u)" --regid "$(id -g)" --init-groups \
+            env -u SUDO_USER -u SUDO_UID -u SUDO_GID HOME="$HOME" DOCKER_HOST="$DOCKER_HOST" v2/scripts/try-setup.sh
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Update Sentinel as the button does
+        run: v2/scripts/try-update.sh

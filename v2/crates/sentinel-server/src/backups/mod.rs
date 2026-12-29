@@ -7,6 +7,7 @@
 pub mod copies;
 pub mod desk;
 pub mod restore;
+pub mod update;
 
 use std::fs::File;
 use std::io::BufWriter;

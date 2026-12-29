@@ -168,7 +168,8 @@ else. The key and one backup are all it takes: see
 
 ## Updates
 
-In the folder of Sentinel:
+Administrators can update Sentinel under **Help > About**, once
+[that is set up](about-sentinel.md#update-from-this-page). By hand, in the folder of Sentinel:
 
 ```
 docker compose pull

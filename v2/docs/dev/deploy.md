@@ -7,6 +7,7 @@
 | `deploy/compose.yaml` | `db` (TimescaleDB 2.30.1-pg16, no published port) and `sentinel` |
 | `deploy/example.env` | The settings people copy to `.env` |
 | `deploy/setup.sh` | Asks how Sentinel is reached (own proxy, Caddy, only http), writes `.env` and starts it. For Caddy it writes `compose.override.yaml` and `Caddyfile`, with a first line by which it knows them as its own; files of others it sets aside only after a yes |
+| `deploy/update.sh` | Updates Sentinel for the button on the page About; `setup.sh --updates on` installs it as a service (see `updates.md`). `scripts/try-update.sh` tries it |
 | `scripts/try-setup.sh` | Runs `setup.sh` with every choice against a real Docker; `.github/workflows/v2-setup.yml` does so on changes |
 | `.github/workflows/v2-image.yml` | Builds the image and starts it with Compose until healthy; on a push to `main`, publishes it as `ghcr.io/stevy2191/sentinel:edge` and `:sha-<commit>` |
 

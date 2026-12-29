@@ -27,6 +27,8 @@ pub enum Work {
     Backup,
     /// A restore. When it is done the server starts anew.
     Restore,
+    /// The backup before an update.
+    Update,
 }
 
 /// A piece of work that runs or ran.
@@ -40,6 +42,9 @@ pub struct Job {
     pub running: bool,
     /// Why it failed.
     pub error: Option<String>,
+    /// Ended (Unix seconds).
+    #[serde(skip)]
+    pub ended_at: i64,
 }
 
 /// Whether a backup can be restored from the web interface.
@@ -95,7 +100,7 @@ impl Desk {
         self.job.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }
 
-    fn begin(&self, what: Work) -> Result<(), BackupsError> {
+    pub(super) fn begin(&self, what: Work) -> Result<(), BackupsError> {
         let mut job = self.job.lock().unwrap_or_else(PoisonError::into_inner);
         if job.as_ref().is_some_and(|j| j.running) {
             return Err(BackupsError::Busy);
@@ -105,14 +110,16 @@ impl Desk {
             started_at: now(),
             running: true,
             error: None,
+            ended_at: 0,
         });
         Ok(())
     }
 
-    fn end(&self, error: Option<String>) {
+    pub(super) fn end(&self, error: Option<String>) {
         if let Some(j) = &mut *self.job.lock().unwrap_or_else(PoisonError::into_inner) {
             j.running = false;
             j.error = error;
+            j.ended_at = now();
         }
     }
 

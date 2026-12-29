@@ -14,6 +14,7 @@ choice=''
 name=''
 proxy=''
 dir=''
+updates=''
 
 stop() {
   echo "$1" >&2
@@ -31,6 +32,11 @@ sh setup.sh [--https proxy|caddy|none] [--proxy here|docker|ADDRESS] [--name NAM
                   --name is the name or IP address that people type for Sentinel
   --https none    Only http. Agents cannot be installed then
   --dir           The folder for Sentinel's files
+
+sudo sh setup.sh --updates on|off
+
+  Lets administrators update Sentinel on its page About, or no longer. It adds a
+  small service to this machine that can do nothing else, and changes nothing else.
 
 It asks for what you leave out.
 END
@@ -143,6 +149,64 @@ open_folder() {
   done
   [ ! -e .env ] || grep -q '^POSTGRES_PASSWORD=' .env \
     || stop "$PWD already has a .env of something else. Give Sentinel a folder of its own."
+}
+
+# Sentinel itself may not touch Docker. A service of this machine updates it when
+# Sentinel asks: update.sh says how, and what that is safe from.
+updates() {
+  program=/usr/local/lib/sentinel
+  units=/etc/systemd/system
+  [ "$(id -u)" = 0 ] || stop "This needs root: put sudo before sh."
+  [ -d /run/systemd/system ] || stop "This needs a system with systemd. Update by hand here, as the Help article \"Install with Docker Compose\" says."
+  id="$(docker ps -aq --filter label=com.docker.compose.project=sentinel --filter label=com.docker.compose.service=sentinel | head -n 1)"
+  shelf=''
+  [ -z "$id" ] || shelf="$(docker inspect "$id" -f '{{range .Mounts}}{{if and (eq .Type "volume") (eq .Destination "/var/lib/sentinel/backups")}}{{.Source}}{{end}}{{end}}')"
+  if [ "$1" = off ]; then
+    systemctl disable --now sentinel-update.path > /dev/null 2>&1 || true
+    rm -rf "$program" "$units/sentinel-update.path" "$units/sentinel-update.service"
+    [ -z "$shelf" ] || rm -f "$shelf/update-wanted" "$shelf/update-status"
+    systemctl daemon-reload
+    echo "Sentinel can no longer be updated from its web page."
+    return
+  fi
+  [ -n "$id" ] || stop "Sentinel is not on this machine yet. Set it up first: sh setup.sh"
+  [ -n "$shelf" ] || stop "Sentinel has no volume for its backups, which this needs. Get the newest compose.yaml."
+  folder="${dir:-$(installed)}"
+  [ -e "$folder/compose.yaml" ] || stop "Sentinel's files are not in $folder. Add --dir and the folder where they are."
+  mkdir -p "$program"
+  curl -fsSL "$files/update.sh" -o "$program/update.sh.new" || stop "update.sh could not be downloaded."
+  chmod 755 "$program/update.sh.new"
+  mv -f "$program/update.sh.new" "$program/update.sh"
+  (cd "$folder" && pwd) > "$program/folder"
+  cat > "$units/sentinel-update.service" << END
+$mark
+[Unit]
+Description=Update of Sentinel
+Documentation=https://github.com/Stevy2191/Sentinel
+After=docker.service
+
+[Service]
+Type=oneshot
+Environment=HOME=/root
+ExecStart=$program/update.sh
+TimeoutStartSec=2h
+END
+  cat > "$units/sentinel-update.path" << END
+$mark
+[Unit]
+Description=Updates of Sentinel that its page About asks for
+
+[Path]
+PathExists=$shelf/update-wanted
+
+[Install]
+WantedBy=multi-user.target
+END
+  "$program/update.sh" ready > /dev/null || stop "Sentinel could not be told."
+  systemctl daemon-reload
+  systemctl enable sentinel-update.path > /dev/null 2>&1
+  systemctl restart sentinel-update.path || stop "The service did not start. To see why: systemctl status sentinel-update.path"
+  echo "Administrators can now update Sentinel under Help > About."
 }
 
 choose() {
@@ -308,13 +372,14 @@ network() {
 main() {
   while [ $# -gt 0 ]; do
     case "$1" in
-      --https | --proxy | --name | --dir)
+      --https | --proxy | --name | --dir | --updates)
         [ $# -ge 2 ] || stop "$1 needs a value."
         case "$1" in
           --https) choice="$2" ;;
           --proxy) proxy="$2" ;;
           --name) name="$2" ;;
           --dir) dir="$2" ;;
+          --updates) updates="$2" ;;
         esac
         shift 2
         ;;
@@ -331,6 +396,12 @@ main() {
   command -v docker > /dev/null || stop "This needs Docker. Install it first: https://docs.docker.com/engine/install/"
   docker compose version > /dev/null 2>&1 || stop "This needs the Compose plugin of Docker: https://docs.docker.com/compose/install/linux/"
   docker info > /dev/null 2>&1 || stop "Docker does not answer. Is it running, and may you use it? If not, put sudo before sh."
+
+  case "$updates" in
+    '') ;;
+    on | off) updates "$updates"; return ;;
+    *) stop "--updates is on or off." ;;
+  esac
 
   if [ -z "$dir" ]; then choose_folder; fi
   open_folder
