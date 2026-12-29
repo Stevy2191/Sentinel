@@ -14,6 +14,7 @@ use sentinel_store::agents;
 use sentinel_store::audit::{self, Actor, AuditEvent, Origin, Outcome};
 use sentinel_store::folders::{self, Folder};
 use sentinel_store::hosts;
+use sentinel_store::services;
 use sentinel_store::status::HostKinds;
 use sentinel_store::tags::{self, CHOICE_NAME_TAKEN, GROUP_NAME_TAKEN, Tag, TagChoice, TagGroup};
 use sentinel_store::{Store, StoreError};
@@ -286,15 +287,18 @@ pub async fn by_built_in(conn: &mut PgConnection, group: &str) -> Result<HashMap
 }
 
 /// What each host is, in a word or two: its Role tag, or what it was added as.
-/// A server with an agent is a server, whatever it was added as.
+/// A server with an agent is a server, whatever it was added as; so is a media
+/// server.
 pub async fn kinds(conn: &mut PgConnection) -> Result<HostKinds, TagError> {
     let roles = by_built_in(conn, "role").await?;
     let agents: HashSet<i64> = agents::trusted(conn).await?.into_iter().map(|(_, h)| h).collect();
+    let media: HashSet<i64> = services::media_hosts(conn).await?.into_iter().collect();
     let mut out = HostKinds::default();
     for h in hosts::list(conn).await? {
         out.names.push(match roles.get(&h.id) {
             Some(role) => role_as_kind(role),
             None if h.check_mode == "self" || agents.contains(&h.id) => "Server".to_owned(),
+            None if media.contains(&h.id) => "Media server".to_owned(),
             None => crate::hosts::kind_name(&h.kind).to_owned(),
         });
         out.hosts.push(h.id);

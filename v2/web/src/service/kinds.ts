@@ -2,7 +2,7 @@
 // shows them. Keep in step with crates/sentinel-server/src/probes.rs and
 // push.rs, which decide what is valid; defaults here are only shown.
 
-export type Kind = 'icmp' | 'tcp' | 'http' | 'tls' | 'dns' | 'domain' | 'push' | 'snmp' | 'date' | 'group' | 'latency' | 'vendor' | 'config' | 'agent' | 'self'
+export type Kind = 'icmp' | 'tcp' | 'http' | 'tls' | 'dns' | 'domain' | 'push' | 'snmp' | 'date' | 'group' | 'latency' | 'vendor' | 'config' | 'agent' | 'media' | 'self'
 
 export interface FieldDef {
   key: string
@@ -246,6 +246,18 @@ const AGENT: KindDef = { ...REPORTS, about: 'The Sentinel agent on this host rep
 const FILE: KindDef = { ...REPORTS, name: 'File or folder', about: 'Is it there, how old, how big, how many files?', article: 'files-and-folders' }
 const JOB: KindDef = { ...REPORTS, name: 'Scheduled job', about: 'Did it run, and did it work?', article: 'scheduled-jobs' }
 
+/** What a media server says. The first one has its address and key. */
+const MEDIA: KindDef = { kind: 'media', name: 'Media server', about: 'The media server says this.', article: 'media-servers', fields: [] }
+const MEDIA_ANSWERS: KindDef = {
+  ...MEDIA,
+  about: 'Does the media server answer, and does the key still work?',
+  fields: [
+    { key: 'url', label: 'Address', type: 'text', required: true, example: 'https://media.example.org' },
+    { key: 'tls_verify', label: 'Check its certificate', type: 'switch', standard: true, advanced: true },
+  ],
+  secrets: [{ key: 'token', label: 'API key', when: { key: 'url' } }],
+}
+
 interface Kinded {
   kind: string
   params: Record<string, unknown>
@@ -270,7 +282,7 @@ export const usualOf = (s: Kinded) => (s.kind === 'snmp' && typeof s.params.usua
 /** Whether it has numbers to draw. */
 export const isMeasured = (s: Kinded) => !['self', 'group', 'config', 'vendor'].includes(s.kind) && !reports(s) && !isJob(s) && usualOf(s) === null
 
-export const kindDef = (kind: string, params: Record<string, unknown> = {}) => (isValue(kind, params) ? SNMP_VALUE : kind === 'self' ? SELF : kind === 'snmp' ? SNMP : kind === 'date' ? DATE : kind === 'group' ? GROUP : kind === 'config' ? CONFIG : kind === 'agent' ? (reports({ kind, params }) ? REPORTS : isFile({ kind, params }) ? FILE : isJob({ kind, params }) ? JOB : isProgram({ kind, params }) ? PROGRAM : isLog({ kind, params }) ? LOG : AGENT) : KINDS.find((k) => k.kind === kind))
+export const kindDef = (kind: string, params: Record<string, unknown> = {}) => (isValue(kind, params) ? SNMP_VALUE : kind === 'self' ? SELF : kind === 'snmp' ? SNMP : kind === 'date' ? DATE : kind === 'group' ? GROUP : kind === 'config' ? CONFIG : kind === 'agent' ? (reports({ kind, params }) ? REPORTS : isFile({ kind, params }) ? FILE : isJob({ kind, params }) ? JOB : isProgram({ kind, params }) ? PROGRAM : isLog({ kind, params }) ? LOG : AGENT) : kind === 'media' ? (params.part === 'answers' ? MEDIA_ANSWERS : MEDIA) : KINDS.find((k) => k.kind === kind))
 
 /** Typed values; switches are "true" or "false". Empty takes the default. */
 export type ParamDraft = Record<string, string>

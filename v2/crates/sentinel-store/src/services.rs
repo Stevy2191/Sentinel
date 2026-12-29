@@ -68,6 +68,15 @@ pub async fn for_host(conn: &mut PgConnection, host_id: i64) -> Result<Vec<Servi
     .await?)
 }
 
+/// The hosts with a media server.
+pub async fn media_hosts(conn: &mut PgConnection) -> Result<Vec<i64>, StoreError> {
+    Ok(sqlx::query_scalar!(
+        "SELECT host_id FROM services WHERE kind = 'media' AND params ->> 'part' = 'answers'"
+    )
+    .fetch_all(conn)
+    .await?)
+}
+
 /// One service; `lock` takes a row lock until the transaction ends.
 pub async fn get(conn: &mut PgConnection, id: i64, lock: bool) -> Result<Option<Service>, StoreError> {
     let row = if lock {
