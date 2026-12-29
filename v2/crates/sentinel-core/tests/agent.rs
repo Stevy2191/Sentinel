@@ -5,6 +5,7 @@ use sentinel_core::agent::frame::{
     FrameError, Header, KeyPair, MAX_CONTENT, MAX_FRAME, PublicKey, Stamp, Unverified, open_answer, seal,
     seal_answer,
 };
+use sentinel_core::agent::logs::Log;
 use sentinel_core::agent::messages::*;
 use sentinel_core::agent::token::InstallToken;
 
@@ -314,6 +315,12 @@ fn every_answer_survives_the_way() -> Result {
         report_seconds: 30,
         files: vec!["/srv/backup/*.dump".to_owned()],
         programs: vec!["nginx".to_owned()],
+        logs: vec![Log {
+            path: "/var/log/app.log".to_owned(),
+            warning: vec!["error".to_owned()],
+            critical: Vec::new(),
+            ignore: vec!["0 errors".to_owned()],
+        }],
     };
     let answers = [
         Answer::Ok(ToDo {

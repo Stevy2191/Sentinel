@@ -9,6 +9,7 @@ pub mod files;
 pub mod install;
 pub mod intake;
 pub mod jobs;
+pub mod logs;
 mod machine;
 pub mod own;
 pub mod programs;

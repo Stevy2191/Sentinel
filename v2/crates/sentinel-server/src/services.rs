@@ -291,6 +291,27 @@ fn is_answers(params: &Value) -> bool {
     params.get("part").and_then(Value::as_str) == Some(devices::ANSWERS)
 }
 
+/// The agent answers by the file, so there is one check for each.
+async fn one_for_a_log(
+    conn: &mut sqlx::PgConnection,
+    host: i64,
+    kind: ServiceKind,
+    params: &Value,
+    but: Option<i64>,
+) -> Result<(), ServiceError> {
+    let own = Own::parse(params).filter(|_| kind == ServiceKind::Agent);
+    if let Some(Ok(Own::Log(log))) = own
+        && let Some(name) = agents::log_check(conn, host, &log.path, but).await?
+    {
+        let why = format!("The check \"{name}\" searches this file already. Add your words there.");
+        return Err(ServiceError::Invalid(ParamErrors::from([(
+            "params.path".to_owned(),
+            why,
+        )])));
+    }
+    Ok(())
+}
+
 fn check_name(name: &str, errors: &mut ParamErrors) -> String {
     let name = name.trim().to_owned();
     if name.is_empty() || name.chars().count() > 128 {
@@ -720,6 +741,7 @@ impl Services {
                 return Err(ServiceError::Invalid(errors));
             }
         }
+        one_for_a_log(&mut *tx, host_id, input.kind, &input.params, None).await?;
         if let Some(port) = devices::port_id(&input.params).filter(|_| input.kind == ServiceKind::Snmp) {
             // Sentinel itself leaves it open whether a person wants it.
             let there = if actor.kind == ActorKind::System {
@@ -1067,6 +1089,7 @@ impl Services {
         if !errors.is_empty() {
             return Err(ServiceError::Invalid(errors));
         }
+        one_for_a_log(&mut tx, s.host_id, kind, &input.params, Some(id)).await?;
         let secrets = if matches!(kind, ServiceKind::Http | ServiceKind::Media) {
             check_server(&s, input, &mut errors)
         } else {

@@ -64,7 +64,12 @@ pub struct With<'a> {
 }
 
 /// Only for what a check says; as a value it would soon be old.
-const EXPLAIN: [&str; 2] = [catalog::TOP_CPU.name, catalog::TOP_MEMORY.name];
+const EXPLAIN: [&str; 4] = [
+    catalog::TOP_CPU.name,
+    catalog::TOP_MEMORY.name,
+    catalog::LOG_WARNING_LINE.name,
+    catalog::LOG_CRITICAL_LINE.name,
+];
 
 /// Takes the reports of all agents. Cheap to clone.
 #[derive(Clone, Default)]

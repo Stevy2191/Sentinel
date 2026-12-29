@@ -2174,3 +2174,81 @@ async fn programs_of_a_server_are_watched() -> Result<()> {
     db.drop_db().await?;
     Ok(())
 }
+
+/// A person says which words in a log are a problem; the agent searches (D10).
+#[tokio::test]
+async fn logs_of_a_server_are_searched() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let token = c.token(json!({})).await?;
+    let mut web = Server::new(&token, "web-01", 1)?;
+    web.enroll(&c, Some(&token)).await?;
+    let host: i64 = sqlx::query_scalar("SELECT id FROM hosts WHERE name = 'web-01'")
+        .fetch_one(c.state.store.pool())
+        .await?;
+    let services = format!("/api/v2/hosts/{host}/services");
+    let path = "/var/log/app.log";
+    let log = |name: &str, path: &str| {
+        json!({"name": name, "kind": "agent",
+            "params": {"part": "log", "path": path, "warning": ["error"], "ignore": ["0 errors"]}})
+    };
+    let r = c.send("POST", &services, Some(log("App", "app.log"))).await?;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+    c.ok("POST", &services, Some(log("App", path))).await?;
+    // One check for each file, also after a change.
+    let r = c.send("POST", &services, Some(log("Again", path))).await?;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+    let other = c
+        .ok("POST", &services, Some(log("Other", "/var/log/other.log")))
+        .await?;
+    let other = format!("/api/v2/services/{}", other["id"]);
+    let r = c.send("PUT", &other, Some(log("Other", path))).await?;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+    c.ok("PUT", &other, Some(log("Renamed", "/var/log/other.log")))
+        .await?;
+
+    let ask = Wait {
+        settings: 0,
+        seconds: 20,
+    };
+    let Answer::Ok(ToDo {
+        settings: Some(new), ..
+    }) = web.say(&c, &ask).await?
+    else {
+        anyhow::bail!("no settings");
+    };
+    let wanted: Vec<_> = new.logs.iter().map(|l| l.path.as_str()).collect();
+    assert_eq!(wanted, [path, "/var/log/other.log"]);
+    assert_eq!(new.logs[0].ignore, ["0 errors"]);
+
+    for (age, state) in [(None, "OK"), (Some(60.0), "WARNING"), (Some(4_000.0), "OK")] {
+        let mut report = server(&web, &[("/", 40.0)], 90_000.0)?;
+        let mut add = |metric: &str, is: Is| {
+            report.values.push(Now {
+                metric: metric.to_owned(),
+                instance: path.to_owned(),
+                is,
+            });
+        };
+        add("log_state", Is::Text("there".to_owned()));
+        if let Some(age) = age {
+            add("log_warning_age", Is::Number(age));
+            add(
+                "log_warning_line",
+                Is::Text("  before\n> a secret error".to_owned()),
+            );
+        }
+        web.say(&c, &report).await?;
+        let is = checks(&c).await?.into_iter().find(|(n, _)| n == "App");
+        assert_eq!(is.map(|(_, s)| s).as_deref(), Some(state), "{age:?}");
+    }
+    // The line is for the check, not for the list of values.
+    let kept: i64 = sqlx::query_scalar("SELECT count(*) FROM device_values WHERE text LIKE '%secret%'")
+        .fetch_one(c.state.store.pool())
+        .await?;
+    assert_eq!(kept, 0);
+    db.drop_db().await?;
+    Ok(())
+}

@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT name FROM services\n         WHERE host_id = $1 AND kind = 'agent' AND params ->> 'part' = 'log' AND params ->> 'path' = $2\n               AND id IS DISTINCT FROM $3\n         LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "services",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "36d6abfce974cc71d2af31c8df6f74e29a71b725dc18d4ac4136d6cb4fd13e8b"
+}

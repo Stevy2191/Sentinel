@@ -529,7 +529,7 @@ pub async fn health_checks(conn: &mut PgConnection, host: i64) -> Result<Vec<Hea
     Ok(sqlx::query_as!(
         HealthCheck,
         "SELECT name, params FROM services
-         WHERE host_id = $1 AND kind = 'agent' AND params ->> 'part' IN ('health', 'file', 'job', 'program')
+         WHERE host_id = $1 AND kind = 'agent' AND params ->> 'part' IN ('health', 'file', 'job', 'program', 'log')
                AND state = 'enabled'
          ORDER BY id",
         host
@@ -542,23 +542,44 @@ pub async fn health_checks(conn: &mut PgConnection, host: i64) -> Result<Vec<Hea
 #[derive(Debug)]
 pub struct Watched {
     pub host: i64,
-    /// `file` or `program`.
+    /// `file`, `program` or `log`.
     pub part: String,
-    /// Its path, or its name.
+    /// Its path, or its name; of a log all settings, as JSON.
     pub what: String,
 }
 
-/// The files, folders and programs to look at.
+/// The files, folders, programs and logs to look at.
 pub async fn watched(conn: &mut PgConnection) -> Result<Vec<Watched>, StoreError> {
     Ok(sqlx::query_as!(
         Watched,
         r#"SELECT DISTINCT host_id AS host, params ->> 'part' AS "part!",
-                  coalesce(params ->> 'path', params ->> 'program') AS "what!" FROM services
-           WHERE kind = 'agent' AND params ->> 'part' IN ('file', 'program')
+                  CASE WHEN params ->> 'part' = 'log' THEN params::text
+                       ELSE coalesce(params ->> 'path', params ->> 'program') END AS "what!" FROM services
+           WHERE kind = 'agent' AND params ->> 'part' IN ('file', 'program', 'log')
              AND coalesce(params ->> 'path', params ->> 'program') IS NOT NULL AND state = 'enabled'
            ORDER BY 1, 2, 3"#
     )
     .fetch_all(conn)
+    .await?)
+}
+
+/// The name of the check that searches this log already, other than `but`.
+pub async fn log_check(
+    conn: &mut PgConnection,
+    host: i64,
+    path: &str,
+    but: Option<i64>,
+) -> Result<Option<String>, StoreError> {
+    Ok(sqlx::query_scalar!(
+        "SELECT name FROM services
+         WHERE host_id = $1 AND kind = 'agent' AND params ->> 'part' = 'log' AND params ->> 'path' = $2
+               AND id IS DISTINCT FROM $3
+         LIMIT 1",
+        host,
+        path,
+        but
+    )
+    .fetch_optional(conn)
     .await?)
 }
 
