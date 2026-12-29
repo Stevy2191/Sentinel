@@ -85,6 +85,7 @@ every host.
 | `service_dependencies` | The services a service depends on, on any host | As `host_parents` |
 | `service_links` (view) | Those, and the ones that go without saying: checks read over SNMP depend on "SNMP answers", those of an agent on "Agent reports" | Read this one for causes |
 | `host_parents` | The hosts a host is reached through ([one-outage-one-alert.md](one-outage-one-alert.md)) | No loops: refused under an advisory lock |
+| `first_at_site` | The first device at a site, where finding parents begins ([connections.md](connections.md#parents-from-links-b5)) | Goes with its host |
 | `downtimes`, `downtime_targets` | Planned downtime and what people picked for it ([downtime.md](downtime.md)) | Targets have no foreign key: history survives a deletion |
 | `downtime_hosts` | What that comes down to, per host or service, with the times it held | Ask through `downtime_at(host, service, time)` |
 | `downtime_series`, `downtime_series_targets` | Downtime that comes back: the pattern and what it is for | Makes `downtimes` rows a week ahead |

@@ -108,11 +108,17 @@ export function FoundParents() {
           }
           empty={
             found.data?.place_known === false ? (
-              <EmptyState title="Sentinel does not know what it is plugged into">
+              <EmptyState title="Sentinel does not know where to begin">
+                Open the first device of a site, such as its firewall, and choose How it is connected.
                 {maySet && (
-                  <Link to="/admin/system" className="text-brand hover:underline">
-                    Choose the switch
-                  </Link>
+                  <>
+                    {' '}
+                    Where Sentinel itself is, say{' '}
+                    <Link to="/admin/system" className="text-brand hover:underline">
+                      what it is plugged into
+                    </Link>
+                    .
+                  </>
                 )}
               </EmptyState>
             ) : (

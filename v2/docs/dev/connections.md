@@ -113,7 +113,12 @@ parents nobody typed in.
   the host with that address, if it has links, or the switch that has its MAC address
   on the port with the fewest others. In a container that address means nothing to
   anyone, so there it has to be set by hand (`PUT /system/place`).
-- **A parent is one step closer** to that place, counted over links that are neither
+- **`first_at_site`** (migration 0181) holds the devices a person named as the first at
+  their site. No link leads from Sentinel to most remote sites, so each needs a start of
+  its own. Counting begins at the place, then at those of them that it does not reach
+  (`parents::From`, `parents::far`). It also goes on over parents that a person set or
+  traceroute found, where no link leads on.
+- **A parent is one step closer** to where that began, counted over links that are neither
   hidden nor faded. A host with two uplinks gets two. Only network devices and hosts
   with a MAC table are passed through: a server with two cables leads nowhere.
 - **Filled in at once** only when every parent the links could mean is certain (both
@@ -136,7 +141,29 @@ parents nobody typed in.
 | --- | --- |
 | `GET /parents/found` | `{place_known, items}`: what waits, by parent |
 | `POST /parents/found/accept`, `/decline` | `{"items": [{"host_id": 7, "parent_id": 3}]}`; what no longer waits is left out |
+| `GET /hosts/{id}/around` | `{first, near}`: the neighbors of a host, and on which side each is |
+| `PUT /hosts/{id}/around` | `{"first": false, "near": [{"host_id": 3, "side": "through"}]}` |
+| `POST /devices/around` | The same as the first, read from a device that is no host yet |
 | `GET`, `PUT /system/place` | `{"host_id": 3}`, or `null` to let Sentinel look |
+
+### Asked when a device is added
+
+`connections::around` serves the table **How it is connected** on the Add host form and
+in the window on a host's page (`web/src/host/AroundTable.tsx`). A `side` is `through`,
+`behind` or `neither`; it is null where nobody can tell, and `set` says that it is more
+than a proposal.
+
+- For a proposal, hosts that others are behind while nothing is said of their own
+  parents count as a start too. That is good enough to ask, not to fill in.
+- `PUT` keeps the answer as pairs with the source `links`, so they move along with the
+  cable. Where the links say something else they become `person`, or the next round
+  would undo them. A host whose parents are `person` stays that way.
+- A device that was only just added has no links yet, so `PUT` makes one, heard from one
+  end. The next reading finds it again with its ports, or it fades.
+- Neighbors without a host are only shown. The Add host form sends them on to **Add
+  hosts** and then puts them in the same answer.
+- `POST /devices/around` asks the device itself, so it has the limits and the credential
+  rules of `POST /devices/detect`.
 
 ## What is connected to a device (B3)
 
