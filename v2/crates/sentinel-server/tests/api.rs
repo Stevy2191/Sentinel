@@ -198,11 +198,8 @@ async fn everything_but_a_few_needs_a_sign_in() -> Result<()> {
         // Signed by the agent instead.
         "post /api/v2/agent",
     ];
-    // These two refuse the empty body first; the session comes after.
-    const BODY_FIRST: [&str; 2] = [
-        "post /api/v2/auth/mfa/passkey/finish",
-        "post /api/v2/auth/passkeys/register/finish",
-    ];
+    // This one refuses the empty body first; the session comes after.
+    const BODY_FIRST: [&str; 1] = ["post /api/v2/auth/passkeys/register/finish"];
     let doc = serde_json::to_value(sentinel_server::api::openapi())?;
     let mut open = Vec::new();
     for (path, ops) in doc["paths"].as_object().into_iter().flatten() {
