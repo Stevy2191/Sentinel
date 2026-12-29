@@ -1,4 +1,4 @@
-# Sentinel 2: notes for Claude Code (and any other contributor)
+# Sentinel: notes for Claude Code (and any other contributor)
 
 Read this first in every session, whichever account you are on. The repo is
 the shared memory: anything a later session needs goes here or in `v2/docs/`,
@@ -18,9 +18,8 @@ never only in a chat.
   earlier ones; read it before writing or changing a phase plan).
 - **Page designs:** `v2/docs/mockups/phase-N/` (renders of the locked mockups).
 - **Spikes:** `v2/spikes/README.md` (findings on async-snmp, mib-rs, netflow_parser).
-- v1 (Go) lives in `backend/` and `frontend/` and has its own `CLAUDE.md` at the repo root.
 
-## What Sentinel 2 is
+## What Sentinel is
 
 One self-hosted platform that monitors switches, routers, firewalls, UPSes,
 servers, VMs, websites and services, and tells the right person what broke,
@@ -70,9 +69,9 @@ For small IT teams and homelabs alike.
   then on the branch `v2`, which takes no more changes).
 - Feature work: branch from `main`, open a PR into `main`. CI must be green.
   Every merge is published as the `edge` image that installs run.
-- v1 gets no more changes. Its code is kept on the branch `v1`; in `main` it
-  stays until nothing in v2 uses it (the image test builds its agent, and
-  `tests/compare_v1.rs` reads its migrations).
+- Sentinel 1 (Go) was removed on 2026-12-28 (owner). Pages, Help and the README
+  say "Sentinel", without a 2. "v1" in the plans means that first Sentinel. Its
+  agent is still on some servers, so the installers of ours move it aside.
 - No tag `v2.x` before numbered releases exist (phase 4 plan, H8).
 - Each phase ends with a sandbox deploy the owner signs off before the next.
 - Ask the owner before merging, before changing production, and before
@@ -91,7 +90,7 @@ cd web && npx playwright test        # browser tests; starts scripts/demo.sh (ne
 ./scripts/demo.sh                    # look around: demo data on http://127.0.0.1:3199
 ```
 
-Never run npm as root. Simulator for SNMP work: `deploy/snmpsim` (`SNMPSIM_VERSION=1.2.2 ./run.sh`).
+Never run npm as root. Simulated SNMP devices: `docs/dev/simulated-devices.md`.
 
 ## Layout
 

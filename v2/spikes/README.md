@@ -1,7 +1,7 @@
 # Phase 0 protocol spikes
 
 Question: can three young Rust crates carry Sentinel 2's network side?
-Run date 2026-12-10, against `deploy/snmpsim` (Python snmpsim 1.2.2, 30
+Run date 2026-12-10, against `deploy/snmpsim` (of Sentinel 1, since removed) (Python snmpsim 1.2.2, 30
 simulated devices on UDP 1161-1190) and hand-built flow packets.
 
 ```

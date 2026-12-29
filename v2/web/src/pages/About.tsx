@@ -52,7 +52,7 @@ function This({ about: a }: { about: AboutSentinel }) {
       <div className="flex items-center gap-4 border-b border-line/60 pb-4">
         <img src="/logo-large.webp" width={80} height={80} alt="" />
         <div>
-          <p className="text-xl font-bold">Sentinel 2</p>
+          <p className="text-xl font-bold">Sentinel</p>
           <p className="text-sm text-muted">Self-hosted monitoring for networks, servers and services</p>
         </div>
       </div>
