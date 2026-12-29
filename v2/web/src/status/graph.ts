@@ -83,6 +83,8 @@ const NAMES: Record<string, string> = {
   log_lines: 'Lines found in a log',
   log_warning_age: 'Log, last warning',
   log_critical_age: 'Log, last critical line',
+  script_check: 'Check of a script',
+  script_state: 'Script',
   file_state: 'File or folder',
   file_count: 'Files',
   file_total: 'Size of all files',

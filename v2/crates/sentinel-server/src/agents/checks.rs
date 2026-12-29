@@ -7,7 +7,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use sentinel_core::agent::catalog;
+use sentinel_core::agent::{catalog, scripts};
 use sentinel_profiles::format::{AgentOs, Limits, Recommend, State};
 use sentinel_profiles::library::Library;
 use sentinel_state::ServiceState;
@@ -23,7 +23,7 @@ use crate::devices::remember::{self, News, Offered, Remembered};
 use crate::devices::trend::{Graph, Past};
 use crate::devices::values::Reading;
 use crate::devices::{self, profiles, uptime};
-use crate::ingest::{CheckResult, Verdict};
+use crate::ingest::{CheckResult, Measured, Verdict};
 use crate::rules::{Check, Evaluator};
 use crate::secrets::KeyRing;
 use crate::services::{ServiceError, ServiceInput, ServiceKind, Services};
@@ -39,6 +39,9 @@ const UPTIME: &str = "uptime";
 
 /// Ports on which something listens.
 const PORTS: &str = catalog::LISTENING_PORT.name;
+
+/// What scripts on the server say.
+const SCRIPT: &str = catalog::SCRIPT_CHECK.name;
 
 /// The services and containers that should run and do not, by name.
 const SERVICES: &str = "services_trouble";
@@ -168,6 +171,21 @@ fn meaning(metric: &str, text: &str) -> (State, String) {
     if metric == PORTS {
         return said(State::Ok);
     }
+    if metric == SCRIPT {
+        let (how, text) = text.split_once(',').unwrap_or((text, ""));
+        let state = match how {
+            "ok" => State::Ok,
+            "warning" => State::Warning,
+            "critical" => State::Critical,
+            _ => State::Unknown,
+        };
+        return (state, text.trim_start().to_owned());
+    }
+    // It says nothing about what it looks at.
+    if metric == catalog::SCRIPT_STATE.name {
+        let worked = text.starts_with("worked");
+        return said(if worked { State::Ok } else { State::Unknown });
+    }
     // "failed, exit code 1"
     match text.split(',').next() {
         Some("running" | "starting" | "healthy") => said(State::Ok),
@@ -187,6 +205,16 @@ fn why<'a>(metric: &str, readings: &'a [Reading]) -> Option<&'a str> {
     };
     let found = readings.iter().find(|r| r.measured.metric == top.name)?;
     found.measured.text.as_deref()
+}
+
+/// The numbers of a script's check, for its graphs.
+fn numbers(check: &str, readings: &[Reading]) -> Vec<Measured> {
+    let is = |r: &&Reading| r.measured.metric == catalog::SCRIPT_NUMBERS.name && r.measured.instance == check;
+    let text = readings.iter().find(is).and_then(|r| r.measured.text.as_deref());
+    let all = scripts::read(text.unwrap_or_default());
+    all.into_iter()
+        .map(|n| Reading::gauge(&n.name, "", &n.unit, n.value).measured)
+        .collect()
 }
 
 /// A report of a host, to be judged.
@@ -286,7 +314,11 @@ impl Checks {
             if let Some(why) = w.sample.filter(|_| bad).and_then(|s| why(&s.metric, readings)) {
                 output = format!("{output} Using the most: {why}.");
             }
-            Some(result(w.name, verdict, output))
+            let mut result = result(w.name, verdict, output);
+            if let Some(s) = w.sample.filter(|s| s.metric == SCRIPT) {
+                result.values = numbers(&s.instance, readings);
+            }
+            Some(result)
         }));
         Ok(judged)
     }
@@ -386,6 +418,8 @@ struct Watched<'a> {
     sample: Option<&'a Sample>,
     /// The port, when that is what it looks at and the agent named others.
     port: Option<String>,
+    /// It is what a script says.
+    script: bool,
 }
 
 impl<'a> Watched<'a> {
@@ -404,6 +438,7 @@ impl<'a> Watched<'a> {
                 .iter()
                 .find(|s| (&s.metric, &s.instance) == (&metric, &instance)),
             port: ports.then_some(instance),
+            script: metric == SCRIPT,
         })
     }
 
@@ -417,11 +452,26 @@ impl<'a> Watched<'a> {
                     let output = format!("{port}: nothing listens on it any more.");
                     return (Verdict::Service(ServiceState::Critical), output);
                 }
+                if self.script {
+                    let output = "No script on the server says anything about this any more.";
+                    return (Verdict::Service(ServiceState::Unknown), output.to_owned());
+                }
                 let output = "The server does not have this any more.";
                 (Verdict::Gone, output.to_owned())
             });
         };
         mem.missing.remove(self.name);
+        if let Some((state, text)) = sample.word.as_ref().filter(|_| self.script) {
+            let (state, plain) = match state {
+                State::Ok => (ServiceState::Ok, "OK"),
+                State::Warning => (ServiceState::Warning, "Warning"),
+                State::Critical => (ServiceState::Critical, "Critical"),
+                State::Unknown | State::Skip => (ServiceState::Unknown, "Unknown"),
+            };
+            // As the script says it.
+            let text = if text.is_empty() { plain } else { text };
+            return Some((Verdict::Service(state), text.to_owned()));
+        }
         if sample.metric == UPTIME {
             let (state, output) = restarted(sample.value.unwrap_or_default(), at);
             let verdict = match state {
@@ -575,6 +625,54 @@ mod tests {
     }
 
     #[test]
+    fn what_a_script_says_is_the_result() {
+        let readings = [
+            Reading::text("script_check", "Backup age", "warning, 27 hours old"),
+            Reading::text("script_check", "Mail", "ok, "),
+            Reading::text("script_numbers", "Backup age", "hours=27 size=1.5GB"),
+            Reading::text("script_state", "backup.sh", "failed, it printed nothing"),
+        ];
+        let all = samples(&profiles::current(), AgentOs::Linux, &readings, &BTreeSet::new());
+        let mut mem = Remembered::default();
+        let mut judge = |name: &str, sample: Option<&Sample>, script| {
+            let watched = Watched {
+                name,
+                own: None,
+                sample,
+                port: None,
+                script,
+            };
+            watched.judge(0, &mut mem)
+        };
+        let of = |name: &str| all.iter().find(|s| s.name == name);
+        let is = |state, text: &str| Some((Verdict::Service(state), text.to_owned()));
+        assert_eq!(
+            judge("a", of("Backup age"), true),
+            is(ServiceState::Warning, "27 hours old")
+        );
+        assert_eq!(judge("b", of("Mail"), true), is(ServiceState::Ok, "OK"));
+        assert_eq!(
+            judge("c", of("Script backup.sh"), false),
+            is(ServiceState::Unknown, "backup.sh: failed, it printed nothing.")
+        );
+        assert_eq!((judge("d", None, true), judge("d", None, true)), (None, None));
+        assert_eq!(
+            judge("d", None, true),
+            is(
+                ServiceState::Unknown,
+                "No script on the server says anything about this any more."
+            )
+        );
+        let kept = numbers("Backup age", &readings);
+        let kept: Vec<_> = kept
+            .iter()
+            .map(|m| (m.metric.as_str(), m.value, m.unit.as_str()))
+            .collect();
+        assert_eq!(kept, [("hours", Some(27.0), ""), ("size", Some(1.5), "GB")]);
+        assert!(numbers("Mail", &readings).is_empty());
+    }
+
+    #[test]
     fn what_is_missing_is_gone_after_a_while() {
         let all = samples(
             &profiles::current(),
@@ -588,6 +686,7 @@ mod tests {
             own: None,
             sample: all.get(2),
             port: None,
+            script: false,
         };
         let judged = full.judge(0, &mut mem);
         assert_eq!(
@@ -617,6 +716,7 @@ mod tests {
             own: None,
             sample,
             port: Some("443/tcp".to_owned()),
+            script: false,
         };
         assert_eq!(
             (all[1].name.as_str(), all[1].recommend),

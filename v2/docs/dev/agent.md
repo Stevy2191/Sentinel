@@ -197,7 +197,7 @@ with the new program, the others follow, one every 2 seconds; when it failed, th
 left alone. What goes on is in memory: after a restart of the server, those not
 told yet are still behind and can be updated again.
 
-- `updater.rs` is the only place of the agent that starts programs (`clippy.toml`
+- Only `updater.rs` and `scripts.rs` start programs (`clippy.toml`
   refuses it everywhere else). None of its words come from the server or the agent.
 - `/etc/sentinel-agent/release-keys` holds more public keys, one on a line, for who
   builds an image alone. CI uses it to try a real update.
@@ -271,7 +271,7 @@ Microsoft's is needed to build.
   in most containers, there are no services.
 - **Containers** (`system/docker.rs`, P5-D8): only with `docker = true` in `agent.toml`,
   which `sentinel-agent docker on` writes; without it the socket is never opened. The
-  group is given by hand, because the agent starts no programs. A group in the unit file
+  group is given by hand, because the agent starts no programs of the system. A group in the unit file
   would keep the agent from starting where there is no Docker. It asks for the list
   every 25 seconds, and for the details of each (restart policy, restarts, health)
   when its state changed or after 2 minutes, with `GET` over HTTP 1.0. CPU and memory come from the
@@ -603,7 +603,7 @@ checked when it does not answer (`reach::without_agent`).
 - **On purpose.** An agent that is told to stop says `Leave`, and whether the whole
   system stops. Then both checks, and a ping that fails, begin with "The host was
   shut down or restarted on purpose." Windows says so itself. On Linux the agent
-  asks systemd over D-Bus (`leaving.rs`, `dbus.rs`), by hand, because it starts no programs.
+  asks systemd over D-Bus (`leaving.rs`, `dbus.rs`), by hand, because it starts no programs of the system.
   Without an answer it says only that the agent stopped.
 
 ## Checks of what it reports (P5-D2)
@@ -714,6 +714,23 @@ library is larger than all the rest of this. The agent (`searched.rs`) looks onc
 
 The server (`agents/logs.rs`) makes it a problem for one hour after the last line, or as long as somebody chose. The agent answers by
 the path, so a host has one check for each path.
+
+### Scripts of one's own (P5-E1)
+
+Files in `checks` beside `agent.toml` are run once a minute (`scripts.rs`), and each line that they print is a check
+(`agent/scripts.rs` in `sentinel-core` reads it). `script_check` is how it is and its text, `script_numbers` what
+it measured, and `script_state` whether a file could be run and read.
+
+- **The server can neither add nor name a script.** On Linux each file and its folder must belong to root, and
+  nobody else may write to them; on Windows the installer gives the folder those rights. Links are refused.
+- They run one after the other as the agent's own account, with no input, in a process group of their own. After 30 seconds
+  all of the group is stopped, and also what is left when the script ends. 256 KB of output are read.
+- In a folder inside whose name is a number they run each so many seconds. Until then their last lines are sent.
+- The unit's limits hold for them too: no new rights (so no `sudo`), 128 MB together with the agent. `OOMPolicy=continue` and
+  `oom_score_adj` see to it that a script goes and not the agent.
+- The server offers each name as a check (`profiles/linux.yaml`, `windows.yaml`), and its output is the text of the script.
+  The numbers are series of the check itself, and are not kept as values of the host. They count among the names that a host can have in a day.
+- A check that no script prints any more is unknown, never OK.
 
 ### Scheduled jobs (P5-D13)
 

@@ -356,6 +356,9 @@ One address without a sign-in, `POST /api/v2/agent`. Details:
   on the host itself (`logs` in `agent.toml`, none at first), and the server cannot add one. Links are resolved
   before that is decided, and the agent's own folder with its key is never allowed. Whoever can see the host in Sentinel
   can read the lines that were found, and they go into alerts.
+- The agent runs scripts that somebody put in one folder of the host. The server cannot add, change or name one.
+  On Linux the agent runs a file only when it and its folder belong to root and nobody else may write to them; on Windows
+  only administrators may write there. They run as the agent's account, with its few rights.
 - What is left: an agent on a host that was broken into can report lies about
   that host, and only that one. Whoever can push to the repository or change its
   secrets can sign a release.

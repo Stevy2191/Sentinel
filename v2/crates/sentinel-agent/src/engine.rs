@@ -143,6 +143,12 @@ impl<C: Carry> Engine<C> {
         self
     }
 
+    /// Scripts in this folder are run, and their lines are checks.
+    pub fn with_scripts(self, folder: PathBuf) -> Self {
+        self.sampler.scripts_within(folder);
+        self
+    }
+
     /// It updates itself this way when the server asks for it.
     pub fn with_updates(self, bring: Bring) -> Self {
         Self {

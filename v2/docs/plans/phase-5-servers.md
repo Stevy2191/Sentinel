@@ -302,7 +302,7 @@ and **S** is Should, as in the feature list.
 
 | ID | Task | Needs | | Status |
 | --- | --- | --- | --- | --- |
-| E1 | Local checks: a script prints `0 "Name" metric=1 Text`, each line is a check | B5, D3 | M | todo |
+| E1 | Local checks: a script prints `0 "Name" metric=1 Text`, each line is a check | B5, D3 | M | Built: `checks` beside `agent.toml`, help article "Check anything with your own script" |
 | E2 | Nagios plugins on the agent: folder, schedule, time limit, values into graphs; the whole process tree is stopped at the limit; the plugin checks that the Nagios import (phase 2, G1) set aside get a place to run | E1 | M | todo |
 | E3 | Nagios plugins "from the server" run on an agent of your choice (choice 8) | E2 | M | todo |
 | E4 | Network tools from an agent: ping, traceroute, port check, limited to addresses that the host's settings allow (v1's rules and tests) | B5 | M | todo |
@@ -368,7 +368,7 @@ vulnerabilities" below.
 | ID | Task | Design | Needs | Status |
 | --- | --- | --- | --- | --- |
 | I1 | Agents, a tab of Hosts: waiting for approval first, list, version, own CPU and memory, install and uninstall help per system, revoke, update | Agents | B1 for a first version; C4, C5 to finish | Started: list, approval, revoking, new key; updating with C4 |
-| I2 | Hosts > Add host > Server: pick the system, copy the command, watch it arrive, choose what to watch, add your own checks (also later, on the server's page) | [add-server.png](../mockups/phase-5/add-server.png), [add-check.png](../mockups/phase-5/add-check.png) | C1, D3; D9, D10, D12, D13, E1 to finish | Started: Linux, Windows, and what the agent offers; own checks for files, folders, jobs, programs, logs and services (Services > Add a check); the others with D11 and E1 |
+| I2 | Hosts > Add host > Server: pick the system, copy the command, watch it arrive, choose what to watch, add your own checks (also later, on the server's page) | [add-server.png](../mockups/phase-5/add-server.png), [add-check.png](../mockups/phase-5/add-check.png) | C1, D3; D9, D10, D12, D13, E1 to finish | Started: Linux, Windows, and what the agent offers; own checks for files, folders, jobs, programs, logs, services and scripts (Services > Add a check); the others with D11 |
 | I3 | Host page for a server: tiles, disks with forecast, services, containers, updates, inventory, live view; only what this host has | Host detail; drawn and approved 2026-12-27 | D2, D3 | Started: tiles, disks with forecast, the agent, services, containers; updates with F, inventory with D4, live view later |
 | I4 | Problem page for a server, with the looking and changing actions | Problem detail: disk full | E6 | todo |
 | I5 | Updates, with the next patch nights and their tickets | To be drawn | F4, F5 | todo |

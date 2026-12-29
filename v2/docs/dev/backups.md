@@ -17,7 +17,7 @@
 `pg.rs` runs PostgreSQL's own `pg_dump` and `pg_restore`. Nothing else in the server may start a
 program: `clippy.toml` refuses `Command` everywhere, and only `pg.rs` has the
 exception. (On a host with the agent, its updater runs the package manager; see
-[agent.md](agent.md).) The arguments are fixed, there is no shell, the environment is
+[agent.md](agent.md). It also runs the scripts that its administrator put there.) The arguments are fixed, there is no shell, the environment is
 emptied first, and the password goes in the environment, never the arguments.
 The image has the program and its libraries in `/usr/lib/sentinel/pg`
 (`SENTINEL_PG_DIR`); elsewhere it is looked up on the `PATH`.
