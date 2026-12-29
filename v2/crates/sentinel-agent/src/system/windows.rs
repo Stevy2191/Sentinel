@@ -151,7 +151,11 @@ mod tests {
     fn this_windows_says_how_it_is() {
         let mut system = System::default();
         system.was(100.0);
+        // On a machine that has just started no program may have the one percent
+        // that is worth naming, so this one takes it.
+        let much = std::hint::black_box(vec![1_u8; 400 << 20]);
         let now = system.read();
+        drop(much);
         assert!(system.failing.is_empty(), "{:?}", system.failing);
         let of = |metric: catalog::Metric, place: &str| {
             let found = now
