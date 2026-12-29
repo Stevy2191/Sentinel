@@ -6,7 +6,7 @@ use sentinel_simdevice::ssh::{configs, host_key};
 use sentinel_simdevice::{Cli, ServingSsh, serve_ssh};
 use sentinel_ssh::reach::{Heard, Reach, Way};
 use sentinel_ssh::{
-    Answer, Device, HostKey, Limits, Login, SshError, System, hello, public_key, reach, read_config,
+    Answer, Device, HostKey, Limits, Login, SshError, System, hello, identity, public_key, reach, read_config,
 };
 
 fn limits() -> Limits {
@@ -178,6 +178,21 @@ async fn another_key_gets_no_password() -> anyhow::Result<()> {
     .await;
     assert!(matches!(changed.got, Err(SshError::KeyChanged(now)) if *now == key));
     assert_eq!(on.seen().passwords, 2);
+    Ok(())
+}
+
+/// Who a device is can be asked without a sign-in.
+#[tokio::test]
+async fn a_device_says_who_it_is() -> anyhow::Result<()> {
+    let on = on(Cli::cisco()).await?;
+    let key = identity(&at(&on)).await?;
+    assert_eq!(on.seen().passwords, 0);
+    assert_eq!(hello(&at(&on), &login()).await.key, Some(key));
+    let nobody = Device {
+        to: "127.0.0.1:1".parse()?,
+        ..at(&on)
+    };
+    assert!(identity(&nobody).await.is_err());
     Ok(())
 }
 

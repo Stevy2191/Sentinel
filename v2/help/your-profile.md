@@ -22,6 +22,11 @@ changes, Sentinel asks first.
 Your name, email and role are changed by an administrator (see
 [Users, roles and sites](users-and-roles.md)).
 
+## Your credentials
+
+Your own sign-ins for switches and firewalls, which only you see and use. See
+[Your own credentials](your-credentials.md).
+
 ## How you get alerted
 
 Where alerts reach you, for which severities and when; see

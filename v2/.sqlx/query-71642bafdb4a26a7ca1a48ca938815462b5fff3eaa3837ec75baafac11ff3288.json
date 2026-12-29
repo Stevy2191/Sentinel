@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO user_devices (user_id, host_id, kind, fingerprint) VALUES ($1, $2, $3, $4)\n         ON CONFLICT (user_id, host_id) DO UPDATE\n         SET kind = excluded.kind, fingerprint = excluded.fingerprint, met_at = now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "71642bafdb4a26a7ca1a48ca938815462b5fff3eaa3837ec75baafac11ff3288"
+}

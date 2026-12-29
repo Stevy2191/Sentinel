@@ -14,6 +14,8 @@ pub struct CopyRow {
     pub tried_at: Option<i64>,
     /// The last one that worked.
     pub worked_at: Option<i64>,
+    /// A shared sign-in worked before, not only somebody's own.
+    pub shared_worked: bool,
     /// Why the last try failed; empty when it did not.
     pub error: String,
     /// Nights in a row without a copy.
@@ -26,6 +28,8 @@ pub struct CopyRow {
     pub running: bool,
     /// The device shows another SSH key than the one that is known.
     pub new_key: bool,
+    /// The copy that somebody waits for uses this sign-in, one of their own.
+    pub own_credential_id: Option<i64>,
 }
 
 /// All of them, or those of these hosts.
@@ -33,9 +37,10 @@ pub async fn copies(conn: &mut PgConnection, hosts: Option<&[i64]>) -> Result<Ve
     Ok(sqlx::query_as!(
         CopyRow,
         r#"SELECT c.host_id, extract(epoch FROM c.tried_at)::BIGINT AS tried_at,
-                  extract(epoch FROM c.worked_at)::BIGINT AS worked_at, c.error, c.failed_nights,
+                  extract(epoch FROM c.worked_at)::BIGINT AS worked_at, c.shared_worked, c.error, c.failed_nights,
                   c.credential_id, extract(epoch FROM c.asked_at)::BIGINT AS asked_at,
-                  c.running_since IS NOT NULL AS "running!", k.new_kind IS NOT NULL AS "new_key!"
+                  c.running_since IS NOT NULL AS "running!", k.new_kind IS NOT NULL AS "new_key!",
+                  c.own_credential_id
            FROM config_copies c LEFT JOIN ssh_keys k ON k.host_id = c.host_id
            WHERE $1::BIGINT[] IS NULL OR c.host_id = ANY($1)"#,
         hosts
@@ -52,12 +57,29 @@ pub async fn profiles(conn: &mut PgConnection) -> Result<Vec<(i64, String)>, Sto
     Ok(all.into_iter().map(|r| (r.host_id, r.profile)).collect())
 }
 
-/// Somebody wants a copy of these now. Those that are gone are left out.
+/// Somebody wants a copy of these now. Those that are gone are left out, and
+/// where another person waits for one with a sign-in of their own, it stays so.
 pub async fn ask(conn: &mut PgConnection, hosts: &[i64]) -> Result<(), StoreError> {
     sqlx::query!(
         "INSERT INTO config_copies (host_id, asked_at) SELECT id, now() FROM hosts WHERE id = ANY($1)
-         ON CONFLICT (host_id) DO UPDATE SET asked_at = coalesce(config_copies.asked_at, now())",
+         ON CONFLICT (host_id) DO UPDATE SET asked_at = coalesce(config_copies.asked_at, now()),
+             own_credential_id = CASE WHEN config_copies.asked_at IS NOT NULL
+                                      THEN config_copies.own_credential_id END",
         hosts
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+/// Somebody wants a copy of this one now, with a sign-in of their own.
+pub async fn ask_with(conn: &mut PgConnection, host: i64, own: i64) -> Result<(), StoreError> {
+    sqlx::query!(
+        "INSERT INTO config_copies (host_id, asked_at, own_credential_id)
+         SELECT id, now(), $2 FROM hosts WHERE id = $1
+         ON CONFLICT (host_id) DO UPDATE SET asked_at = now(), own_credential_id = $2",
+        host,
+        own
     )
     .execute(&mut *conn)
     .await?;
@@ -68,7 +90,8 @@ pub async fn ask(conn: &mut PgConnection, hosts: &[i64]) -> Result<(), StoreErro
 pub async fn begins(conn: &mut PgConnection, host: i64) -> Result<bool, StoreError> {
     let begun = sqlx::query!(
         "INSERT INTO config_copies (host_id, running_since) SELECT id, now() FROM hosts WHERE id = $1
-         ON CONFLICT (host_id) DO UPDATE SET running_since = now(), asked_at = NULL",
+         ON CONFLICT (host_id) DO UPDATE SET running_since = now(), asked_at = NULL,
+             own_credential_id = NULL",
         host
     );
     Ok(begun.execute(&mut *conn).await?.rows_affected() == 1)
@@ -84,11 +107,15 @@ pub async fn interrupted(conn: &mut PgConnection) -> Result<(), StoreError> {
     Ok(())
 }
 
-/// A try worked, with this sign-in.
-pub async fn worked(conn: &mut PgConnection, host: i64, credential: i64) -> Result<(), StoreError> {
+/// A try worked, with this sign-in; none when it was a person's own. That
+/// one says nothing about the nights.
+pub async fn worked(conn: &mut PgConnection, host: i64, credential: Option<i64>) -> Result<(), StoreError> {
     sqlx::query!(
-        "UPDATE config_copies SET tried_at = now(), worked_at = now(), error = '', failed_nights = 0,
-                running_since = NULL, credential_id = (SELECT id FROM credentials WHERE id = $2)
+        "UPDATE config_copies SET tried_at = now(), worked_at = now(), error = '',
+                running_since = NULL, shared_worked = shared_worked OR $2::BIGINT IS NOT NULL,
+                failed_nights = CASE WHEN $2::BIGINT IS NULL THEN failed_nights ELSE 0 END,
+                credential_id = CASE WHEN $2::BIGINT IS NULL THEN credential_id
+                                     ELSE (SELECT id FROM credentials WHERE id = $2) END
          WHERE host_id = $1",
         host,
         credential

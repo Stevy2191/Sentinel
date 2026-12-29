@@ -112,6 +112,14 @@ pub async fn reach(
     .await
 }
 
+/// Finds out who a device is, and hangs up before any user name or password
+/// is sent.
+pub async fn identity(device: &Device<'_>) -> Result<HostKey, SshError> {
+    tokio::time::timeout(device.limits.sign_in, session::identity(device))
+        .await
+        .unwrap_or(Err(SshError::Timeout))
+}
+
 /// Signs in and out again; answers with the prompt, which has the device's
 /// name in it.
 pub async fn hello(device: &Device<'_>, login: &Login) -> Answer<String> {

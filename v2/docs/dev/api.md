@@ -64,6 +64,7 @@ One shape everywhere:
 | `NotFound(msg)` | 404 | `not_found` |
 | `MethodNotAllowed` | 405 | `method_not_allowed` |
 | `Conflict(msg)` | 409 | `conflict` |
+| `UnknownDevice(fields)` | 409 | `unknown_device`; `fields` say which device (see [credentials.md](credentials.md#a-persons-own)) |
 | `PayloadTooLarge` | 413 | `payload_too_large` |
 | `UnsupportedMediaType` | 415 | `unsupported_media_type` |
 | `RateLimited` | 429 | `rate_limited` |

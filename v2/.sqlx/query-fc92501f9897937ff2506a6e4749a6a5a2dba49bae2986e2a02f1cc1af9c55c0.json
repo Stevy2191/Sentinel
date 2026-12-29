@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT c.host_id, extract(epoch FROM c.tried_at)::BIGINT AS tried_at,\n                  extract(epoch FROM c.worked_at)::BIGINT AS worked_at, c.error, c.failed_nights,\n                  c.credential_id, extract(epoch FROM c.asked_at)::BIGINT AS asked_at,\n                  c.running_since IS NOT NULL AS \"running!\", k.new_kind IS NOT NULL AS \"new_key!\"\n           FROM config_copies c LEFT JOIN ssh_keys k ON k.host_id = c.host_id\n           WHERE $1::BIGINT[] IS NULL OR c.host_id = ANY($1)",
+  "query": "SELECT c.host_id, extract(epoch FROM c.tried_at)::BIGINT AS tried_at,\n                  extract(epoch FROM c.worked_at)::BIGINT AS worked_at, c.shared_worked, c.error, c.failed_nights,\n                  c.credential_id, extract(epoch FROM c.asked_at)::BIGINT AS asked_at,\n                  c.running_since IS NOT NULL AS \"running!\", k.new_kind IS NOT NULL AS \"new_key!\",\n                  c.own_credential_id\n           FROM config_copies c LEFT JOIN ssh_keys k ON k.host_id = c.host_id\n           WHERE $1::BIGINT[] IS NULL OR c.host_id = ANY($1)",
   "describe": {
     "columns": [
       {
@@ -28,6 +28,17 @@
       },
       {
         "ordinal": 3,
+        "name": "shared_worked",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "config_copies",
+            "name": "shared_worked"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
         "name": "error",
         "type_info": "Text",
         "origin": {
@@ -38,7 +49,7 @@
         }
       },
       {
-        "ordinal": 4,
+        "ordinal": 5,
         "name": "failed_nights",
         "type_info": "Int4",
         "origin": {
@@ -49,7 +60,7 @@
         }
       },
       {
-        "ordinal": 5,
+        "ordinal": 6,
         "name": "credential_id",
         "type_info": "Int8",
         "origin": {
@@ -60,22 +71,33 @@
         }
       },
       {
-        "ordinal": 6,
+        "ordinal": 7,
         "name": "asked_at",
         "type_info": "Int8",
         "origin": "Expression"
       },
       {
-        "ordinal": 7,
+        "ordinal": 8,
         "name": "running!",
         "type_info": "Bool",
         "origin": "Expression"
       },
       {
-        "ordinal": 8,
+        "ordinal": 9,
         "name": "new_key!",
         "type_info": "Bool",
         "origin": "Expression"
+      },
+      {
+        "ordinal": 10,
+        "name": "own_credential_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "config_copies",
+            "name": "own_credential_id"
+          }
+        }
       }
     ],
     "parameters": {
@@ -89,11 +111,13 @@
       null,
       false,
       false,
+      false,
       true,
       null,
       null,
-      null
+      null,
+      true
     ]
   },
-  "hash": "a39dc9e017bd69dc651ae0cc1e0168781009f57ae89da220c1d0662ae3a4d94f"
+  "hash": "fc92501f9897937ff2506a6e4749a6a5a2dba49bae2986e2a02f1cc1af9c55c0"
 }

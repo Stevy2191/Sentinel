@@ -66,7 +66,8 @@ fn backup(row: &CopyRow, state: CopyState) -> Option<Said> {
     // Without a sign-in nobody tries any more, but the copy is still old.
     if state == CopyState::NoSignIn {
         let why = "No SSH credential is meant for this device any more.";
-        return row.worked_at.map(|_| (ServiceState::Warning, why.to_owned()));
+        // Where only somebody's own ever worked, nothing is missed.
+        return row.shared_worked.then(|| (ServiceState::Warning, why.to_owned()));
     }
     if row.new_key {
         let why = "The device has another SSH key than before. No password was sent, and no copy made.";
@@ -297,6 +298,7 @@ mod tests {
     fn a_copy_that_fails() {
         let row = CopyRow {
             worked_at: Some(1),
+            shared_worked: true,
             error: "The device did not answer in time.".to_owned(),
             failed_nights: 2,
             ..CopyRow::default()
@@ -325,5 +327,10 @@ mod tests {
             backup(&row, CopyState::NoSignIn).map(|s| s.0),
             Some(ServiceState::Warning)
         );
+        let own = CopyRow {
+            shared_worked: false,
+            ..row
+        };
+        assert_eq!(backup(&own, CopyState::NoSignIn), None);
     }
 }

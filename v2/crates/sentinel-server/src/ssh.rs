@@ -39,6 +39,18 @@ impl Before {
         })
     }
 
+    /// The device must have this key, whatever is known of it.
+    #[must_use]
+    pub fn must_be(mut self, key: HostKey) -> Self {
+        self.known = Some(key);
+        self
+    }
+
+    /// The key it had before.
+    pub fn known(&self) -> Option<&HostKey> {
+        self.known.as_ref()
+    }
+
     /// The device at this address.
     pub fn device(&self, to: SocketAddr, limits: Limits) -> Device<'_> {
         Device {

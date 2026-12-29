@@ -98,6 +98,8 @@ every host.
 | `tickets`, `ticket_problems` | Tickets that Sentinel opened, and the problems each is about | `problems.ticket` is what people see, also when they entered it |
 | `ticket_jobs`, `ticket_comments` | What the desk still has to hear; which of its comments were read | The database itself queues events, except those from the desk |
 | `credentials`, `credential_places` | Sign-ins for devices, and the folders and host groups each may be used in ([credentials.md](credentials.md)) | Secrets are sealed. Which ones a host tries are the settings `snmp.credentials` and `ssh.credentials` (ids) |
+| `user_credentials` | SSH sign-ins that belong to one person ([credentials.md](credentials.md#a-persons-own)) | Sealed. Read them only for their owner; never join them into lists for others. Go with the user, and when their password is reset |
+| `user_devices` | The devices, by SSH key, that a person said may get their password | One key per person and host |
 | `ssh_keys` | Who answers when Sentinel signs in to a host's device over SSH ([config-backup.md](config-backup.md)) | The first one stays until a person accepts another |
 | `config_copies` | How the nightly copy of a device is doing ([config-backup.md](config-backup.md#copies-g2-g3)) | One row per host; goes with it |
 | `device_configs` | Each configuration a device had, one row per change | Sealed. The numbers and names of sections beside it are plain |

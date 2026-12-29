@@ -12,6 +12,7 @@ import type { Host } from '../host/host'
 import { useHostRules } from '../host/settings-source'
 import { SettingDialog } from '../inventory/SettingDialog'
 import { SETTINGS } from '../inventory/settings'
+import { SHARED, signInFor, signInOptions, useOwnCredentials } from '../own-credentials/own'
 import { formatTime } from '../time/format'
 import { Time } from '../time/Time'
 import { useTimeZone } from '../time/useTimeZone'
@@ -33,6 +34,10 @@ function Copies({ host, config }: { host: Host; config: HostConfig }) {
   const me = useMe()
   const now = useCopyNow(host.id)
   const [choosing, setChoosing] = useState(false)
+  const [signIn, setSignIn] = useState('')
+  const own = useOwnCredentials().data ?? []
+  const shared = config.state !== 'no_sign_in'
+  const ownId = signInFor(signIn, own, shared)
   const [params] = useSearchParams()
   const [picked, setPicked] = useState(Number(params.get('version')) || undefined)
   const versions = config.latest
@@ -51,16 +56,28 @@ function Copies({ host, config }: { host: Host; config: HostConfig }) {
           </span>
         )}
         <span className="text-muted">{systemName(config.system)}</span>
-        {config.state === 'failing' && <span className="min-w-0 basis-full break-words text-warn sm:basis-auto">{config.error}</span>}
+        {(config.state === 'failing' || !shared) && config.error && <span className="min-w-0 basis-full break-words text-warn sm:basis-auto">{config.error}</span>}
         {config.state === 'first_by_hand' && <span className="min-w-0 basis-full sm:basis-auto">A rule added this host. Check that it is yours, then make the first copy: that sends it the password.</span>}
-        <span className="ml-auto flex gap-2">
+        <span className="ml-auto flex flex-wrap items-center gap-2">
           {mayEdit && def && (
             <Button size="sm" onClick={() => setChoosing(true)}>
               Sign-in
             </Button>
           )}
-          {can(me, 'problems.act') && config.state !== 'no_sign_in' && (
-            <Button size="sm" variant="primary" busy={now.isPending || config.state === 'running'} onClick={() => now.mutate()}>
+          {can(me, 'problems.act') && own.length > 0 && (
+            <label className="flex items-center gap-2">
+              <span className="text-muted">Sign in as</span>
+              <select value={ownId ? String(ownId) : SHARED} onChange={(e) => setSignIn(e.target.value)} className="h-9 max-w-56 rounded-md border border-line bg-bg px-2 text-sm">
+                {signInOptions(own, shared).map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {can(me, 'problems.act') && (shared || ownId) && (
+            <Button size="sm" variant="primary" busy={now.isPending || config.state === 'running'} onClick={() => now.mutate(ownId)}>
               Back up now
             </Button>
           )}

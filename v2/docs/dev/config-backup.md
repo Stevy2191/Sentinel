@@ -75,6 +75,9 @@ tells (`crates/sentinel-server/src/configs/`):
 A Copier that ends in the middle leaves `running`; the next start takes it up again.
 Another credential is tried only if this one was the trouble (refused, wrong
 enable password), never when the device cannot be reached or has another key.
+`POST …/copy` with `own_credential` keeps that id in `config_copies` until the copy begins
+(`ask_with`, `begins`). It is used once, never at night, and how it goes does not count
+for the night ([credentials.md](credentials.md#a-persons-own)).
 With `SENTINEL_CHECKS=off` only what a person asks for is copied.
 
 A FortiGate encrypts its `ENC` values anew each time it shows them, so they do not count when

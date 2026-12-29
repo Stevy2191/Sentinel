@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO config_copies (host_id, asked_at) SELECT id, now() FROM hosts WHERE id = ANY($1)\n         ON CONFLICT (host_id) DO UPDATE SET asked_at = coalesce(config_copies.asked_at, now()),\n             own_credential_id = CASE WHEN config_copies.asked_at IS NOT NULL\n                                      THEN config_copies.own_credential_id END",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ea6bcd6c7ad56aa91bdc7fd5df9ed4954b669b261d7260aa2737a103c01ff610"
+}

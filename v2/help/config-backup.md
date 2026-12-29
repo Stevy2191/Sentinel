@@ -31,7 +31,9 @@ system** on its **Settings** tab.
 | **Off** | **Configuration backup** is off for it |
 
 **Back up all now** copies them without waiting for the night, except those that say **Start by hand**. A host has
-**Back up now** on its **Configuration** tab. Both need **Work on problems**.
+**Back up now** on its **Configuration** tab. Both need **Work on problems**. With **Sign in as**
+beside it, you can use [your own credential](your-credentials.md) for that one copy. The nightly copies
+always need a shared one.
 
 ## See what changed
 

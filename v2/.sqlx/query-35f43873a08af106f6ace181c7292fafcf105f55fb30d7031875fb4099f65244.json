@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, tool, status, user_id, user_name, ran_from, from_host_id, from_name,\n                  host(from_address) AS from_address, target, host(address) AS address, host_id,\n                  options, summary, error, extract(epoch FROM started_at)::BIGINT AS \"started_at!\",\n                  extract(epoch FROM finished_at)::BIGINT AS finished_at\n           FROM tool_runs WHERE id = $1",
+  "query": "SELECT id, tool, status, user_id, user_name, ran_from, from_host_id, from_name,\n                  host(from_address) AS from_address, own_sign_in, target, host(address) AS address, host_id,\n                  options, summary, error, extract(epoch FROM started_at)::BIGINT AS \"started_at!\",\n                  extract(epoch FROM finished_at)::BIGINT AS finished_at\n           FROM tool_runs WHERE id = $1",
   "describe": {
     "columns": [
       {
@@ -99,6 +99,17 @@
       },
       {
         "ordinal": 9,
+        "name": "own_sign_in",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "tool_runs",
+            "name": "own_sign_in"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
         "name": "target",
         "type_info": "Text",
         "origin": {
@@ -109,13 +120,13 @@
         }
       },
       {
-        "ordinal": 10,
+        "ordinal": 11,
         "name": "address",
         "type_info": "Text",
         "origin": "Expression"
       },
       {
-        "ordinal": 11,
+        "ordinal": 12,
         "name": "host_id",
         "type_info": "Int8",
         "origin": {
@@ -126,7 +137,7 @@
         }
       },
       {
-        "ordinal": 12,
+        "ordinal": 13,
         "name": "options",
         "type_info": "Jsonb",
         "origin": {
@@ -137,7 +148,7 @@
         }
       },
       {
-        "ordinal": 13,
+        "ordinal": 14,
         "name": "summary",
         "type_info": "Text",
         "origin": {
@@ -148,7 +159,7 @@
         }
       },
       {
-        "ordinal": 14,
+        "ordinal": 15,
         "name": "error",
         "type_info": "Text",
         "origin": {
@@ -159,13 +170,13 @@
         }
       },
       {
-        "ordinal": 15,
+        "ordinal": 16,
         "name": "started_at!",
         "type_info": "Int8",
         "origin": "Expression"
       },
       {
-        "ordinal": 16,
+        "ordinal": 17,
         "name": "finished_at",
         "type_info": "Int8",
         "origin": "Expression"
@@ -187,6 +198,7 @@
       true,
       null,
       false,
+      false,
       null,
       true,
       false,
@@ -196,5 +208,5 @@
       null
     ]
   },
-  "hash": "f5efaabfda59447a6fc039f72db3efde6503a6c99e629b393a317064f2b20a33"
+  "hash": "35f43873a08af106f6ace181c7292fafcf105f55fb30d7031875fb4099f65244"
 }

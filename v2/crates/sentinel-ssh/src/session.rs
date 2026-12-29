@@ -493,6 +493,29 @@ fn whole(system: System, lines: &[String]) -> Result<(), SshError> {
     }
 }
 
+/// The host key a device proves. The connection ends there.
+pub(crate) async fn identity(device: &Device<'_>) -> Result<HostKey, SshError> {
+    let seen = Arc::new(Mutex::new(None));
+    let guard = Guard {
+        known: None,
+        seen: seen.clone(),
+    };
+    let connected = connect(device, guard).await;
+    let now: Option<HostKey> = seen.lock().ok().and_then(|s| s.clone());
+    match (connected, now) {
+        (Ok(handle), Some(now)) => {
+            // It is gone either way.
+            let _ = handle.disconnect(russh::Disconnect::ByApplication, "", "").await;
+            Ok(now)
+        }
+        (Err(russh::Error::NoCommonAlgo { kind, theirs, .. }), _) => {
+            Err(nothing_in_common(&kind, &theirs, device.old_encryption))
+        }
+        (Err(e), _) => Err(SshError::Unreachable(in_words(&e))),
+        (Ok(_), None) => Err(SshError::Broken("it did not say who it is".to_owned())),
+    }
+}
+
 async fn connect(device: &Device<'_>, guard: Guard) -> Result<Handle<Guard>, russh::Error> {
     let mut config = client::Config::default();
     config.preferred = preferred(device.old_encryption, device.known);

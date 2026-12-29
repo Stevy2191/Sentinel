@@ -3,7 +3,7 @@ import { useMutation } from '@tanstack/react-query'
 import { MediaCard } from '../alerts/MediaCard'
 import { PageHeader } from '../app/PageHeader'
 import { PAGES } from '../app/pages'
-import { mayOpen, roleStartPage, useMe } from '../auth/session'
+import { can, mayOpen, roleStartPage, useMe } from '../auth/session'
 import { FormError } from '../feedback/FormError'
 import { UnsavedGuard } from '../feedback/UnsavedGuard'
 import { usePrefs, type Prefs } from '../prefs/prefs'
@@ -11,6 +11,7 @@ import type { ThemeChoice } from '../theme/theme'
 import { useServerTimeZone } from '../time/useTimeZone'
 import { timeZones } from '../time/zones'
 import { Button, Checkbox, Select, useToast } from '../ui'
+import { ProfileCredentials } from './ProfileCredentials'
 import { ProfileSecurity } from './ProfileSecurity'
 import { ProfileTokens } from './ProfileTokens'
 
@@ -113,6 +114,7 @@ export function Profile() {
         </section>
         <ProfileSecurity />
       </div>
+      {(can(me, 'tools.use') || can(me, 'problems.act')) && <ProfileCredentials />}
       <MediaCard title="How you get alerted" />
       {access.tokens && <ProfileTokens />}
       <UnsavedGuard dirty={dirty} />

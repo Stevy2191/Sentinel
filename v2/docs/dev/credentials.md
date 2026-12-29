@@ -120,6 +120,37 @@ Only a try of a saved credential as it is, and every poll, fill `last_worked`
 and `last_failed` (`store::worked`, `store::failed`). New secrets clear both.
 Tries are in the audit log as `credential.test`.
 
+## A person's own
+
+SSH only, in tables of their own (migration 0230) so that no list, setting, version or
+export of the shared ones can reach them. Code: `crate::own_credentials`,
+`sentinel_store::user_credentials`, `src/api/own_credentials.rs`. Tests: `own_credentials_*` and
+`a_copy_with_ones_own` in `tests/configs.rs`. Page: `web/src/own-credentials/` and
+`pages/ProfileCredentials.tsx`, tested in `e2e/own-credentials.changes.spec.ts`.
+User-facing: `v2/help/your-credentials.md`.
+
+| Request | What |
+| --- | --- |
+| `GET /own-credentials` | The caller's |
+| `POST /own-credentials`, `PUT`, `DELETE /own-credentials/{id}` | Change them; the first two ask for a recent second step. At most 20 |
+| `POST /own-credentials/test` | `{host_id, credential_id?, credential?, device_key?}`, answers like the test above. Needs *Use tools* or *Work on problems* on the host |
+| `POST /tools/runs` | `from.own_credential`, `from.device_key` |
+| `POST /hosts/{id}/config/copy` | `{own_credential, device_key}` |
+
+All need a session (`Caller::require_person`): API tokens get 403. They are sealed for
+`user-credential:<user>:<id>`.
+
+**`own_credentials::meet` decides whether a device may get one.** It compares the key that
+Sentinel knows for the host (`ssh_keys`) with the one this person said yes to
+(`user_devices`). Where none is known, `sentinel_ssh::identity` asks the device, without a user name or
+password. Unless they are the same, the answer is 409 `unknown_device` with `host`, `address`, `kind`,
+`fingerprint` and `changed` in `fields`. The same request with that fingerprint as
+`device_key` says yes, and asks for a recent second step. The sign-in itself then takes no
+other key (`Before::must_be`). In the web app, `useMeetDevice` does the asking.
+
+`user_credentials::forget` deletes all of a person's when somebody else sets their password, and
+when a reset link does.
+
 ## In the web app
 
 - The setting's editor is `CredentialOrder`, one of the kinds of `SettingField`

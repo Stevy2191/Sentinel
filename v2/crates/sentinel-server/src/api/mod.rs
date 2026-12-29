@@ -53,6 +53,7 @@ pub mod on_call;
 pub mod outside;
 pub mod outside_routes;
 pub mod overview;
+pub mod own_credentials;
 pub mod parents;
 pub mod passkeys;
 pub mod ports;
@@ -369,6 +370,11 @@ pub struct AppState {
         credentials::update,
         credentials::remove,
         credentials::test,
+        own_credentials::list,
+        own_credentials::create,
+        own_credentials::update,
+        own_credentials::remove,
+        own_credentials::test,
         devices::detect,
         devices::of_host,
         devices::inventory,
@@ -779,6 +785,7 @@ pub struct AppState {
         configs::DeviceKey,
         configs::HostConfig,
         configs::Asked,
+        configs::CopyAsk,
         configs::AcceptKey,
         configs::ConfigDiff,
         configs::ConfigText,
@@ -800,6 +807,9 @@ pub struct AppState {
         crate::credentials::Named,
         credentials::TestInput,
         credentials::TestReply,
+        own_credentials::OwnTest,
+        crate::own_credentials::OwnInput,
+        crate::own_credentials::OwnCredential,
         devices::DetectInput,
         devices::DetectReply,
         devices::Offer,
@@ -1110,6 +1120,7 @@ pub struct AppState {
         (name = "devices", description = "What a device is, read over SNMP"),
         (name = "tools", description = "Ping, path, DNS, port and certificate checks from the server, and what was run"),
         (name = "credentials", description = "Sign-ins for devices, and where they may be used"),
+        (name = "own credentials", description = "Sign-ins for devices that only the person who made them sees and uses"),
         (name = "webhooks", description = "Problems and changes sent to other systems"),
         (name = "time-periods", description = "Named hours, such as business hours"),
         (name = "user-groups", description = "People alerts go to together"),
@@ -1170,6 +1181,7 @@ pub fn routes() -> Router<AppState> {
         .merge(alerts::routes())
         .nest("/ticketing", tickets::routes())
         .merge(credentials::routes())
+        .merge(own_credentials::routes())
         .nest("/configs", configs::routes())
         .merge(devices::routes())
         .merge(circuits::routes())

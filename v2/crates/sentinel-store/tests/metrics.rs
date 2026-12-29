@@ -335,6 +335,8 @@ const NO_RETENTION: &[(&str, &str)] = &[
     ("links_changed", "one row"),
     ("station_names", "one row per address"),
     ("ssh_keys", "one row per device; goes with its host"),
+    ("user_credentials", "written by people; at most 20 each"),
+    ("user_devices", "one row per person and device they sign in to"),
     ("config_copies", "one row per device; goes with its host"),
     (
         "device_configs",

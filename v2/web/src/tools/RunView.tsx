@@ -45,7 +45,7 @@ export function RunView({ id, onAgain }: { id: number; onAgain: (run: Run) => vo
           {run.address && run.address !== run.target && <span className="text-muted"> {run.address}</span>}
         </span>
         <span className="text-muted">
-          <Time at={run.started_at} /> from {run.from?.host_id ? <><Link to={`/hosts/${run.from.host_id}`} className="hover:underline">{run.from.name}</Link>{run.from.address && ` (${run.from.address})`}</> : ranFrom(run)}{!run.mine && `, by ${run.by}`}
+          <Time at={run.started_at} /> from {run.from?.host_id ? <><Link to={`/hosts/${run.from.host_id}`} className="hover:underline">{run.from.name}</Link>{run.from.address && ` (${run.from.address})`}</> : ranFrom(run)}{run.mine ? run.from?.own && ', signed in as you' : `, by ${run.by}${run.from?.own ? ' with their own credential' : ''}`}
         </span>
         <span className="ml-auto flex gap-2">
           {run.status === 'running' ? (

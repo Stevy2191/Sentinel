@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, tool, status, user_id, user_name, ran_from, from_host_id, from_name,\n                  host(from_address) AS from_address, target, host(address) AS address, host_id,\n                  options, summary, error, extract(epoch FROM started_at)::BIGINT AS \"started_at!\",\n                  extract(epoch FROM finished_at)::BIGINT AS finished_at\n           FROM tool_runs\n           WHERE ($1::BIGINT IS NULL OR user_id = $1) AND ($2::TEXT IS NULL OR tool = $2)\n             AND ($3::TEXT IS NULL OR strpos(lower(target), lower($3)) > 0\n                  OR strpos(coalesce(host(address), ''), $3) > 0 OR strpos(lower(user_name), lower($3)) > 0\n                  OR strpos(lower(coalesce(from_name, '')), lower($3)) > 0)\n             AND ($4::BIGINT IS NULL OR id < $4)\n           ORDER BY id DESC LIMIT $5",
+  "query": "SELECT id, tool, status, user_id, user_name, ran_from, from_host_id, from_name,\n                  host(from_address) AS from_address, own_sign_in, target, host(address) AS address, host_id,\n                  options, summary, error, extract(epoch FROM started_at)::BIGINT AS \"started_at!\",\n                  extract(epoch FROM finished_at)::BIGINT AS finished_at\n           FROM tool_runs\n           WHERE ($1::BIGINT IS NULL OR user_id = $1) AND ($2::TEXT IS NULL OR tool = $2)\n             AND ($3::TEXT IS NULL OR strpos(lower(target), lower($3)) > 0\n                  OR strpos(coalesce(host(address), ''), $3) > 0 OR strpos(lower(user_name), lower($3)) > 0\n                  OR strpos(lower(coalesce(from_name, '')), lower($3)) > 0)\n             AND ($4::BIGINT IS NULL OR id < $4)\n           ORDER BY id DESC LIMIT $5",
   "describe": {
     "columns": [
       {
@@ -99,6 +99,17 @@
       },
       {
         "ordinal": 9,
+        "name": "own_sign_in",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "tool_runs",
+            "name": "own_sign_in"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
         "name": "target",
         "type_info": "Text",
         "origin": {
@@ -109,13 +120,13 @@
         }
       },
       {
-        "ordinal": 10,
+        "ordinal": 11,
         "name": "address",
         "type_info": "Text",
         "origin": "Expression"
       },
       {
-        "ordinal": 11,
+        "ordinal": 12,
         "name": "host_id",
         "type_info": "Int8",
         "origin": {
@@ -126,7 +137,7 @@
         }
       },
       {
-        "ordinal": 12,
+        "ordinal": 13,
         "name": "options",
         "type_info": "Jsonb",
         "origin": {
@@ -137,7 +148,7 @@
         }
       },
       {
-        "ordinal": 13,
+        "ordinal": 14,
         "name": "summary",
         "type_info": "Text",
         "origin": {
@@ -148,7 +159,7 @@
         }
       },
       {
-        "ordinal": 14,
+        "ordinal": 15,
         "name": "error",
         "type_info": "Text",
         "origin": {
@@ -159,13 +170,13 @@
         }
       },
       {
-        "ordinal": 15,
+        "ordinal": 16,
         "name": "started_at!",
         "type_info": "Int8",
         "origin": "Expression"
       },
       {
-        "ordinal": 16,
+        "ordinal": 17,
         "name": "finished_at",
         "type_info": "Int8",
         "origin": "Expression"
@@ -191,6 +202,7 @@
       true,
       null,
       false,
+      false,
       null,
       true,
       false,
@@ -200,5 +212,5 @@
       null
     ]
   },
-  "hash": "947364e48164292a595f3825e2405429fc0ff1b090f914df94831768bf38738a"
+  "hash": "c802c8b4f858dce4e798f378daeeb996c1fa1db0610dd29338c4e5d926c80b36"
 }

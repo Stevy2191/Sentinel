@@ -40,6 +40,11 @@ copies of configurations use as well: the same credentials and remembered keys, 
 session at a time per device. What is sent is built in `sentinel_ssh::reach` from
 addresses and numbers only, never from typed text.
 
+`from.own_credential` signs in with one of the caller's own instead
+([credentials.md](credentials.md#a-persons-own)); `api::own_credentials::allow` checks that. `places`
+then also lists devices without a shared one (`shared: false`). A run keeps `own_sign_in`,
+and the audit log `sign_in: "own"`, not which one.
+
 - Pings are sent one at a time, so that each has its own time on every system.
 - A traceroute shows its steps as the device writes them, and is stopped after 5 silent
   steps in a row.

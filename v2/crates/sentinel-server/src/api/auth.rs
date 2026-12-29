@@ -398,6 +398,14 @@ impl Caller {
         }
     }
 
+    /// Refuses (403) an API token: for what only a person in a browser does.
+    pub fn require_person(&self) -> Result<(), ApiError> {
+        match self.via {
+            Via::Session { .. } => Ok(()),
+            Via::Token { .. } => Err(ApiError::Forbidden),
+        }
+    }
+
     /// Refuses unless a person passed the second step in this session in
     /// the last [`STEP_UP_SECONDS`] (403 `mfa_step_up_required`). API
     /// tokens never pass: these actions need a person (403 `forbidden`).
