@@ -106,7 +106,7 @@ export function Profile() {
             />
             <Checkbox
               label="Jokes"
-              help="In loading messages and other harmless places. Never in problems, alerts or reports."
+              help="Beside page titles, in empty lists and a few hidden places. Never in the facts of a problem or in reports."
               checked={shown.fun}
               onChange={(e) => edit({ fun: e.target.checked })}
             />

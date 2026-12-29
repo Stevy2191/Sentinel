@@ -151,7 +151,7 @@ export function Downtimes() {
               ) : filtered ? (
                 <EmptyState title="Nothing matches" action={<Button onClick={() => setAll('')}>Clear the filters</Button>} />
               ) : (
-                <EmptyState title="No downtime is planned" />
+                <EmptyState title="No downtime is planned" joke="The servers will pick a moment themselves, then." />
               )
             }
           />

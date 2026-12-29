@@ -100,7 +100,7 @@ function Results({ q, mac }: { q: string; mac: string | null }) {
         <EmptyState title="Nothing is plugged in there now" />
       </>
     )
-  if (all.length === 0) return <EmptyState title="Nothing found">No switch or router has seen it in the last 30 days, and no host in Sentinel is called that.</EmptyState>
+  if (all.length === 0) return <EmptyState title="Nothing found" joke="It may have been in your pocket all along.">No switch or router has seen it in the last 30 days, and no host in Sentinel is called that.</EmptyState>
   return (
     <>
       <JacksFound jacks={jacks} />

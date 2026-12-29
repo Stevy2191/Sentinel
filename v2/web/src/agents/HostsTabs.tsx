@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { PageJoke } from '../feedback/PageJoke'
 import { Link } from 'react-router'
 import { usePageTitle } from '../app/page-title'
 import { useHostKinds } from '../host/host-kinds-list'
@@ -35,6 +36,7 @@ export function HostsTabs({ at, matching, children }: HostsTabsProps) {
         {tab('hosts', 'All hosts', '/hosts', count !== undefined && <span className="rounded-full bg-raised px-2 py-0.5 text-xs font-medium tabular-nums text-muted">{matching === undefined ? count : `${matching.toLocaleString('en-US')} of ${count}`}</span>)}
         {tab('agents', 'Agents', '/hosts/agents', waiting > 0 && <Chip kind="warn">{waiting} waiting</Chip>)}
       </nav>
+      <PageJoke />
       {children}
     </div>
   )

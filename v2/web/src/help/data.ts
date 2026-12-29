@@ -1,8 +1,12 @@
 import { useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { useFun } from '../prefs/prefs'
 import { useOwnArticles } from './own'
 import type { HelpHit } from './search'
 import type { HelpArticle } from './types'
+
+/** Articles about the jokes: only the search finds them, and only with jokes on. */
+export const HIDDEN_GROUP = 'Hidden'
 
 export interface HelpData {
   articles: HelpArticle[]
@@ -29,11 +33,12 @@ function useShipped() {
 export function useHelp() {
   const shipped = useShipped()
   const own = useOwnArticles()
+  const fun = useFun()
   const data = useMemo((): HelpData | undefined => {
     if (!shipped.data || own.isPending) return undefined
-    const articles = [...(own.data ?? []), ...shipped.data.articles]
+    const articles = [...(own.data ?? []), ...shipped.data.articles.filter((a) => fun || a.group !== HIDDEN_GROUP)]
     return { articles, bySlug: new Map(articles.map((a) => [a.slug, a])), search: shipped.data.createHelpSearch(articles) }
-  }, [shipped.data, own.data, own.isPending])
+  }, [shipped.data, own.data, own.isPending, fun])
   return { data, error: shipped.error, refetch: shipped.refetch }
 }
 
