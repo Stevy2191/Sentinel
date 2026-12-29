@@ -117,6 +117,7 @@ function AddForm({ what }: { what: What }) {
   const [tags, setTags] = useState<Record<number, string>>({})
   const card = useRef<HTMLDivElement>(null)
   const [choice, setChoice] = useState(NO_CHOICE)
+  const [asking, setAsking] = useState(false)
   const [more, setMore] = useState<{ host: Made; again: boolean } | null>(null)
   const [made, setMade] = useState<{ host: Made; again: boolean } | null>(null)
   const [saved, setSaved] = useState(false)
@@ -205,7 +206,10 @@ function AddForm({ what }: { what: What }) {
     const d = await detect.look.mutateAsync().catch(() => null)
     if (!d?.ok) return
     // Its neighbors are shown before it is added: that is the time to say.
-    const its = d.credential && (await client.fetchQuery(askAround(d)).catch(() => null))
+    // A UPS or a printer hardly knows any, and would only be slower to add.
+    setAsking(true)
+    const its = d.credential && d.kind === 'network' ? await client.fetchQuery(askAround(d)).catch(() => null) : null
+    setAsking(false)
     if (its?.near.some((n) => n.host_id !== null)) {
       card.current?.scrollIntoView({ block: 'nearest' })
       toast.push({ kind: 'info', title: 'Look at how it is connected, then save' })
@@ -241,7 +245,7 @@ function AddForm({ what }: { what: What }) {
     await navigate(back ?? `/hosts/${host.id}`, { replace: true })
   }
 
-  const busy = save.isPending || detect.look.isPending
+  const busy = save.isPending || detect.look.isPending || asking
   const taken = save.error instanceof ApiError && save.error.status === 409 ? `${save.error.message} Choose another, or add a service to that host instead.` : undefined
   const shown = save.error instanceof ApiError ? Object.keys(save.error.fields).filter((f) => ['name', 'address', 'dns_name', 'check_mode', 'check_port', 'folder_id'].includes(f) || f.startsWith('services.')) : []
   const wrong = [...going.map(titleOf), ...read.map((o) => o.name)].filter((_, n) => errorOf(save.error, n))
