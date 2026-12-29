@@ -11,7 +11,7 @@ sends. Nothing is installed on it. Silo is the first one it can read.
 3. Enter the address as in your browser, and the key. Choose **Connect**.
 4. Sentinel says what it found. The checks that fit are chosen already. Choose **Save**.
 
-It is a host of its own. If the machine it runs on also has the
+It becomes a host of its own. If the machine it runs on also has the
 [agent](install-the-agent.md), that stays a second host.
 
 ## The key for Silo
@@ -54,6 +54,18 @@ Streams, converted streams, bandwidth and the titles of each library always have
 the host's page.
 
 To change when a check warns, open it, choose **Edit** and fill in **When it is a problem**.
+
+## Its page
+
+**Overview** of the host has it all on one page: how many streams there are and how many of
+them are converted, how much it sends, CPU and memory, how long it is up, a day of streams
+and bandwidth, the titles of each library, the space, and how its parts are. What your media
+server does not report is left out.
+
+When it stops answering, the page says how old the values are. If the host has the agent
+too, the media server has a tab of its own next to the overview of the machine.
+
+**All data** has every value, and lets you add checks that you did not choose at first.
 
 ## Who watches what
 

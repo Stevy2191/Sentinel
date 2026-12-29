@@ -42,9 +42,9 @@ export function fullIn({ full_in_days: days, pace_known }: Pick<Disk, 'full_in_d
   return `About ${n} ${unit}${n === 1 ? '' : 's'}`
 }
 
-/** The check that watches one of the agent's values, if there is one. */
-export function checkOf(metric: string, instance: string, offers: DeviceOffer[], services: ServiceStatus[]): ServiceStatus | undefined {
-  const offer = offers.find((o) => o.kind === 'agent' && o.metric === metric && o.instance === instance)
+/** The check that watches one of the values of the agent, or of a media server, if there is one. */
+export function checkOf(metric: string, instance: string, offers: DeviceOffer[], services: ServiceStatus[], kind: DeviceOffer['kind'] = 'agent'): ServiceStatus | undefined {
+  const offer = offers.find((o) => o.kind === kind && o.metric === metric && o.instance === instance)
   return offer && services.find((s) => s.id === offer.service_id)
 }
 

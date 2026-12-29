@@ -4,8 +4,10 @@
 use axum::extract::{Path, State};
 use axum::routing::get;
 use axum::{Json, Router};
+use sentinel_store::StoreError;
 use sentinel_store::device_values::{self, DeviceValue};
 use serde::Serialize;
+use sqlx::PgConnection;
 use utoipa::ToSchema;
 
 use super::auth::Caller;
@@ -91,27 +93,9 @@ pub async fn server(
     let values = device_values::list(&mut conn, id)
         .await
         .map_err(ApiError::internal)?;
-    let mut disks = Vec::new();
-    for (name, percent) in there(&values) {
-        let of = |metric: &str| {
-            let one = values.iter().find(|v| v.metric == metric && v.instance == name);
-            one.and_then(|v| v.value)
-        };
-        let filling = trend::filling(&mut conn, id, ("storage_pct", name), percent, now)
-            .await
-            .map_err(ApiError::internal)?;
-        disks.push(DiskView {
-            name: name.to_owned(),
-            percent,
-            used_bytes: of("storage_used"),
-            total_bytes: of("storage_total"),
-            full_in_days: match filling {
-                Filling::Days(days) => Some(days),
-                Filling::No | Filling::NotKnown => None,
-            },
-            pace_known: filling != Filling::NotKnown,
-        });
-    }
+    let disks = disks(&mut conn, id, &values, STORAGE, now)
+        .await
+        .map_err(ApiError::internal)?;
     Ok(Json(Some(ServerView {
         agent_id: agent.id,
         os: agent.os,
@@ -123,9 +107,42 @@ pub async fn server(
     })))
 }
 
+/// How full, used and size: what the agent calls them.
+const STORAGE: [&str; 3] = ["storage_pct", "storage_used", "storage_total"];
+
+/// The disks of a host, by the metrics that say how full they are.
+pub(super) async fn disks(
+    conn: &mut PgConnection,
+    host: i64,
+    values: &[DeviceValue],
+    [pct, used, total]: [&str; 3],
+    now: i64,
+) -> Result<Vec<DiskView>, StoreError> {
+    let mut disks = Vec::new();
+    for (name, percent) in there(values, pct) {
+        let of = |metric: &str| {
+            let one = values.iter().find(|v| v.metric == metric && v.instance == name);
+            one.and_then(|v| v.value)
+        };
+        let filling = trend::filling(conn, host, (pct, name), percent, now).await?;
+        disks.push(DiskView {
+            name: name.to_owned(),
+            percent,
+            used_bytes: of(used),
+            total_bytes: of(total),
+            full_in_days: match filling {
+                Filling::Days(days) => Some(days),
+                Filling::No | Filling::NotKnown => None,
+            },
+            pace_known: filling != Filling::NotKnown,
+        });
+    }
+    Ok(disks)
+}
+
 /// The disks that are still there, with how full each one is.
-fn there(values: &[DeviceValue]) -> Vec<(&str, f64)> {
-    let all = || values.iter().filter(|v| v.metric == "storage_pct");
+fn there<'a>(values: &'a [DeviceValue], pct: &str) -> Vec<(&'a str, f64)> {
+    let all = || values.iter().filter(|v| v.metric == pct);
     let newest = all().map(|v| v.at).max().unwrap_or_default();
     all()
         .filter(|v| newest - v.at < STALE)
@@ -152,6 +169,6 @@ mod tests {
             at,
         };
         let values = [disk("/", 10_000), disk("/mnt/old", 5_000), disk("/var", 9_400)];
-        assert_eq!(there(&values), [("/", 40.0), ("/var", 40.0)]);
+        assert_eq!(there(&values, STORAGE[0]), [("/", 40.0), ("/var", 40.0)]);
     }
 }

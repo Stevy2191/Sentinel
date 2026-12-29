@@ -1,18 +1,17 @@
-import type { ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Link } from 'react-router'
 import { api } from '../api/client'
 import { useOffers } from '../devices/offers'
 import { useDeviceValues } from '../devices/ports'
-import { Chart } from '../graphs/Chart'
-import { useGraphData, type GraphLines, type GraphSpan, type GraphValue } from '../graphs/graphs'
+import { useGraphData, type GraphValue } from '../graphs/graphs'
 import { useWindow } from '../graphs/use-window'
+import { DayGraph } from '../host/DayGraph'
+import { GlanceTile } from '../host/GlanceTile'
 import type { PastProblem } from '../host/host'
 import { LatestEvents } from '../host/LatestEvents'
 import { bits, formatValue } from '../status/graph'
 import type { ServiceStatus } from '../status/types'
 import { bytes } from '../system/health'
-import { Card, cx } from '../ui'
+import { Card } from '../ui'
 import { checkOf, flowsOf, valueOf, type Server } from './server'
 
 interface ServerOverviewProps {
@@ -55,8 +54,6 @@ export function ServerOverview({ host, server, services, problems, onTab }: Serv
   )
 }
 
-const LEVELS = { critical: ['✕ ', 'text-crit'], warning: ['▲ ', 'text-warn'] } as Record<string, [string, string]>
-
 function Tiles({ host, server, services = [] }: { host: number; server: Server; services?: ServiceStatus[] }) {
   const values = useDeviceValues(host).data
   const offers = useOffers(host).data?.offers ?? []
@@ -92,50 +89,5 @@ function Tiles({ host, server, services = [] }: { host: number; server: Server; 
         </GlanceTile>
       )}
     </ul>
-  )
-}
-
-/** One number; it opens the tab with the rest. */
-function GlanceTile({ name, to, value, state = '', children }: { name: string; to: string; value: string; state?: string; children: ReactNode }) {
-  const [mark, color] = LEVELS[state] ?? ['', '']
-  return (
-    <li className="min-w-0">
-      <Link to={`?tab=${to}`} replace className="block h-full rounded-xl border border-line bg-surface px-4 py-3.5 hover:border-brand sm:px-5">
-        <span className="block text-sm text-muted">{name}</span>
-        <span className={cx('block text-xl font-semibold tabular-nums sm:text-2xl', color)}>
-          <span aria-hidden>{mark}</span>
-          {value}
-        </span>
-        <span className="block text-sm text-muted">{children}</span>
-      </Link>
-    </li>
-  )
-}
-
-interface DayGraphProps {
-  title: string
-  metric: string
-  /** Its own problems, and planned downtime. */
-  spans: GraphSpan[] | undefined
-  data: GraphLines | undefined
-  error: Error | null
-  loading: boolean
-}
-
-function DayGraph({ title, metric, spans, data, error, loading }: DayGraphProps) {
-  const line = data?.lines.find((l) => l.metric === metric)
-  const last = line?.points[line.points.length - 1]
-  return (
-    <Card title={title} detail="last 24 hours" actions={line && last && <strong className="font-semibold tabular-nums">{formatValue(Math.round(last[1]), line.unit)}</strong>}>
-      {error && !data ? (
-        <p className="text-sm text-muted">The graph could not be loaded: {error.message}</p>
-      ) : loading ? (
-        <div className="h-52 animate-pulse rounded bg-raised" />
-      ) : !data || !line || !last ? (
-        <p className="flex h-52 items-center justify-center text-sm text-muted">Nothing measured yet.</p>
-      ) : (
-        <Chart title={title} lines={[line]} from={data.from} to={data.to} step={data.step} spans={spans} height={208} draw="area" upTo={100} />
-      )}
-    </Card>
   )
 }
