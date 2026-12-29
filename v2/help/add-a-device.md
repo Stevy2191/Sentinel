@@ -63,7 +63,10 @@ addresses that may ask, add the Sentinel server.
 4. **Choose what to watch.** What most people want is checked. The line under
    each shows how it is right now. **SNMP answers** always comes along: when
    the device goes quiet you get one problem, not one for each check.
-5. **Save.**
+5. **How it is connected.** For a network device, its neighbors show here too: say
+   which one it is reached through and which are behind it, or leave it as Sentinel
+   filled it in. See [Parents found for you](parents-found-for-you.md).
+6. **Save.**
 
 The state, traffic and errors of every port are kept without choosing them.
 They show on the host's page under **Interfaces**, the traffic after about ten

@@ -4,14 +4,41 @@ Sentinel works out what each host is **reached through** from the links between
 your devices. When a switch dies you then hear about the switch, not about
 everything behind it: [one outage, one alert](one-outage-one-alert.md).
 
-## Tell Sentinel where it is
+## When you add a device
 
-Everything is behind something as seen from Sentinel, so it has to know what its
-own server is plugged into. **Admin > System health** shows it under **Sentinel is
-plugged into**. When Sentinel runs in Docker it usually cannot find out by itself:
-press **Choose** and pick the switch, or the host it runs on.
+Once a device answers, Sentinel asks it who its neighbors are and shows them under
+**How it is connected**, with the port each is on:
 
-Until this is known, Sentinel fills nothing in.
+| Choose | For |
+| --- | --- |
+| **Reached through** | What the device hangs on, usually one switch. Two for two uplinks |
+| **Behind it** | What hangs on the device |
+| **Leave out** | Neither, such as a second switch at the same level |
+
+Sentinel fills in what it can tell. Where it cannot, choose what the device is reached
+through: everything else is then behind it. A neighbor that is not in Sentinel yet can be
+added in the same go.
+
+For a device that is there already, open it and press **connections found** or **How it is
+connected** in **Place in the network**. A device you just added shows its neighbors there
+within a few minutes.
+
+Sentinel only sees neighbors that a device reports over LLDP or CDP, or that are in its
+MAC table. If nothing shows, turn LLDP on at the device, or set it by hand.
+
+## The first device at a site
+
+A cable does not say which of its two ends is in front. So Sentinel needs one device at
+each site to begin with: the one through which everything else there is reached, such as
+its firewall. Open it, press **How it is connected** and tick **This is the first device
+at its site**. The rest of that site is worked out from there.
+
+Where Sentinel's own server is, it can begin with what that is plugged into. **Admin >
+System health** shows it under **Sentinel is plugged into**. When Sentinel runs in Docker
+it usually cannot find out by itself: press **Choose** and pick the switch, or the host it
+runs on. A site that is linked to that one needs no first device.
+
+Until Sentinel knows one of the two, it fills nothing in by itself.
 
 ## What is filled in by itself
 
@@ -42,5 +69,8 @@ Change **Reached through** on a host and its parents are yours: Sentinel no long
 adds, moves or removes any there. One that Sentinel found and you take away does not
 come back.
 
-You need the **Edit inventory** permission for the list, and **Manage settings** for
+What you say under **How it is connected** still moves along when a cable moves, unless
+it is against what the links say: then it is your own choice too.
+
+You need the **Edit inventory** permission for the lists, and **Manage settings** for
 **Sentinel is plugged into**.

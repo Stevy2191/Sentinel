@@ -18,6 +18,7 @@ use super::changes::{Op, hold};
 use super::{ApiError, ApiJson, AppState};
 use crate::access::Permission;
 use crate::bulk::{BulkEdit, BulkEdits, BulkError, BulkResult};
+use crate::connections::around::{self as near_by, Around, AroundRequest};
 use crate::folders::EffectiveSetting;
 use crate::hosts::{
     CheckMode, CheckTarget, CloneInput, HostError, HostFilter, HostInput, HostKind, HostState, HostView,
@@ -40,6 +41,7 @@ pub fn routes() -> Router<AppState> {
         .route("/{id}/pauses", get(pauses))
         .route("/{id}/alerts", put(set_alerts))
         .route("/{id}/relatives", get(relatives).put(set_relatives))
+        .route("/{id}/around", get(around).put(set_around))
         .route("/{id}/relatives/choices", get(relative_choices))
         .route("/{id}/settings", get(settings))
         .route("/{id}/settings/{key}", put(set_setting).delete(unset_setting))
@@ -190,6 +192,80 @@ pub async fn set_relatives(
     .await
     .map(Json)
     .map_err(parent_error)
+}
+
+/// How a device is connected: the neighbors it is reached through and those
+/// behind it, as they are set, or else as Sentinel proposes.
+#[utoipa::path(
+    get, path = "/api/v2/hosts/{id}/around", tag = "hosts",
+    params(("id" = i64, Path, description = "Host id")),
+    responses(
+        (status = 200, description = "Its neighbors and where they are", body = Around),
+        (status = 404, description = "No such host", body = super::ErrorBody),
+    )
+)]
+pub async fn around(
+    State(state): State<AppState>,
+    caller: Caller,
+    Path(id): Path<i64>,
+) -> Result<Json<Around>, ApiError> {
+    let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
+    near_by::of_host(&mut conn, &caller.access.scope, id)
+        .await
+        .map(Json)
+        .map_err(parent_error)
+}
+
+/// Says how a device is connected. Sentinel keeps it up to date when a cable
+/// moves, unless it is against what the links say.
+#[utoipa::path(
+    put, path = "/api/v2/hosts/{id}/around", tag = "hosts",
+    params(("id" = i64, Path, description = "Host id")),
+    request_body = AroundRequest,
+    responses(
+        (status = 200, description = "Its neighbors and where they are", body = Around),
+        (status = 403, description = "Needs inventory.edit on every host whose parents change", body = super::ErrorBody),
+        (status = 404, description = "No such host", body = super::ErrorBody),
+        (status = 422, description = "One would be behind itself, or is there twice", body = super::ErrorBody),
+    )
+)]
+pub async fn set_around(
+    State(state): State<AppState>,
+    caller: Caller,
+    Path(id): Path<i64>,
+    ApiJson(body): ApiJson<AroundRequest>,
+) -> Result<Json<Around>, ApiError> {
+    caller.require(Permission::InventoryEdit)?;
+    if body.near.len() > near_by::MOST {
+        return Err(field_error("near", "Choose 1,000 hosts at most."));
+    }
+    let scope = &caller.access.scope;
+    let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
+    for n in &body.near {
+        sentinel_store::hosts::get(&mut conn, n.host_id, false)
+            .await
+            .map_err(ApiError::internal)?
+            .filter(|h| scope.sees_folder(h.folder_id))
+            .ok_or_else(|| field_error("near", "A host was not found."))?;
+    }
+    let edited = near_by::edited(&mut conn, id, &body)
+        .await
+        .map_err(ApiError::internal)?;
+    drop(conn);
+    caller
+        .require_on_hosts(&state.store, Permission::InventoryEdit, &edited)
+        .await?;
+    near_by::set(
+        &state.store,
+        id,
+        &body,
+        &caller.actor(),
+        &caller.origin(),
+        crate::triggers::now(),
+    )
+    .await
+    .map_err(parent_error)?;
+    around(State(state), caller, Path(id)).await
 }
 
 pub(super) fn host_error(e: HostError) -> ApiError {

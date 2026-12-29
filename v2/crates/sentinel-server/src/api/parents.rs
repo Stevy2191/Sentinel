@@ -62,7 +62,8 @@ pub struct FoundParent {
 /// What waits for an answer.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct FoundParents {
-    /// Sentinel knows where it is plugged in. Until then it finds nothing.
+    /// Sentinel knows where it is plugged in, or the first device of a site.
+    /// Until then it finds nothing.
     pub place_known: bool,
     /// By the parent's name, then the host's.
     pub items: Vec<FoundParent>,
@@ -114,7 +115,11 @@ async fn waiting(state: &AppState, caller: &Caller) -> Result<(bool, Vec<Proposa
     let known = store::place(&mut conn)
         .await
         .map_err(ApiError::internal)?
-        .is_some();
+        .is_some()
+        || !store::firsts(&mut conn)
+            .await
+            .map_err(ApiError::internal)?
+            .is_empty();
     let scope = &caller.access.scope;
     let items = store::proposals(&mut conn)
         .await

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO first_at_site (host_id, at) SELECT id, now() FROM hosts WHERE id = $1 ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c72246cf18bdff47fd32fd1c144f525db86a25c6e688e813ef51ab40d200f715"
+}
