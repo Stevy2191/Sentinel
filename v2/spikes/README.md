@@ -190,10 +190,15 @@ search gives what Windows last found has to be tried on a real server.
 Tried on 2026-12-27 on test servers of our own with two short test films: Silo built
 from its source (commit d5b08d2b, pre-release), Jellyfin 12.4.0 and Plex 1.43.6
 (not claimed, so without an account and without Plex Pass). **Still open, because they
-need a real server:** Silo with somebody watching, Plex with a token and a transcode,
+need a real server:** Plex with a token and a transcode,
 and all three with a large library.
 
 ## Silo: go
+
+Added on 2026-12-29, same version: somebody watched a film that had to be converted, through
+its Jellyfin port. `admin/sessions` had everything the page needs, and the read-only key was
+enough for every question that Sentinel asks. The recorded answers are in
+`v2/crates/sentinel-media/recorded/silo`.
 
 `Authorization: Bearer sa_...`. A key with only `admin:monitor:read` was tried against a
 full administrator's key:

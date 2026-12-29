@@ -11,6 +11,7 @@ use crate::agents::checks::restarted;
 use crate::devices::health::{self, Sample};
 use crate::devices::remember::{self, Remembered};
 use crate::devices::trend::Graph;
+use crate::devices::uptime::long;
 use crate::devices::values::Reading;
 use crate::devices::wants;
 use crate::ingest::Verdict;
@@ -34,11 +35,23 @@ pub fn samples(library: &Library, app: App, readings: &[Reading]) -> Vec<Sample>
             let of = readings.iter().filter(|r| r.measured.metric == c.metric);
             of.map(move |r| Sample {
                 value: r.measured.value,
-                word: r.measured.text.as_deref().map(|text| meaning(&c.metric, text)),
+                word: match (r.measured.text.as_deref(), r.measured.value) {
+                    (Some(text), _) => Some(meaning(&c.metric, text)),
+                    (_, Some(up)) if c.metric == UPTIME => Some((State::Ok, up_for(up))),
+                    _ => None,
+                },
                 ..health::sample(id, c, &r.measured.instance)
             })
         })
         .collect()
+}
+
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "seconds; far too many become the most"
+)]
+fn up_for(seconds: f64) -> String {
+    format!("Up for {}", long(seconds.max(0.0) as i64))
 }
 
 /// What a word means, and how a check says it.
@@ -181,6 +194,11 @@ mod tests {
     fn what_it_says_can_be_watched() {
         let all = samples(&profiles::current(), App::Silo, &readings());
         let names: Vec<(&str, Recommend)> = all.iter().map(|s| (s.name.as_str(), s.recommend)).collect();
+        let up = all
+            .iter()
+            .find(|s| s.metric == UPTIME)
+            .and_then(|s| s.word.clone());
+        assert_eq!(up.map(|w| w.1).as_deref(), Some("Up for a minute"));
         assert_eq!(
             names,
             [
@@ -210,7 +228,7 @@ mod tests {
         let mut mem = Remembered::default();
         let service = Verdict::Service;
         let got = judge(&device, &all, true, &mut mem, 1_000_000);
-        let short: Vec<(&str, Verdict)> = got.iter().map(|(n, v, _)| (n.as_str(), v.clone())).collect();
+        let short: Vec<(&str, Verdict)> = got.iter().map(|(n, v, _)| (n.as_str(), *v)).collect();
         assert_eq!(
             short,
             [
@@ -223,7 +241,7 @@ mod tests {
         assert_eq!(got[0].2, "Redis does not answer.");
         // It is gone when it is missing again and again, and not when a part
         // of the answer did not come.
-        let old = |got: &[Judged]| got.iter().find(|j| j.0 == "Old disk").map(|j| j.1.clone());
+        let old = |got: &[Judged]| got.iter().find(|j| j.0 == "Old disk").map(|j| j.1);
         let unsure = judge(&device, &all, false, &mut mem, 1_000_060);
         assert_eq!(old(&unsure), Some(service(ServiceState::Unknown)));
         assert_eq!(old(&judge(&device, &all, true, &mut mem, 1_000_120)), None);
