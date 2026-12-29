@@ -529,7 +529,7 @@ pub async fn health_checks(conn: &mut PgConnection, host: i64) -> Result<Vec<Hea
     Ok(sqlx::query_as!(
         HealthCheck,
         "SELECT name, params FROM services
-         WHERE host_id = $1 AND kind = 'agent' AND params ->> 'part' IN ('health', 'file', 'job')
+         WHERE host_id = $1 AND kind = 'agent' AND params ->> 'part' IN ('health', 'file', 'job', 'program')
                AND state = 'enabled'
          ORDER BY id",
         host
@@ -538,25 +538,37 @@ pub async fn health_checks(conn: &mut PgConnection, host: i64) -> Result<Vec<Hea
     .await?)
 }
 
-/// The files and folders to look at, with their hosts.
-pub async fn watched_files(conn: &mut PgConnection) -> Result<Vec<(i64, String)>, StoreError> {
-    let rows = sqlx::query!(
-        r#"SELECT DISTINCT host_id, params ->> 'path' AS "path!" FROM services
-           WHERE kind = 'agent' AND params ->> 'part' = 'file' AND params ->> 'path' IS NOT NULL
-             AND state = 'enabled'
-           ORDER BY 1, 2"#
-    )
-    .fetch_all(conn)
-    .await?;
-    Ok(rows.into_iter().map(|r| (r.host_id, r.path)).collect())
+/// What an agent has to be told to look at.
+#[derive(Debug)]
+pub struct Watched {
+    pub host: i64,
+    /// `file` or `program`.
+    pub part: String,
+    /// Its path, or its name.
+    pub what: String,
 }
 
-/// How many checks of files and folders a host has, on or not.
-pub async fn file_checks(conn: &mut PgConnection, host: i64) -> Result<i64, StoreError> {
+/// The files, folders and programs to look at.
+pub async fn watched(conn: &mut PgConnection) -> Result<Vec<Watched>, StoreError> {
+    Ok(sqlx::query_as!(
+        Watched,
+        r#"SELECT DISTINCT host_id AS host, params ->> 'part' AS "part!",
+                  coalesce(params ->> 'path', params ->> 'program') AS "what!" FROM services
+           WHERE kind = 'agent' AND params ->> 'part' IN ('file', 'program')
+             AND coalesce(params ->> 'path', params ->> 'program') IS NOT NULL AND state = 'enabled'
+           ORDER BY 1, 2, 3"#
+    )
+    .fetch_all(conn)
+    .await?)
+}
+
+/// How many checks of such a part a host has, on or not.
+pub async fn own_checks(conn: &mut PgConnection, host: i64, part: &str) -> Result<i64, StoreError> {
     Ok(sqlx::query_scalar!(
         r#"SELECT count(*) AS "n!" FROM services
-           WHERE host_id = $1 AND kind = 'agent' AND params ->> 'part' = 'file'"#,
-        host
+           WHERE host_id = $1 AND kind = 'agent' AND params ->> 'part' = $2"#,
+        host,
+        part
     )
     .fetch_one(conn)
     .await?)

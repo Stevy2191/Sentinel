@@ -60,7 +60,7 @@ pub fn read(system: &mut System, out: &mut Snapshot) {
     out.words
         .extend(system.try_read("the open ports", ports).unwrap_or_default());
 
-    system.programs(out, |s| programs(Path::new("/proc"), &s.docker));
+    system.programs(out, all_programs);
 
     let disks = system.try_read("the disks", disks::counters());
     out.disks = disks.unwrap_or_default();
@@ -153,6 +153,10 @@ fn processes(proc: &Path) -> io::Result<Vec<Point>> {
     Ok(vec![Point::new(catalog::PROCESSES, count as f64)])
 }
 
+pub(super) fn all_programs(system: &System) -> io::Result<Vec<Program>> {
+    programs(Path::new("/proc"), &system.docker)
+}
+
 /// All that run. One that ends meanwhile is left out.
 fn programs(proc: &Path, docker: &Docker) -> io::Result<Vec<Program>> {
     if !proc.join("1").exists() {
@@ -180,7 +184,7 @@ fn programs(proc: &Path, docker: &Docker) -> io::Result<Vec<Program>> {
             let name = docker
                 .name(id)
                 .map_or_else(|| "a container".to_owned(), |n| format!("container {n}"));
-            program.name = format!("{} ({name})", program.name);
+            program.container = Some(name);
         }
         all.push(program);
     }
@@ -196,6 +200,7 @@ fn program(pid: u32, stat: &str) -> Option<Program> {
     Some(Program {
         id: (pid, number(19)?),
         name: name.to_owned(),
+        container: None,
         cpu: number(11)?.checked_add(number(12)?)?,
         memory: 0,
     })

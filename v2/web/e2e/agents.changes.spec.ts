@@ -4,6 +4,8 @@ import { sql } from './seed'
 import { expect, test } from './test'
 
 test('a server is added with the agent, and chosen what to watch', async ({ page }) => {
+  // It goes through all pages of a server, longer than the 20 seconds of one test.
+  test.slow()
   await page.goto('/hosts')
   await page.getByRole('link', { name: 'Add host' }).click()
   await page.getByRole('list', { name: 'What to monitor' }).getByRole('link', { name: /^Server/ }).click()
@@ -162,6 +164,19 @@ test('a server is added with the agent, and chosen what to watch', async ({ page
   await page.getByRole('button', { name: 'Add check' }).click()
   await services.getByRole('link', { name: 'backup', exact: true }).click()
   await expect(page.getByRole('table', { name: 'Thresholds' })).toContainText('Warning when it has not begun for1 day 2 h')
+  await page.goBack()
+  // A program, by its name.
+  await page.route('**/agent/programs', (route) => route.fulfill({ json: [{ name: 'nginx', count: 3, memory: 42_991_616 }] }))
+  await page.getByRole('tab', { name: /^Services/ }).click()
+  await page.getByRole('link', { name: 'Add a check' }).click()
+  await page.getByRole('button', { name: /^Program/ }).click()
+  await page.getByLabel('Program on app-01').fill('nginx')
+  await expect(page.getByText('Now: 3 run, 41 MB of memory')).toBeVisible()
+  await page.getByRole('checkbox', { name: 'fewer run than' }).check()
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/add-program.png` })
+  await page.getByRole('button', { name: 'Add check' }).click()
+  await services.getByRole('link', { name: 'nginx', exact: true }).click()
+  await expect(page.getByRole('table', { name: 'Thresholds' })).toContainText('Warning when fewer run than2')
   await page.goBack()
   await page.getByRole('tab', { name: /^Services/ }).click()
   await page.getByRole('button', { name: /^Everything it reports \(\d+\)$/ }).click()

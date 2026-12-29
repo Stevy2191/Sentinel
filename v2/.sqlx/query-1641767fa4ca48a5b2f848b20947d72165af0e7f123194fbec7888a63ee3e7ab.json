@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT name, params FROM services\n         WHERE host_id = $1 AND kind = 'agent' AND params ->> 'part' IN ('health', 'file', 'job')\n               AND state = 'enabled'\n         ORDER BY id",
+  "query": "SELECT name, params FROM services\n         WHERE host_id = $1 AND kind = 'agent' AND params ->> 'part' IN ('health', 'file', 'job', 'program')\n               AND state = 'enabled'\n         ORDER BY id",
   "describe": {
     "columns": [
       {
@@ -36,5 +36,5 @@
       false
     ]
   },
-  "hash": "532e68772822d3f1e3764aaa2a169c6f62444db409cb6ecfdc3557e0c20b7a26"
+  "hash": "1641767fa4ca48a5b2f848b20947d72165af0e7f123194fbec7888a63ee3e7ab"
 }

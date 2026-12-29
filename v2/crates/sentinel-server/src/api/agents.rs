@@ -11,6 +11,7 @@ use axum::routing::{delete, get, post};
 use axum::{Extension, Json, Router};
 use sentinel_core::agent::files::{self, Found};
 use sentinel_core::agent::messages::{Outcome, What};
+use sentinel_core::agent::programs::{MAX_LISTED, Running};
 use sentinel_store::agents::{self as store, Agent, Token};
 use sentinel_store::hosts;
 use serde::{Deserialize, Serialize};
@@ -34,6 +35,7 @@ pub fn routes() -> Router<AppState> {
         .route("/agents/{id}/new-key", post(new_key))
         .route("/agents/update", post(update))
         .route("/hosts/{id}/agent/look", post(look))
+        .route("/hosts/{id}/agent/programs", post(programs))
         .route("/agents/tokens", get(tokens).post(create_token))
         .route("/agents/tokens/{id}", delete(revoke_token))
 }
@@ -454,9 +456,59 @@ pub async fn look(
         .require_on_host(&state.store, Permission::InventoryEdit, id)
         .await?;
     files::check_path(&body.path).map_err(|e| field_error("path", &format!("{e}.")))?;
-    let what = What::LookAt { path: body.path };
+    let found: Found = ask(&state, id, What::LookAt { path: body.path }).await?;
+    Ok(Json(LookView {
+        state: found.state,
+        files: found.files,
+        bytes: found.bytes,
+        more: found.more,
+        newest: found.newest.map(|n| NewestFile {
+            name: n.name,
+            age: n.age,
+            bytes: n.bytes,
+        }),
+    }))
+}
+
+/// A program that runs on a server.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct RunningProgram {
+    /// As a check of it wants it.
+    pub name: String,
+    /// How often it runs.
+    pub count: u64,
+    /// Memory of all of them together (bytes).
+    pub memory: u64,
+}
+
+/// Asks the agent of a host which programs run, before a check of one is
+/// added: names and memory, never command lines.
+#[utoipa::path(post, path = "/api/v2/hosts/{id}/agent/programs", tag = "agents",
+    params(("id" = i64, Path, description = "Host id")),
+    responses((status = 200, body = [RunningProgram]), (status = 404, body = super::ErrorBody),
+              (status = 409, description = "The agent is not connected, or too old", body = super::ErrorBody)))]
+pub async fn programs(
+    State(state): State<AppState>,
+    caller: Caller,
+    Path(id): Path<i64>,
+) -> Result<Json<Vec<RunningProgram>>, ApiError> {
+    caller
+        .require_on_host(&state.store, Permission::InventoryEdit, id)
+        .await?;
+    let all: Vec<Running> = ask(&state, id, What::Programs).await?;
+    let shown = all.into_iter().take(MAX_LISTED).map(|p| RunningProgram {
+        name: p.name,
+        count: p.count,
+        memory: p.memory,
+    });
+    Ok(Json(shown.collect()))
+}
+
+/// Asks the agent of a host for something that takes a moment, and reads what
+/// it says.
+async fn ask<T: serde::de::DeserializeOwned>(state: &AppState, host: i64, what: What) -> Result<T, ApiError> {
     let conflict = |why: &str| ApiError::Conflict(why.to_owned());
-    let asked = state.push.calls.ask(id, what, LOOK_SECONDS);
+    let asked = state.push.calls.ask(host, what, LOOK_SECONDS);
     let asked = asked.map_err(|e| ApiError::Conflict(e.to_string()))?;
     let wait = std::time::Duration::from_secs(LOOK_SECONDS.into());
     let text = match tokio::time::timeout(wait, asked).await {
@@ -473,19 +525,7 @@ pub async fn look(
             return Err(conflict("The agent did not answer in time. Try again."));
         }
     };
-    let found: Found = serde_json::from_str(&text)
-        .map_err(|_| conflict("The agent gave an answer that nobody can read."))?;
-    Ok(Json(LookView {
-        state: found.state,
-        files: found.files,
-        bytes: found.bytes,
-        more: found.more,
-        newest: found.newest.map(|n| NewestFile {
-            name: n.name,
-            age: n.age,
-            bytes: n.bytes,
-        }),
-    }))
+    serde_json::from_str(&text).map_err(|_| conflict("The agent gave an answer that nobody can read."))
 }
 
 // ---------------------------------------------------------------------------

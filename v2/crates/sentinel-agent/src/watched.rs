@@ -274,7 +274,7 @@ impl Search {
 }
 
 /// Whether a name is like the pattern: `*` is anything, `?` one character.
-fn fits(pattern: &str, name: &str) -> bool {
+pub(crate) fn fits(pattern: &str, name: &str) -> bool {
     let same = |a: char, b: char| a == b || (cfg!(windows) && a.to_lowercase().eq(b.to_lowercase()));
     let (pattern, name): (Vec<char>, Vec<char>) = (pattern.chars().collect(), name.chars().collect());
     let (mut p, mut n) = (0, 0);

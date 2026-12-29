@@ -19,8 +19,8 @@ concurrency:
 jobs:
   rust:
     runs-on: ubuntu-latest
-    # About 18 without a cache, and then saving that takes a few more.
-    timeout-minutes: 35
+    # About 30 without a cache, and then saving that takes a few more.
+    timeout-minutes: 50
     defaults:
       run:
         working-directory: v2

@@ -102,6 +102,7 @@ impl<C: Carry> Engine<C> {
                 version: 0,
                 report_seconds: 30,
                 files: Vec::new(),
+                programs: Vec::new(),
             },
             listener: None,
             listeners: 0,
@@ -287,7 +288,7 @@ impl<C: Carry> Engine<C> {
                 "the server changed the settings: a report every {} s",
                 every.as_secs()
             );
-            self.sampler.watch(&settings.files);
+            self.sampler.watch(&settings);
             self.settings = settings;
             // While the server is away, the next attempt stays when it is.
             if self.failures == 0 {
@@ -320,6 +321,7 @@ impl<C: Carry> Engine<C> {
                     talk = now + self.talk(now);
                     Outcome::Done { text: String::new() }
                 }
+                What::Programs => self.programs(),
                 What::Update | What::LookAt { .. } | What::Unknown => Outcome::Cannot,
             };
             Done {
@@ -397,6 +399,18 @@ impl<C: Carry> Engine<C> {
         match std::thread::Builder::new().name("look".into()).spawn(work) {
             Ok(_) => self.looking.push(id),
             Err(e) => self.say(failed(e.to_string())),
+        }
+    }
+
+    /// What runs now. That is read in a moment, so nothing waits for it.
+    fn programs(&mut self) -> Outcome {
+        match self.sampler.running() {
+            Some(all) if !all.is_empty() => Outcome::Done {
+                text: serde_json::to_string(&all).unwrap_or_default(),
+            },
+            _ => Outcome::Failed {
+                why: "the system does not show its programs to the agent".to_owned(),
+            },
         }
     }
 
@@ -485,7 +499,7 @@ impl<C: Carry> Engine<C> {
             Answer::Ok(enrolled) => {
                 tracing::info!("the server trusts this agent");
                 self.standing = Standing::Trusted;
-                self.sampler.watch(&enrolled.settings.files);
+                self.sampler.watch(&enrolled.settings);
                 self.settings = enrolled.settings;
                 self.me.forget_token();
                 self.me.settled();
@@ -741,6 +755,7 @@ mod tests {
                         version: 1,
                         report_seconds: 45,
                         files: Vec::new(),
+                        programs: Vec::new(),
                     },
                 };
                 seal_answer::<Enroll>(&key, asked, 0, &answer(does, ok))
@@ -1072,6 +1087,14 @@ mod tests {
         };
         let found: sentinel_core::agent::files::Found = serde_json::from_str(&text)?;
         assert_eq!((id, found.files), (4, 1));
+        // What runs: at least this test.
+        engine.hear(asks(6, What::Programs), far, &events);
+        let last = server.done.borrow().last().cloned();
+        let Some(Outcome::Done { text }) = last.map(|d| d.outcome) else {
+            return Err("it did not say what runs".into());
+        };
+        let all: Vec<sentinel_core::agent::programs::Running> = serde_json::from_str(&text)?;
+        assert!(all.iter().any(|p| p.count > 0 && p.memory > 0));
         let path = "//files/share".to_owned();
         engine.hear(asks(5, What::LookAt { path }), far, &events);
         let last = server.done.borrow().last().cloned();
@@ -1089,6 +1112,7 @@ mod tests {
             version: 5,
             report_seconds: 10,
             files: Vec::new(),
+            programs: Vec::new(),
         };
         let new = Heard::ToDo(ToDo {
             settings: Some(settings.clone()),

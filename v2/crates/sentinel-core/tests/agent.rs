@@ -313,6 +313,7 @@ fn every_answer_survives_the_way() -> Result {
         version: u64::MAX,
         report_seconds: 30,
         files: vec!["/srv/backup/*.dump".to_owned()],
+        programs: vec!["nginx".to_owned()],
     };
     let answers = [
         Answer::Ok(ToDo {

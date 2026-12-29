@@ -255,6 +255,8 @@ const reports = (s: Kinded) => s.kind === 'agent' && s.params.part === 'reports'
 
 /** A file or folder that the agent looks at. */
 export const isFile = (s: Kinded) => s.kind === 'agent' && s.params.part === 'file'
+const PROGRAM: KindDef = { ...REPORTS, name: 'Program', about: 'Does it run, and what does it use?', article: 'programs' }
+export const isProgram = (s: Kinded) => s.kind === 'agent' && s.params.part === 'program'
 export const isJob = (s: Kinded) => s.kind === 'agent' && s.params.part === 'job'
 
 /** Sentinel adds these itself, so nobody edits or deletes them. */
@@ -266,7 +268,7 @@ export const usualOf = (s: Kinded) => (s.kind === 'snmp' && typeof s.params.usua
 /** Whether it has numbers to draw. */
 export const isMeasured = (s: Kinded) => !['self', 'group', 'config', 'vendor'].includes(s.kind) && !reports(s) && !isJob(s) && usualOf(s) === null
 
-export const kindDef = (kind: string, params: Record<string, unknown> = {}) => (isValue(kind, params) ? SNMP_VALUE : kind === 'self' ? SELF : kind === 'snmp' ? SNMP : kind === 'date' ? DATE : kind === 'group' ? GROUP : kind === 'config' ? CONFIG : kind === 'agent' ? (reports({ kind, params }) ? REPORTS : isFile({ kind, params }) ? FILE : isJob({ kind, params }) ? JOB : AGENT) : KINDS.find((k) => k.kind === kind))
+export const kindDef = (kind: string, params: Record<string, unknown> = {}) => (isValue(kind, params) ? SNMP_VALUE : kind === 'self' ? SELF : kind === 'snmp' ? SNMP : kind === 'date' ? DATE : kind === 'group' ? GROUP : kind === 'config' ? CONFIG : kind === 'agent' ? (reports({ kind, params }) ? REPORTS : isFile({ kind, params }) ? FILE : isJob({ kind, params }) ? JOB : isProgram({ kind, params }) ? PROGRAM : AGENT) : KINDS.find((k) => k.kind === kind))
 
 /** Typed values; switches are "true" or "false". Empty takes the default. */
 export type ParamDraft = Record<string, string>

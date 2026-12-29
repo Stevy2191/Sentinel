@@ -5,6 +5,8 @@ use std::io;
 use std::time::Instant;
 
 use sentinel_core::agent::catalog::{self, Metric};
+use sentinel_core::agent::messages::Settings;
+use sentinel_core::agent::programs::Running;
 
 use crate::sample::Point;
 use crate::watched::Watched;
@@ -25,6 +27,8 @@ mod raid;
 mod services;
 #[cfg(any(target_os = "linux", windows))]
 mod top;
+#[cfg(any(target_os = "linux", windows))]
+mod watch;
 #[cfg(windows)]
 mod windows;
 
@@ -113,6 +117,8 @@ pub struct System {
     jobs: jobs::Jobs,
     #[cfg(any(target_os = "linux", windows))]
     top: top::Top,
+    #[cfg(any(target_os = "linux", windows))]
+    watched: watch::Watch,
     files: Watched,
     /// The processor was that busy at the last look.
     busy: bool,
@@ -129,9 +135,28 @@ impl System {
         }
     }
 
-    /// Files and folders to look at from now on.
-    pub fn watch(&self, files: &[String]) {
-        self.files.set(files);
+    /// What a person wants checked from now on.
+    pub fn watch(&mut self, settings: &Settings) {
+        self.files.set(&settings.files);
+        #[cfg(any(target_os = "linux", windows))]
+        self.watched.set(&settings.programs);
+    }
+
+    /// The programs that run now, by name; `None` when that cannot be read.
+    #[allow(
+        clippy::unused_self,
+        clippy::missing_const_for_fn,
+        reason = "on other systems"
+    )]
+    pub fn running(&mut self) -> Option<Vec<Running>> {
+        #[cfg(target_os = "linux")]
+        let all = linux::all_programs(self);
+        #[cfg(windows)]
+        let all = windows::all_programs();
+        #[cfg(any(target_os = "linux", windows))]
+        return self.try_read("the programs", all).map(|all| watch::running(&all));
+        #[cfg(not(any(target_os = "linux", windows)))]
+        None
     }
 
     /// Somebody waits for how things are right now.
@@ -162,17 +187,26 @@ impl System {
         self.busy || levels.iter().any(full)
     }
 
-    /// Which programs use the most, while something is high.
+    /// The programs that are watched, and which use the most while something
+    /// is high.
     #[cfg(any(target_os = "linux", windows))]
     fn programs(&mut self, out: &mut Snapshot, read: impl FnOnce(&Self) -> io::Result<Vec<top::Program>>) {
-        if !self.look(&out.levels) {
+        let high = self.look(&out.levels);
+        if !high {
             self.top.rest();
+        }
+        if !high && self.watched.is_empty() {
             return;
         }
         let programs = read(self);
         let Some(programs) = self.try_read("the programs", programs) else {
             return;
         };
+        let total = out.cpu.map_or(0, |c| c.total);
+        out.levels.extend(self.watched.points(&programs, total));
+        if !high {
+            return;
+        }
         let memory = out.levels.iter().find(|p| p.metric == catalog::MEMORY_TOTAL);
         #[allow(
             clippy::cast_possible_truncation,
@@ -180,7 +214,6 @@ impl System {
             reason = "bytes of memory"
         )]
         let memory = memory.map_or(0, |p| p.value as u64);
-        let total = out.cpu.map_or(0, |c| c.total);
         out.words.extend(self.top.words(&programs, total, memory));
     }
 

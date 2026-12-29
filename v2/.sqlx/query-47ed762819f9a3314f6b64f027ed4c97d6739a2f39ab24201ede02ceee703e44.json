@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT count(*) AS \"n!\" FROM services\n           WHERE host_id = $1 AND kind = 'agent' AND params ->> 'part' = 'file'",
+  "query": "SELECT count(*) AS \"n!\" FROM services\n           WHERE host_id = $1 AND kind = 'agent' AND params ->> 'part' = $2",
   "describe": {
     "columns": [
       {
@@ -12,12 +12,13 @@
     ],
     "parameters": {
       "Left": [
-        "Int8"
+        "Int8",
+        "Text"
       ]
     },
     "nullable": [
       null
     ]
   },
-  "hash": "bc1a909396b1731610fd78ee3d7be8e007c06db4cdf95ccd018e51901db19c96"
+  "hash": "47ed762819f9a3314f6b64f027ed4c97d6739a2f39ab24201ede02ceee703e44"
 }

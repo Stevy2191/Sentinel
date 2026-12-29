@@ -38,7 +38,8 @@ A check that you delete does not come back by itself.
 busy each disk is, network traffic and errors, processes. **Watch** adds a check.
 
 To add a check of your own, choose **Services** on the server's page and then **Add a check**.
-It can watch a [file or folder](files-and-folders.md), a [scheduled job](scheduled-jobs.md), or
+It can watch a [file or folder](files-and-folders.md), a [scheduled job](scheduled-jobs.md),
+a [program](programs.md), or
 one service of the system.
 
 ## Services of the system
