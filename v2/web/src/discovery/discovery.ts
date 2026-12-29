@@ -222,6 +222,19 @@ export function useIgnore() {
   })
 }
 
+/** Off the list until a scan finds them again. */
+export function useRemoveFound() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: async (ids: number[]) => {
+      let changed = 0
+      for (const part of inParts(ids)) changed += (await api<{ changed: number }>('POST', '/discovery/found/remove', { ids: part })).changed
+      return changed
+    },
+    onSettled: () => client.invalidateQueries({ queryKey: ['discovery'] }),
+  })
+}
+
 /** What a device says it is, as far as it says anything. */
 export function whatText(f: Pick<Found, 'facts' | 'web'> & Partial<Pick<Found, 'profile' | 'ssh' | 'maker'>>): string {
   const says = [modelText(f.facts), versionText(f.facts)].filter(Boolean).join(' · ')

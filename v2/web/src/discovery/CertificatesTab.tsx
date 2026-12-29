@@ -126,7 +126,7 @@ export function CertificatesTab({ onScan }: { onScan: () => void }) {
           <>
             <span className="tabular-nums">{selected.length.toLocaleString('en-US')} selected</span>
             <Button size="sm" variant="ghost" onClick={() => setPicked(NONE)}>
-              Clear
+              Unselect all
             </Button>
             <Button size="sm" variant="primary" busy={watch.isPending} onClick={() => watch.mutate(selected.map((c) => c.id))}>
               Watch {count(selected.length, 'certificate')}

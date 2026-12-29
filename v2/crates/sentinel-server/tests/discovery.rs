@@ -773,6 +773,24 @@ async fn found_devices_are_added_or_ignored() -> Result<()> {
         1
     );
 
+    // Taken off the list, it is back after the next scan. An ignored one stays ignored.
+    let remove = format!("{INBOX}/remove");
+    let ids = json!({"ids": [quiet["id"], 999]});
+    assert_eq!(c.ok("POST", &remove, Some(ids)).await?["changed"], 1);
+    let left = c.ok("GET", INBOX, None).await?;
+    assert_eq!(by(&left, "10.20.0.9"), Value::Null, "{left}");
+    run(&mut c, &net, &id).await?;
+    let left = c.ok("GET", INBOX, None).await?;
+    let quiet = by(&left, "10.20.0.9");
+    assert!(quiet["id"].is_i64(), "{left}");
+    let ids = json!({"ids": [quiet["id"]]});
+    c.ok("POST", &format!("{INBOX}/ignore"), Some(ids.clone()))
+        .await?;
+    assert_eq!(c.ok("POST", &remove, Some(ids.clone())).await?["changed"], 0);
+    let ignored = c.ok("GET", &format!("{INBOX}?ignored=true"), None).await?;
+    assert_eq!(ignored[0]["id"], quiet["id"], "{ignored}");
+    c.ok("POST", &format!("{INBOX}/restore"), Some(ids)).await?;
+
     // Who has HQ alone sees and adds nothing elsewhere.
     sqlx::query("DELETE FROM found_devices WHERE address = '10.20.0.10'")
         .execute(db.store.pool())

@@ -4,7 +4,7 @@ import { DataTable, type DataColumn } from '../list/DataTable'
 import { PAGE_SIZE } from '../list/list-state'
 import { Time } from '../time/Time'
 import { Button, Modal, TextInput, useToast } from '../ui'
-import { checksText, count, useAddFound, useFound, useIgnore, viaText, whatText, type Found } from './discovery'
+import { checksText, count, useAddFound, useFound, useIgnore, useRemoveFound, viaText, whatText, type Found } from './discovery'
 import { ReviewDialog } from './ReviewDialog'
 
 const NONE: ReadonlySet<number> = new Set()
@@ -20,7 +20,7 @@ const SEEN: DataColumn<Found>[] = [
   { key: 'seen', header: 'Last seen', render: (f) => <Time at={f.last_seen} style="relative" /> },
 ]
 
-/** What scans found: to add as hosts, or to ignore. With `ignored`, those
+/** What scans found: to add as hosts, to ignore, or to take off the list. With `ignored`, those
  * that nobody wants. */
 export function Inbox({ ignored = false, onScan }: { ignored?: boolean; onScan?: () => void }) {
   const toast = useToast()
@@ -31,9 +31,10 @@ export function Inbox({ ignored = false, onScan }: { ignored?: boolean; onScan?:
   const [ignoring, setIgnoring] = useState(false)
   const [errors, setErrors] = useState<ReadonlyMap<number, string>>(new Map())
   // Said in the footer: a message would cover the buttons there.
-  const [added, setAdded] = useState(0)
+  const [done, setDone] = useState('')
   const add = useAddFound()
   const put = useIgnore()
+  const remove = useRemoveFound()
   const all = found.data
   const last = Math.max(1, Math.ceil((all?.length ?? 0) / PAGE_SIZE))
   const shown = Math.min(page, last)
@@ -44,7 +45,7 @@ export function Inbox({ ignored = false, onScan }: { ignored?: boolean; onScan?:
       return null
     })
     if (!r) return false
-    setAdded(r.added.length)
+    setDone(r.added.length ? `${count(r.added.length, 'host was', 'hosts were')} added` : '')
     setErrors(new Map(r.failed.map((f) => [f.id, f.error])))
     // Those that failed stay chosen.
     setPicked(new Set(r.failed.map((f) => f.id)))
@@ -89,12 +90,17 @@ export function Inbox({ ignored = false, onScan }: { ignored?: boolean; onScan?:
         selection={{ selected: new Set(selected.map((f) => f.id)), onChange: setPicked, nameOf: (id) => all?.find((f) => f.id === id)?.name ?? '' }}
         actions={
           selected.length === 0 ? (
-            added > 0 && <span role="status">{count(added, 'host was', 'hosts were')} added</span>
+            done && <span role="status">{done}</span>
           ) : (
             <>
               <span className="tabular-nums">{selected.length.toLocaleString('en-US')} selected</span>
+              {all && selected.length < all.length && (
+                <Button size="sm" variant="ghost" onClick={() => setPicked(new Set(all.map((f) => f.id)))}>
+                  Select all {all.length.toLocaleString('en-US')}
+                </Button>
+              )}
               <Button size="sm" variant="ghost" onClick={() => setPicked(NONE)}>
-                Clear
+                Unselect all
               </Button>
               {ignored ? (
                 <Button size="sm" variant="primary" busy={put.isPending} onClick={() => put.mutate({ ids: selected.map((f) => f.id) }, { onSuccess: () => setPicked(NONE), onError: (e) => toast.push({ kind: 'error', title: 'Nothing was changed', detail: e.message }) })}>
@@ -102,10 +108,27 @@ export function Inbox({ ignored = false, onScan }: { ignored?: boolean; onScan?:
                 </Button>
               ) : (
                 <>
-                  <Button size="sm" disabled={add.isPending} onClick={() => setIgnoring(true)}>
+                  <Button
+                    size="sm"
+                    disabled={add.isPending}
+                    busy={remove.isPending}
+                    title="A later scan shows them again if they are still there"
+                    onClick={() =>
+                      remove.mutate(selected.map((f) => f.id), {
+                        onSuccess: (n) => {
+                          setPicked(NONE)
+                          setDone(`${count(n, 'device was', 'devices were')} removed. A later scan shows them again if they are still there.`)
+                        },
+                        onError: (e) => toast.push({ kind: 'error', title: 'Not all of them were removed', detail: e.message }),
+                      })
+                    }
+                  >
+                    Remove from list
+                  </Button>
+                  <Button size="sm" disabled={add.isPending || remove.isPending} onClick={() => setIgnoring(true)}>
                     Ignore
                   </Button>
-                  <Button size="sm" variant="primary" busy={add.isPending} onClick={() => void save(selected.map((f) => ({ id: f.id })))}>
+                  <Button size="sm" variant="primary" disabled={remove.isPending} busy={add.isPending} onClick={() => void save(selected.map((f) => ({ id: f.id })))}>
                     Add {count(selected.length, 'host')}
                   </Button>
                 </>
@@ -118,7 +141,7 @@ export function Inbox({ ignored = false, onScan }: { ignored?: boolean; onScan?:
             <EmptyState title="Nothing is ignored" />
           ) : (
             <EmptyState title="Nothing new" joke="No strangers on the network. That you know of." action={onScan && <Button onClick={onScan}>Scan subnets</Button>}>
-              Devices that a scan finds wait here until you add or ignore them.
+              Devices that a scan finds wait here until you add, ignore or remove them.
             </EmptyState>
           )
         }

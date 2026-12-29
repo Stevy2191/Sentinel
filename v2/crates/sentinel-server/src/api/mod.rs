@@ -425,6 +425,7 @@ pub struct AppState {
         found::add,
         found::ignore,
         found::restore,
+        found::remove,
         circuits::choices,
         discovery::policies,
         discovery::create_policy,
