@@ -52,8 +52,6 @@ const VARS: &[&str] = &[
     "SENTINEL_BACKUP_BEFORE_UPDATE",
     "SENTINEL_PG_DIR",
     "SENTINEL_BUILD",
-    "SENTINEL_V1_DATABASE_URL",
-    "SENTINEL_V1_DATABASE_URL_FILE",
 ];
 
 /// A setting's first value, taken from its environment variable.
@@ -120,9 +118,6 @@ pub struct Config {
     /// `SENTINEL_PG_DIR`: a folder with `pg_dump` and `pg_restore` in `bin`
     /// and what they need in `lib`. Unset: they are on the `PATH`.
     pub pg_dir: Option<PathBuf>,
-    /// `SENTINEL_V1_DATABASE_URL`: Sentinel 1's database, only for the
-    /// command `compare-v1`. Holds a password; never print it.
-    pub v1_database_url: Option<SecretString>,
     /// First values for settings, from their environment variables.
     pub seeds: Vec<Seed>,
     /// `SENTINEL_*` variables that Sentinel does not know (likely typos).
@@ -250,7 +245,6 @@ impl Config {
             }
         }
         let backup_key = secret_var(&vars, "SENTINEL_BACKUP_KEY", &mut errors);
-        let v1_database_url = secret_var(&vars, "SENTINEL_V1_DATABASE_URL", &mut errors);
 
         let mut seeds = Vec::new();
         for def in REGISTRY {
@@ -294,7 +288,6 @@ impl Config {
             backup_key,
             backup_before_update,
             pg_dir,
-            v1_database_url,
             seeds,
             unknown_vars,
         })

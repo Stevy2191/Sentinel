@@ -1,4 +1,4 @@
-# Sentinel 2: the code
+# Sentinel: the code
 
 The Rust server and agent, and the web UI in React and TypeScript. To install Sentinel,
 see the [README of the repository](../README.md).
