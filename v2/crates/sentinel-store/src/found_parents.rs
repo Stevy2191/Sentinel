@@ -50,6 +50,33 @@ pub async fn forget_place(conn: &mut PgConnection) -> Result<(), StoreError> {
     Ok(())
 }
 
+/// The first devices of sites (migration 0181).
+pub async fn firsts(conn: &mut PgConnection) -> Result<BTreeSet<i64>, StoreError> {
+    Ok(sqlx::query_scalar!("SELECT host_id FROM first_at_site")
+        .fetch_all(&mut *conn)
+        .await?
+        .into_iter()
+        .collect())
+}
+
+/// Says whether a host is the first at its site. `false` when it was that
+/// already, or there is no such host.
+pub async fn set_first(conn: &mut PgConnection, host: i64, first: bool) -> Result<bool, StoreError> {
+    let done = if first {
+        sqlx::query!(
+            "INSERT INTO first_at_site (host_id, at) SELECT id, now() FROM hosts WHERE id = $1 ON CONFLICT DO NOTHING",
+            host
+        )
+        .execute(&mut *conn)
+        .await?
+    } else {
+        sqlx::query!("DELETE FROM first_at_site WHERE host_id = $1", host)
+            .execute(&mut *conn)
+            .await?
+    };
+    Ok(done.rows_affected() > 0)
+}
+
 /// An address that a host is read at, to see which of its own addresses
 /// Sentinel uses for it.
 pub async fn an_address(conn: &mut PgConnection) -> Result<Option<String>, StoreError> {
@@ -200,6 +227,18 @@ pub async fn unpropose(conn: &mut PgConnection, host: i64, parent: i64) -> Resul
 pub async fn decline(conn: &mut PgConnection, host: i64, parent: i64) -> Result<(), StoreError> {
     sqlx::query!(
         "INSERT INTO parents_declined (host_id, parent_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+        host,
+        parent
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+/// Forgets that a person did not want this one.
+pub async fn undecline(conn: &mut PgConnection, host: i64, parent: i64) -> Result<(), StoreError> {
+    sqlx::query!(
+        "DELETE FROM parents_declined WHERE host_id = $1 AND parent_id = $2",
         host,
         parent
     )

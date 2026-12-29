@@ -876,3 +876,61 @@ async fn ssh_signs_in_and_remembers_who_answered() -> Result<()> {
     );
     Ok(db.drop_db().await?)
 }
+
+/// Before a device is a host: who its neighbors are, and what it is behind.
+#[tokio::test]
+async fn a_device_tells_of_its_neighbors_before_it_is_added() -> Result<()> {
+    use sentinel_simdevice::{Access, Device, serve};
+    const AROUND: &str = "/api/v2/devices/around";
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let sim = Device::from_text(include_str!(
+        "../../sentinel-simdevice/devices/edgeswitch.snmprec"
+    ))?;
+    let sim = serve("127.0.0.1:0".parse()?, sim, Access::community("site-ro")).await?;
+    let hq = folder(&mut c, "HQ", 1).await?;
+    let annex = folder(&mut c, "Annex", 1).await?;
+    let new = json!({"name": "site", "kind": "snmp_v2c", "community": "site-ro", "folders": [hq]});
+    let site = id(&c.ok("POST", URL, Some(new)).await?);
+    let ask = |folder: i64, leads: bool| {
+        Some(
+            json!({"address": "127.0.0.1", "port": sim.addr.port(), "folder_id": folder,
+                    "credential_id": site, "leads": leads}),
+        )
+    };
+    // Nobody Sentinel knows, and it gave no address: nothing to add.
+    let r = c.ok("POST", AROUND, ask(hq, true)).await?;
+    assert_eq!(r, json!({"first": false, "near": []}));
+
+    let core = json!({"folder_id": hq, "name": "sim-core", "kind": "network", "address": "10.20.0.1", "check_mode": "none"});
+    let core = id(&c.ok("POST", "/api/v2/hosts", Some(core)).await?);
+    let r = c.ok("POST", AROUND, ask(hq, true)).await?;
+    let one = &r["near"][0];
+    assert_eq!(
+        (&one["host_id"], &one["name"], &one["ports"], &one["side"]),
+        (&json!(core), &json!("sim-core"), &json!(["0/48"]), &Value::Null),
+        "{r:#}"
+    );
+    // An access point is behind the switch it hears.
+    let r = c.ok("POST", AROUND, ask(hq, false)).await?;
+    assert_eq!(r["near"][0]["side"], "through");
+    // So is a switch, once it is known where the core is.
+    c.ok("PUT", "/api/v2/system/place", Some(json!({"host_id": core})))
+        .await?;
+    let r = c.ok("POST", AROUND, ask(hq, true)).await?;
+    assert_eq!(r["near"][0]["side"], "through");
+
+    // Only where the credential may be used: nothing is sent.
+    let asked = sim.device.requests();
+    let refused = c.send("POST", AROUND, ask(annex, true)).await?;
+    assert_eq!(
+        refused.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{}",
+        refused.body
+    );
+    assert_eq!(sim.device.requests(), asked);
+    Ok(db.drop_db().await?)
+}

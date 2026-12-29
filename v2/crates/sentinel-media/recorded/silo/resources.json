@@ -1,0 +1,23 @@
+{
+  "available": true,
+  "sampled_at": "2026-12-29T01:37:46.569Z",
+  "system": {
+    "cpu_pct": 59,
+    "load1": 0.92,
+    "cores": 4,
+    "mem_used_mb": 564,
+    "mem_total_mb": 13674,
+    "disks": [
+      {
+        "role": "scratch",
+        "used_gb": 23.49,
+        "total_gb": 68.98,
+        "scratch": true
+      }
+    ],
+    "net_rx_bps": 74805,
+    "net_tx_bps": 151377
+  },
+  "gpu": [],
+  "stale": false
+}

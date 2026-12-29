@@ -40,6 +40,8 @@ export interface Detected {
   tried: Array<Named<number> & { error: string }>
   suggested_name: string | null
   kind: 'network' | 'ups' | 'printer' | null
+  /** The key of its Role tag. */
+  role: string | null
   profile: Named<string> | null
   facts: DeviceFacts
   description: string | null

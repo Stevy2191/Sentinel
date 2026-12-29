@@ -114,6 +114,7 @@ impl Repoint {
             | ServiceKind::Group
             | ServiceKind::Config
             | ServiceKind::Agent
+            | ServiceKind::Media
             | ServiceKind::SelfCheck => {}
         }
         Ok(())

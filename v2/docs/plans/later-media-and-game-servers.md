@@ -1,8 +1,8 @@
 # Later: media and game servers
 
-**Not part of phase 5.** The owner decided on 2026-12-27 to build this after
-Sentinel 2 is in production as the main Sentinel. The page designs are approved and
-the first tests are done, so it can start from here. Order: Silo, Jellyfin, Emby, Plex,
+**Not part of phase 5.** The owner wanted this after Sentinel 2 became the main
+Sentinel, and gave the go on 2026-12-29. The page designs are approved. Migrations are
+0240 to 0249. Order: Silo, Jellyfin, Emby, Plex,
 Audiobookshelf, Navidrome, game servers. Media automation (Sonarr, Radarr, Prowlarr,
 Seerr) has no tasks yet.
 
@@ -14,9 +14,9 @@ under "How it works" below. Nothing is installed on them.
 
 | ID | Task | Needs | | Status |
 | --- | --- | --- | --- | --- |
-| L1 | Spike on real servers, findings in `v2/spikes/README.md`: what Silo, Jellyfin and Plex answer, with which key and from which version; what stays closed to Silo's monitoring permission; recorded answers for tests, scrubbed | none | S | in progress; done on test servers, open: a real one with somebody watching |
-| L2 | Base: a media server as a collector (one poll, many results), its key as a credential limited to folders, addresses without HTTPS (see below), one set of values for all of them, limits on what is read | L1, phase 3 B1, B3 | M | todo |
-| L3 | Silo | L2 | M | todo |
+| L1 | Spike on real servers, findings in `v2/spikes/README.md`: what Silo, Jellyfin and Plex answer, with which key and from which version; what stays closed to Silo's monitoring permission; recorded answers for tests, scrubbed | none | S | done for Silo, also with somebody watching (2026-12-29); open: Plex with a token and a transcode |
+| L2 | Base: a media server as a collector (one poll, many results), its key as a sealed secret of its own check, addresses without HTTPS (see below), one set of values for all of them, limits on what is read; `v2/docs/dev/media-servers.md` | L1, phase 3 B1, B3 | M | done |
+| L3 | Silo | L2 | M | done (the pages are L10) |
 | L4 | Jellyfin | L2 | S | todo |
 | L5 | Plex | L2 | S | todo |
 | L6 | Game server check: Steam's server query over UDP, straight to the server and without a Steam key. Up or down, answer time, name, map, players and the limit, players as a graph. Tries the usual other ports when the given one is silent. Option: Steam lists it, which needs a key | none | S | todo |
@@ -74,9 +74,11 @@ What each can report, tried on test servers on 2026-12-27; how is in
 - **What a service does not report comes from the agent** on the same machine (D1). They
   are one host when a person says so; an address alone does not prove it.
 - **HTTPS.** Website checks refuse to send a password without it, and media servers at
-  home often have none. L2 proposes how to handle that, and the owner decides.
+  home often have none. So `http://` is allowed for private addresses only, and the
+  page says that the key goes in the open. The owner was asked on 2026-12-29.
 - **Who watches what is private.** Names, titles and addresses of viewers are for people
-  with a permission, never in alerts, and L2 proposes how long they are kept.
+  with a permission, never in alerts. L2 keeps none of them; the page (L10) asks the
+  media server when somebody looks.
 - **Game servers, next to Uptime Kuma** (its code, commit 45eaf9d). It has two checks:
   "Steam Game Server" looks the public address up in Steam's list, with a Steam key,
   and "GameDig" asks the server itself. Both keep only up or down, the name and the

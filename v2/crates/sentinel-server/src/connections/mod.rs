@@ -6,6 +6,7 @@ use std::time::Duration;
 use sentinel_store::{Store, StoreError, links_between as store};
 
 pub mod address_use;
+pub mod around;
 pub mod asked;
 pub mod been;
 pub mod jacks;

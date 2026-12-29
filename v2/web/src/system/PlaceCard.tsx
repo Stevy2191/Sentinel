@@ -33,7 +33,7 @@ export function PlaceCard() {
               {place.data.found_by !== 'person' && <span className="text-muted">Found by Sentinel</span>}
             </>
           ) : (
-            <span>Not known, so Sentinel cannot fill in what hosts are reached through.</span>
+            <span>Not known. Until it is, Sentinel only works out sites whose first device you named.</span>
           )}
           <Button size="sm" className="ml-auto" onClick={() => setEditing(true)}>
             {host ? 'Change' : 'Choose'}

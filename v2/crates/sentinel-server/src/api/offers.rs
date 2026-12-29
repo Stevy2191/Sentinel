@@ -56,8 +56,8 @@ pub struct DeviceOffers {
 /// Something of a device that can be watched.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct DeviceOffer {
-    /// The kind of a check of it: `snmp`, or `agent` for what the host's agent
-    /// reports.
+    /// The kind of a check of it: `snmp`, `agent` for what the host's agent
+    /// reports, or `media` for what a media server says.
     pub kind: String,
     /// Metric; with `instance` it is the value in `/values`.
     pub metric: String,
@@ -109,7 +109,7 @@ pub struct GoneCheck {
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct OfferKey {
-    /// `snmp` when left out, or `agent`.
+    /// `snmp` when left out, `agent` or `media`.
     #[serde(default = "over_snmp")]
     pub kind: String,
     /// Metric.
@@ -269,7 +269,7 @@ async fn leave(
         of.map(|k| (k.metric.clone(), k.instance.clone())).collect()
     };
     let mut ignored = Vec::new();
-    for kind in [saved::SNMP, saved::AGENT] {
+    for kind in [saved::SNMP, saved::AGENT, saved::MEDIA] {
         let names = saved::ignore(tx, host, kind, &keys(kind), &actor.name, reason).await;
         ignored.extend(names.map_err(ApiError::internal)?);
     }
@@ -413,16 +413,13 @@ pub async fn decide(
         let more = match o.kind.as_str() {
             _ if !there.iter().any(|s| s.kind != o.kind && taken(s)) => "",
             saved::AGENT => " (agent)",
+            saved::MEDIA => " (media server)",
             _ => " (SNMP)",
         };
         let short: String = o.name.chars().take(128 - more.len()).collect();
         let input = ServiceInput {
             name: format!("{short}{more}"),
-            kind: if o.kind == saved::AGENT {
-                ServiceKind::Agent
-            } else {
-                ServiceKind::Snmp
-            },
+            kind: ServiceKind::parse(&o.kind).unwrap_or(ServiceKind::Snmp),
             params: devices::health_params(&o.metric, &o.instance),
             secrets: Default::default(),
         };

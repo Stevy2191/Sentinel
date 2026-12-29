@@ -505,7 +505,7 @@ pub async fn check_series(
                                         THEN v.metric ELSE coalesce(s.params ->> 'metric', v.metric) END
                 FROM services s JOIN series v ON v.host_id = s.host_id AND v.service = '@device'
                                              AND v.instance = coalesce(s.params ->> 'instance', s.params ->> 'path', s.params ->> 'program')
-                WHERE s.host_id = $1 AND s.name = $2 AND s.kind IN ('snmp', 'agent')
+                WHERE s.host_id = $1 AND s.name = $2 AND s.kind IN ('snmp', 'agent', 'media')
                       -- A program and a disk may have the same name.
                       AND (coalesce(s.params ->> 'part', '') NOT IN ('file', 'program', 'log')
                            OR starts_with(v.metric, s.params ->> 'part' || '_'))))

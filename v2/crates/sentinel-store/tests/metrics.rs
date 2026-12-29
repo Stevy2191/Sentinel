@@ -366,6 +366,7 @@ const NO_RETENTION: &[(&str, &str)] = &[
     ),
     ("problem_events", "part of the problem"),
     ("comments", "notes people write; deleted with their host"),
+    ("first_at_site", "one row per site at most"),
     (
         "host_pauses",
         "availability history; a few rows per host per year",

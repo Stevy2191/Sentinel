@@ -25,11 +25,12 @@ use super::auth::{Caller, field_error};
 use super::{ApiError, ApiJson, AppState};
 use crate::access::Permission;
 use crate::access::Scope;
+use crate::connections::around::{self as near_by, Around};
 use crate::credentials::{self, Allowed, At, Named, Use};
 use crate::devices::health::{Health, Sample};
 use crate::devices::look::{self, Found};
-use crate::devices::profiles;
 use crate::devices::{ANSWERS, ANSWERS_NAME, RESTART, RESTART_NAME, uptime};
+use crate::devices::{iftable, neighbors, profiles};
 use crate::folders::Folders;
 use crate::tools::targets;
 
@@ -43,7 +44,9 @@ const CHANGES: i64 = 50;
 
 /// Routes merged into `/api/v2`.
 pub fn routes() -> Router<AppState> {
-    Router::new().route("/devices/detect", post(detect))
+    Router::new()
+        .route("/devices/detect", post(detect))
+        .route("/devices/around", post(around))
 }
 
 /// Routes of one host.
@@ -124,6 +127,30 @@ pub struct DetectInput {
     #[serde(default)]
     #[schema(minimum = 1)]
     pub port: Option<u16>,
+}
+
+/// Which device to ask for its neighbors, after `/devices/detect` found it.
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AroundInput {
+    /// Address or DNS name.
+    pub address: String,
+    /// The folder it will be in.
+    pub folder_id: i64,
+    /// The credential it accepts.
+    pub credential_id: i64,
+    /// The port, when it is not the folder's.
+    #[serde(default)]
+    #[schema(minimum = 1)]
+    pub port: Option<u16>,
+    /// Others can be behind it. `false` for an access point, a printer or
+    /// a server.
+    #[serde(default = "yes")]
+    pub leads: bool,
+}
+
+const fn yes() -> bool {
+    true
 }
 
 /// A credential that did not work.
@@ -283,6 +310,110 @@ pub(super) async fn to_try(
         .collect())
 }
 
+fn asked_address(address: &str) -> Result<&str, ApiError> {
+    let address = address.trim();
+    if address.is_empty() || address.len() > 253 || address.chars().any(char::is_whitespace) {
+        return Err(field_error("address", "Enter an address or a DNS name."));
+    }
+    Ok(address)
+}
+
+fn too_many() -> ApiError {
+    ApiError::Unavailable("Other devices are being looked at. Try again in a few seconds.".to_owned())
+}
+
+fn port_of(asked: Option<u16>, set: Option<&serde_json::Value>) -> u16 {
+    asked
+        .or_else(|| set?.as_u64()?.try_into().ok())
+        .filter(|p| *p > 0)
+        .unwrap_or(161)
+}
+
+async fn resolved(address: &str) -> Result<std::net::IpAddr, ApiError> {
+    let ip = sentinel_probes::resolve(address, Duration::from_secs(5))
+        .await
+        .map_err(|e| ApiError::Conflict(format!("{e}.")))?;
+    if targets::never(ip) {
+        return Err(field_error("address", "Sentinel does not ask this address."));
+    }
+    Ok(ip)
+}
+
+/// Asks a device that is not a host yet for its neighbors, and proposes which
+/// of them it is reached through and which are behind it. It only reads.
+#[utoipa::path(post, path = "/api/v2/devices/around", tag = "devices", request_body = AroundInput,
+    responses((status = 200, description = "Its neighbors; none when it does not tell", body = Around),
+              (status = 403, body = super::ErrorBody), (status = 404, body = super::ErrorBody),
+              (status = 409, description = "The name was not found, or the device did not answer", body = super::ErrorBody),
+              (status = 422, body = super::ErrorBody),
+              (status = 503, description = "Too many at once", body = super::ErrorBody)))]
+pub async fn around(
+    State(state): State<AppState>,
+    caller: Caller,
+    ApiJson(body): ApiJson<AroundInput>,
+) -> Result<Json<Around>, ApiError> {
+    caller.require(Permission::InventoryEdit)?;
+    let address = asked_address(&body.address)?;
+    let _slot = LOOKS.try_acquire().map_err(|_| too_many())?;
+    let scope = &caller.access.scope;
+    let set = Folders::new(state.store.clone())
+        .effective_settings(scope, body.folder_id)
+        .await
+        .map_err(super::folders::folder_error)?;
+    let port = port_of(
+        body.port,
+        set.iter().find(|s| s.key == "snmp.port").map(|s| &s.value),
+    );
+    let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
+    let wanted = [body.credential_id];
+    to_try(&mut conn, scope, (body.folder_id, None), &wanted).await?;
+    let sealed = saved::sealed(&mut conn, &wanted)
+        .await
+        .map_err(ApiError::internal)?;
+    drop(conn);
+    let to = SocketAddr::new(resolved(address).await?, port);
+    let read = async {
+        let Some(c) = sealed.first() else {
+            return Err(SnmpError::Setup("the credential is gone".to_owned()));
+        };
+        let login = credentials::login_of(state.settings.keys(), c)?;
+        let limits = Limits {
+            deadline: LONGEST,
+            ..Limits::quick()
+        };
+        let mut device = state.snmp.device(to, &login, limits).await?;
+        let ports = iftable::names(&mut device).await?;
+        let said = neighbors::read(&mut device, &ports).await?;
+        Ok((ports, said))
+    };
+    let read = read.await;
+    state
+        .store
+        .audit(
+            &caller.actor(),
+            &caller.origin(),
+            &AuditEvent {
+                action: "credential.detect",
+                outcome: if read.is_ok() {
+                    Outcome::Success
+                } else {
+                    Outcome::Failure
+                },
+                target: Some(("folder", &body.folder_id.to_string())),
+                detail: json!({ "to": to.to_string(), "credential_id": body.credential_id }),
+            },
+        )
+        .await
+        .map_err(ApiError::internal)?;
+    let (ports, said) = read.map_err(|e| ApiError::Conflict(e.to_string()))?;
+    let ports = ports.into_values().map(|p| (p.id, p.seen.name)).collect();
+    let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
+    let near = near_by::of_new(&mut conn, scope, said.heard, &ports, body.leads)
+        .await
+        .map_err(ApiError::internal)?;
+    Ok(Json(Around { first: false, near }))
+}
+
 /// Looks at a device that is not a host yet. It only reads.
 #[utoipa::path(post, path = "/api/v2/devices/detect", tag = "devices", request_body = DetectInput,
     responses((status = 200, description = "What it is; `ok` says whether it answered", body = DetectReply),
@@ -297,24 +428,15 @@ pub async fn detect(
 ) -> Result<Json<DetectReply>, ApiError> {
     // As much as adding the host would take: that sends credentials too.
     caller.require(Permission::InventoryEdit)?;
-    let address = body.address.trim();
-    if address.is_empty() || address.len() > 253 || address.chars().any(char::is_whitespace) {
-        return Err(field_error("address", "Enter an address or a DNS name."));
-    }
-    let _slot = LOOKS.try_acquire().map_err(|_| {
-        ApiError::Unavailable("Other devices are being looked at. Try again in a few seconds.".to_owned())
-    })?;
+    let address = asked_address(&body.address)?;
+    let _slot = LOOKS.try_acquire().map_err(|_| too_many())?;
     let scope = &caller.access.scope;
     let set = Folders::new(state.store.clone())
         .effective_settings(scope, body.folder_id)
         .await
         .map_err(super::folders::folder_error)?;
     let setting = |key: &str| set.iter().find(|s| s.key == key).map(|s| &s.value);
-    let port = body
-        .port
-        .or_else(|| setting("snmp.port")?.as_u64()?.try_into().ok())
-        .filter(|p| *p > 0)
-        .unwrap_or(161);
+    let port = port_of(body.port, setting("snmp.port"));
     let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
     let own = setting(credentials::SETTING);
     let here = to_try(&mut conn, scope, (body.folder_id, own), &body.credential_ids).await?;
@@ -326,12 +448,7 @@ pub async fn detect(
     }
     let sealed = saved::sealed(&mut conn, &ids).await.map_err(ApiError::internal)?;
     drop(conn);
-    let ip = sentinel_probes::resolve(address, Duration::from_secs(5))
-        .await
-        .map_err(|e| ApiError::Conflict(format!("{e}.")))?;
-    if targets::never(ip) {
-        return Err(field_error("address", "Sentinel does not ask this address."));
-    }
+    let ip = resolved(address).await?;
     let to = SocketAddr::new(ip, port);
     let name = |id: i64| {
         here.iter()

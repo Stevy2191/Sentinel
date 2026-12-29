@@ -4042,6 +4042,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "sentinel-media"
+version = "0.1.0"
+dependencies = [
+ "jiff 1.1.1",
+ "reqwest",
+ "sentinel-probes",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "zeroize",
+]
+
+[[package]]
 name = "sentinel-mibs"
 version = "0.1.0"
 dependencies = [
@@ -4151,6 +4165,7 @@ dependencies = [
  "sentinel-configs",
  "sentinel-core",
  "sentinel-map",
+ "sentinel-media",
  "sentinel-mibs",
  "sentinel-nagios",
  "sentinel-notify",

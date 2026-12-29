@@ -148,6 +148,8 @@ const ACTIONS: Record<string, string> = {
   'discovery.restore': 'Stopped ignoring what was found at',
   'place.set': 'Said that Sentinel is plugged into',
   'place.forget': 'Let Sentinel find out where it is plugged in',
+  'site.first': 'Named the first device at its site:',
+  'site.not_first': 'No longer the first device at its site:',
   'tools.ping': 'Pinged',
   'tools.traceroute': 'Ran a traceroute',
   'tools.mtr': 'Ran MTR',
