@@ -12,6 +12,7 @@ L2 and L3). Silo is the first. Nothing is installed on it, and Sentinel only rea
 | `sentinel-server/src/media/mod.rs` | `MediaCollector`: one round, and what is kept |
 | `sentinel-server/src/media/checks.rs` | From values to offers and states |
 | `sentinel-server/src/api/media.rs` | `POST /api/v2/media/test`, before one is added |
+| `web/src/pages/AddMedia.tsx`, `web/src/media/` | Add a media server. `APPS` lists those that can be added |
 
 ## Checks
 
@@ -22,6 +23,9 @@ All are services of the kind `media`:
 - `{"part": "health", "metric": "media_errors", "instance": ""}`: one value, with levels of
   its own if a person set them. These depend on the first by themselves (view
   `service_links`), so a quiet media server is one problem.
+
+A host with the first one is called "Media server" in lists, unless it has a Role tag or an
+agent (`tags::kinds`).
 
 In the schedule there is one entry, that of the first check, with the others in
 `CheckSpec::device`. How often it is asked follows the rules for the kind `media`, at
@@ -80,7 +84,8 @@ it is. What one does not report is left out.
    recorded answers with tests. Use the metrics above.
 2. A profile with `match: [{ media: word }]` and checks with `media: true`.
 3. In `media::refusal`, what to do when its key may not read.
-4. Its part of the Help article.
+4. In `web/src/media/media.ts`: `APPS`, with where its key is made.
+5. Its part of the Help article.
 
 Tests: `cargo test -p sentinel-media`, and `crates/sentinel-server/tests/media.rs` with a
 small server that says what the recorded one said.

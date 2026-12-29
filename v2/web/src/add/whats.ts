@@ -32,6 +32,9 @@ const ON_DEVICES = [...pick('ping', { on: true }), ...pick('web'), ...pick('cert
  * address and checks itself. */
 export const SERVER = { id: 'server', title: 'Server', about: 'A Linux or Windows server: its CPU, memory, disks and network. A small program on it, the agent, reports them.' }
 
+/** Has a page of its own too: it says what it is and what can be watched. */
+export const MEDIA = { id: 'media', title: 'Media server', about: 'Silo: whether it runs well, streams, bandwidth, libraries and space. Read with a key, nothing is installed.' }
+
 /** In the order they are shown. */
 const FORMS: Array<Omit<What, 'title'>> = [
   {

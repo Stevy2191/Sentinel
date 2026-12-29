@@ -431,6 +431,8 @@ async fn the_key_stays_with_its_server() -> Result<()> {
     assert!(got["error"]["fields"]["secrets.token"].is_string(), "{got}");
 
     let id = lab.added().await?;
+    let kinds = lab.ok("GET", "/api/v2/status/host-kinds", Value::Null).await?;
+    assert_eq!(kinds[0]["name"], "Media server", "{kinds}");
     let path = format!("/api/v2/services/{id}");
     let read = lab.ok("GET", &path, Value::Null).await?;
     assert!(!read.to_string().contains(KEY), "{read}");

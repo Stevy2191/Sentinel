@@ -6,7 +6,7 @@ import { AddSeveralDialog } from '../add/AddSeveralDialog'
 import { AddTabs } from '../add/AddTabs'
 import { errorOf, titleOf, toService, withCheck, type Pick } from '../add/picks'
 import { PickRow } from '../add/PickRow'
-import { SERVER, WHATS, fitting, mainOf, proposedName, targetOf, type What } from '../add/whats'
+import { MEDIA, SERVER, WHATS, fitting, mainOf, proposedName, targetOf, type What } from '../add/whats'
 import { api, ApiError } from '../api/client'
 import { fieldError } from '../api/field-error'
 import { PageHeader } from '../app/PageHeader'
@@ -28,6 +28,7 @@ import { KINDS, kindDef } from '../service/kinds'
 import { PushUrlsDialog } from '../service/PushUrlsDialog'
 import { ServiceFields } from '../service/ServiceFields'
 import type { Service } from '../service/service'
+import { AddMedia } from './AddMedia'
 import { AddServer } from './AddServer'
 import { Button, Card, Popover, Select, TextInput, buttonClass, cx, useToast } from '../ui'
 
@@ -38,6 +39,7 @@ export function AddHost() {
   const [params] = useSearchParams()
   const on = Number(params.get('host'))
   if (params.get('what') === SERVER.id) return on ? <AgentFor id={on} /> : <AddServer back={hrefOf(params)} />
+  if (params.get('what') === MEDIA.id) return <AddMedia back={hrefOf(params)} />
   const what = WHATS.find((w) => w.id === params.get('what'))
   return what ? <AddForm key={what.id} what={what} /> : <Choose />
 }
@@ -69,7 +71,7 @@ function Choose() {
       <AddTabs at="one" />
       <Card title="What do you want to monitor?">
         <ul aria-label="What to monitor" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          {[SERVER, ...WHATS].map((w) => (
+          {[SERVER, MEDIA, ...WHATS].map((w) => (
             <li key={w.id}>
               <Link to={hrefOf(params, w)} className="block h-full rounded-lg border border-line px-4 py-3 hover:border-brand hover:bg-raised">
                 <span className="block font-medium">{w.title}</span>
