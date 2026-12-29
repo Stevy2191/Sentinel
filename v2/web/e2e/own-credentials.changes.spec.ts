@@ -19,6 +19,9 @@ test.beforeAll(async () => {
 })
 test.afterAll(() => device.kill())
 
+// A sign-in to the switch takes seconds, and a copy that runs by itself can go first.
+const SLOW = { timeout: 15_000 }
+
 test('a credential of your own signs in where you choose it', async ({ page }) => {
   // Every sign-in to the switch takes a moment.
   test.slow()
@@ -51,7 +54,7 @@ test('a credential of your own signs in where you choose it', async ({ page }) =
   await expect(dialog).toContainText('Nothing was sent to the device.')
   await dialog.getByRole('button', { name: 'Test', exact: true }).click()
   await first.getByRole('button', { name: 'It’s the right device' }).click()
-  await expect(dialog.getByText('acc-sw-08 accepts it.')).toBeVisible()
+  await expect(dialog.getByText('acc-sw-08 accepts it.')).toBeVisible(SLOW)
   await dialog.getByRole('button', { name: 'Save' }).click()
   await expect(dialog).toBeHidden()
   await expect(card.getByRole('row', { name: /My RADIUS sign-in/ })).toContainText('sentinel')
@@ -65,15 +68,15 @@ test('a credential of your own signs in where you choose it', async ({ page }) =
   await page.getByRole('button', { name: 'Run', exact: true }).click()
   const result = page.getByRole('region', { name: 'Result' })
   await expect(result).toContainText('signed in as you')
-  await expect(result).toContainText('Finished')
+  await expect(result).toContainText('Finished', SLOW)
   await result.getByRole('button', { name: 'Run again' }).click()
-  await expect(result).toContainText('Finished')
+  await expect(result).toContainText('Finished', SLOW)
 
   // And a copy of its configuration.
   await page.goto(`/hosts/${host}?tab=config`)
   await page.getByLabel('Sign in as').selectOption('My RADIUS sign-in (yours)')
   await page.getByRole('button', { name: 'Back up now' }).click()
-  await expect(page.getByRole('table', { name: 'Whole configuration' })).toContainText('hostname acc-sw-01')
+  await expect(page.getByRole('table', { name: 'Whole configuration' })).toContainText('hostname acc-sw-01', SLOW)
 
   await page.goto('/profile')
   await expect(card.getByRole('row', { name: /My RADIUS sign-in/ })).toContainText('acc-sw-08')

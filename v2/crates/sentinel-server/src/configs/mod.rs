@@ -188,7 +188,7 @@ impl Copier {
                 break;
             }
             let mut conn = self.store.pool().acquire().await.map_err(StoreError::from)?;
-            if !store::begins(&mut conn, due.host).await? {
+            if !store::begins(&mut conn, due.host, due.with.own()).await? {
                 continue;
             }
             drop(conn);

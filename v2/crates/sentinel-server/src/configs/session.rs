@@ -29,6 +29,16 @@ pub enum With {
     Own(i64),
 }
 
+impl With {
+    /// The person's own.
+    pub fn own(self) -> Option<i64> {
+        match self {
+            Self::Own(id) => Some(id),
+            Self::Shared(_) => None,
+        }
+    }
+}
+
 /// Why there is no use in a sign-in.
 pub const NO_SYSTEM: &str = "Sentinel does not know what this device runs.";
 
