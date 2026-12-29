@@ -8,7 +8,7 @@ use jiff::{Timestamp, ToSpan, tz::TimeZone};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
-use crate::{About, Answer, Client, MediaError, Method, Server, Stream, clean, given};
+use crate::{About, Answer, Client, MediaError, Method, Server, Stream, Watched, clean, given};
 
 /// The permission that a key needs.
 pub const PERMISSION: &str = "admin:monitor:read";
@@ -119,6 +119,23 @@ struct Session {
     file_duration: Option<f64>,
     is_paused: bool,
     stream_location: String,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct Play {
+    username: String,
+    profile_name: String,
+    media_title: String,
+    series_title: Option<String>,
+    season_number: Option<u32>,
+    episode_number: Option<u32>,
+    client_name: Option<String>,
+    play_method: Option<String>,
+    started_at: String,
+    duration_seconds: Option<f64>,
+    measured: bool,
+    played_seconds: Option<f64>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -286,6 +303,23 @@ pub(crate) async fn seldom(client: &Client, server: &Server) -> Answer {
     answer
 }
 
+pub(crate) async fn watching(client: &Client, server: &Server) -> Result<Vec<Stream>, MediaError> {
+    let path = format!("admin/sessions?limit={MAX_STREAMS}");
+    let sessions: List<Session> = get(client, server, &path).await?;
+    Ok(sessions.items.iter().take(MAX_STREAMS).map(stream).collect())
+}
+
+pub(crate) async fn watched(
+    client: &Client,
+    server: &Server,
+    limit: u16,
+) -> Result<Vec<Watched>, MediaError> {
+    let path = format!("admin/playback-history?limit={limit}");
+    let plays: List<Play> = get(client, server, &path).await?;
+    let plays = plays.items.iter().take(usize::from(limit));
+    Ok(plays.map(watched_of).collect())
+}
+
 #[allow(clippy::cast_precision_loss, reason = "a few hundred at most")]
 fn count(n: usize) -> f64 {
     n as f64
@@ -396,7 +430,11 @@ fn disk_name(disk: &Disk) -> String {
 
 fn method(session: &Session) -> Option<Method> {
     let said = [&session.effective_play_method, &session.play_method];
-    match said.into_iter().find(|m| !m.is_empty())?.as_str() {
+    way(said.into_iter().find(|m| !m.is_empty())?)
+}
+
+fn way(word: &str) -> Option<Method> {
+    match word {
         "direct" => Some(Method::Direct),
         "remux" => Some(Method::Repacked),
         "direct_stream" => Some(Method::Sound),
@@ -417,7 +455,6 @@ fn of_sessions(answer: &mut Answer, sessions: &[Session]) {
 }
 
 fn stream(s: &Session) -> Stream {
-    let time = |seconds: Option<f64>| Duration::try_from_secs_f64(seconds?).ok();
     Stream {
         who: given(&s.profile_name).unwrap_or_else(|| clean(&s.username)),
         title: clean(&s.media_title),
@@ -435,6 +472,24 @@ fn stream(s: &Session) -> Stream {
             "remote" => Some(false),
             _ => None,
         },
+    }
+}
+
+fn time(seconds: Option<f64>) -> Option<Duration> {
+    Duration::try_from_secs_f64(seconds?).ok()
+}
+
+fn watched_of(p: &Play) -> Watched {
+    Watched {
+        who: given(&p.profile_name).unwrap_or_else(|| clean(&p.username)),
+        title: clean(&p.media_title),
+        show: p.series_title.as_deref().and_then(given),
+        episode: p.season_number.zip(p.episode_number),
+        player: p.client_name.as_deref().map(clean).unwrap_or_default(),
+        method: p.play_method.as_deref().and_then(way),
+        started: p.started_at.parse().ok().map(Timestamp::as_second),
+        played: time(p.played_seconds).filter(|_| p.measured),
+        length: time(p.duration_seconds),
     }
 }
 
@@ -619,6 +674,34 @@ mod tests {
             (Some("Sample Show"), Some((2, 4)))
         );
         assert_eq!((s.method, s.position, s.local), (None, None, None));
+    }
+
+    #[test]
+    fn what_was_watched() {
+        let plays: List<Play> = recorded!("history");
+        let got: Vec<Watched> = plays.items.iter().map(watched_of).collect();
+        assert_eq!(
+            got[0],
+            Watched {
+                who: "Robin".to_owned(),
+                title: "Example One".to_owned(),
+                show: None,
+                episode: None,
+                player: "Test Player".to_owned(),
+                method: Some(Method::Converted),
+                started: Some(1_798_508_256),
+                played: Some(Duration::ZERO),
+                length: Some(Duration::from_mins(5)),
+            }
+        );
+        // Not measured is not "nothing", and what is missing stays away.
+        let p: Play = of(
+            r#"{"username": "sam", "media_title": "The One", "series_title": "Sample Show", "season_number": 2,
+            "episode_number": 3, "client_name": null, "play_method": null, "played_seconds": 0, "measured": false}"#,
+        );
+        let w = watched_of(&p);
+        assert_eq!((w.who.as_str(), w.episode), ("sam", Some((2, 3))));
+        assert_eq!((w.method, w.started, w.played), (None, None, None));
     }
 
     #[test]

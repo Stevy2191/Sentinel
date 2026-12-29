@@ -33,7 +33,7 @@ only looks: such a token reads, and changes nothing.
 | Choice | The token can |
 | --- | --- |
 | **Read** (`read`, default) | Read what you can read. No changes of any kind |
-| **Read and change** (`write`) | Do what you can do, except managing users, changing server settings and reading the audit log |
+| **Read and change** (`write`) | Do what you can do, except managing users, changing server settings, reading the audit log, and seeing secrets in configurations or who watches what on media servers |
 | **Everything** (`admin`) | Do everything you can do |
 
 A token **never does more than you can do now**. It works only in the

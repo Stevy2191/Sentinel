@@ -68,6 +68,7 @@ const GROUPS: Array<{ title: string; is: RegExp }> = [
   { title: 'Services', is: /^services?_/ },
   { title: 'Files and folders', is: /^file_/ },
   { title: 'Scheduled jobs', is: /^job_/ },
+  { title: 'Media server', is: /^media_/ },
   { title: 'Programs', is: /^program_/ },
   { title: 'Log files', is: /^log_/ },
   { title: 'Updates', is: /^(updates_|restart_needed)/ },

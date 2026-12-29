@@ -174,6 +174,29 @@ pub struct Stream {
     pub local: Option<bool>,
 }
 
+/// Something that somebody watched or listened to. As private as a [`Stream`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct Watched {
+    /// Who.
+    pub who: String,
+    /// What: a film, an episode, a song.
+    pub title: String,
+    /// The show that an episode is of.
+    pub show: Option<String>,
+    /// Its season and number.
+    pub episode: Option<(u32, u32)>,
+    /// The app it was played in.
+    pub player: String,
+    /// How it was played; `None` when the server did not say.
+    pub method: Option<Method>,
+    /// When it began (Unix seconds).
+    pub started: Option<i64>,
+    /// How long it was really played, pauses left out.
+    pub played: Option<Duration>,
+    /// How long it is.
+    pub length: Option<Duration>,
+}
+
 /// What a media server said.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Answer {
@@ -251,6 +274,20 @@ impl Client {
     pub async fn seldom(&self, server: &Server) -> Answer {
         match server.app {
             App::Silo => silo::seldom(self, server).await,
+        }
+    }
+
+    /// Who is watching now. For a person who may see that, and never kept.
+    pub async fn watching(&self, server: &Server) -> Result<Vec<Stream>, MediaError> {
+        match server.app {
+            App::Silo => silo::watching(self, server).await,
+        }
+    }
+
+    /// What was watched last, the newest first; the same goes for it.
+    pub async fn watched(&self, server: &Server, limit: u16) -> Result<Vec<Watched>, MediaError> {
+        match server.app {
+            App::Silo => silo::watched(self, server, limit).await,
         }
     }
 

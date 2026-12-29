@@ -81,6 +81,19 @@ test('a media server is added with its key, and has a page', async ({ page }) =>
       ],
     }),
   )
+  const what = { show: null, season: null, episode: null, player: 'TV app', method: 'direct', length: 6720 }
+  await page.route(`**/api/v2/hosts/${id}/media/watching`, (route) =>
+    route.fulfill({
+      json: {
+        message: null,
+        streams: [
+          { ...what, who: 'Robin', title: 'Example Movie', picture: '4K', picture_sent: '4K', bandwidth: 11_000_000, position: 2460, paused: false },
+          { ...what, who: 'Sam', title: 'The One', show: 'Sample Show', season: 2, episode: 4, player: 'Phone', method: 'converted', picture: '4K', picture_sent: '1080p', bandwidth: 6_000_000, position: 720, length: 2880, paused: true },
+        ],
+      },
+    }),
+  )
+  await page.route(`**/api/v2/hosts/${id}/media/watched?*`, (route) => route.fulfill({ json: { message: null, items: [{ ...what, who: 'Robin', title: 'Another Movie', started: at - 86_400, played: 6480 }] } }))
   await page.goto(`/hosts/${id}`)
   const glance = page.getByRole('list', { name: 'At a glance' })
   await expect(glance).toContainText('3 streams')
@@ -91,4 +104,10 @@ test('a media server is added with its key, and has a page', async ({ page }) =>
   await expect(page.getByRole('table', { name: 'Disks' })).toContainText('91%')
   await expect(page.getByText('✕ Stopped')).toBeVisible()
   await expect(page.getByRole('tab', { name: 'All data' })).toBeVisible()
+  const playing = page.getByRole('table', { name: 'Now playing' })
+  await expect(playing.getByRole('row', { name: 'Robin' })).toContainText('41 min of 1 h 52 min')
+  await expect(playing.getByRole('row', { name: 'Sam' })).toContainText('Sample Show, S2 E4: The One')
+  await expect(playing.getByRole('row', { name: 'Sam' })).toContainText('4K to 1080p')
+  await page.getByRole('button', { name: 'Watch history' }).click()
+  await expect(page.getByRole('table', { name: 'Watch history' }).getByRole('row', { name: 'Another Movie' })).toContainText('1 h 48 min of 1 h 52 min')
 })
