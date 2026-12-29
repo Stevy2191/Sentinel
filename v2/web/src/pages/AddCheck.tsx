@@ -4,6 +4,8 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { FileFields } from '../agents/FileFields'
 import { FoundBox } from '../agents/FoundBox'
 import { toDraft, toParams } from '../agents/files'
+import { JobFields } from '../agents/JobFields'
+import { jobParams, jobsOf, toJob } from '../agents/jobs'
 import { api, ApiError } from '../api/client'
 import { useCrumb } from '../app/crumb'
 import { PageHeader } from '../app/PageHeader'
@@ -19,6 +21,7 @@ import { Button, Card, Select, buttonClass, cx, useToast } from '../ui'
 
 const WHATS = [
   { id: 'file', title: 'File or folder', about: 'Is it there, how old, how big, how many files' },
+  { id: 'job', title: 'Scheduled job', about: 'Did it run, and did it work' },
   { id: 'service', title: 'Service', about: 'Is it running' },
 ] as const
 
@@ -34,7 +37,7 @@ export function AddCheck() {
 
 function Page({ host }: { host: Host }) {
   const [params, setParams] = useSearchParams()
-  const [other, setOther] = useState(false)
+  const [other, setOther] = useState<'any' | 'push' | null>(null)
   const at = WHATS.find((w) => w.id === params.get('what'))?.id ?? 'file'
   const item = (on: boolean) => cx('block w-full rounded-xl border px-5 py-3 text-left', on ? 'border-brand bg-brand/15' : 'border-line bg-surface hover:border-brand hover:bg-raised')
   const text = (title: string, about: string) => (
@@ -56,14 +59,14 @@ function Page({ host }: { host: Host }) {
             </li>
           ))}
           <li>
-            <button type="button" className={item(false)} onClick={() => setOther(true)}>
+            <button type="button" className={item(false)} onClick={() => setOther('any')}>
               {text('From outside…', 'A website, port, certificate and more, checked by Sentinel itself')}
             </button>
           </li>
         </ul>
-        {at === 'file' ? <FileForm host={host} /> : <ServiceForm host={host} />}
+        {at === 'file' ? <FileForm host={host} /> : at === 'job' ? <JobForm host={host} onPush={() => setOther('push')} /> : <ServiceForm host={host} />}
       </div>
-      {other && <ServiceDialog host={host.id} onClose={() => setOther(false)} />}
+      {other && <ServiceDialog host={host.id} kind={other === 'push' ? 'push' : undefined} onClose={() => setOther(null)} />}
     </div>
   )
 }
@@ -119,6 +122,45 @@ function FileForm({ host }: { host: Host }) {
       <FoundBox host={host.id} path={draft.path} />
       {!taken && <FormError error={save.error} shown={save.error instanceof ApiError ? Object.keys(save.error.fields) : []} />}
       <Buttons host={host.id} busy={save.isPending} note="Sentinel sees names, sizes and times. It never reads what is in the files." />
+    </form>
+  )
+}
+
+function JobForm({ host, onPush }: { host: Host; onPush: () => void }) {
+  const added = useAdded(host.id)
+  const values = useDeviceValues(host.id)
+  const jobs = jobsOf(values.data ?? [])
+  const [name, setName] = useState('')
+  const [draft, setDraft] = useState(() => toJob())
+  const save = useMutation({
+    mutationFn: () => api<Service>('POST', `/hosts/${host.id}/services`, { name: name.trim(), kind: 'agent', params: jobParams(draft) }),
+    onSuccess: (made) => added(made.name),
+  })
+  const taken = save.error instanceof ApiError && save.error.status === 409 ? save.error.message : undefined
+  if (values.error && !values.data) return <ErrorState error={values.error} what="its jobs" onRetry={() => void values.refetch()} />
+  return (
+    <form
+      className="grid gap-4"
+      onSubmit={(e) => {
+        e.preventDefault()
+        save.mutate()
+      }}
+    >
+      <Card title="Scheduled job">
+        {values.data && jobs.length === 0 ? (
+          <p className="text-sm">The agent sees no jobs here. It lists the timers of systemd on Linux; an agent from before this check needs an update first.</p>
+        ) : (
+          <JobFields host={host.name} jobs={jobs} name={name} onName={setName} draft={draft} onChange={setDraft} error={save.error} taken={taken} />
+        )}
+      </Card>
+      <section aria-label="Other jobs" className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl border border-line bg-surface px-5 py-4 text-sm">
+        <p className="min-w-0 flex-1 basis-72">
+          <strong className="font-semibold">Cron, or a scheduled task of Windows?</strong> Those do not tell the agent how a run went. Let the job itself tell Sentinel: you get an address that it calls when it is done.
+        </p>
+        <Button onClick={onPush}>Get an address</Button>
+      </section>
+      {!taken && <FormError error={save.error} shown={save.error instanceof ApiError ? Object.keys(save.error.fields) : []} />}
+      <Buttons host={host.id} busy={save.isPending} disabled={jobs.length === 0} />
     </form>
   )
 }

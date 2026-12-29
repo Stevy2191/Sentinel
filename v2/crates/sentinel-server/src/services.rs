@@ -17,6 +17,7 @@ use serde_json::{Value, json};
 use utoipa::ToSchema;
 
 use crate::access::Scope;
+use crate::agents::own::{self, Own};
 use crate::agents::{files, silence};
 use crate::devices;
 use crate::hosts::HostState;
@@ -321,8 +322,10 @@ fn check_settings(kind: ServiceKind, params: &Value, errors: &mut ParamErrors) {
     }
     let result = match ProbeKind::parse(kind.as_str()) {
         Some(probe) => check_params(probe, params),
-        None if kind == ServiceKind::Agent && files::is(params) => files::Settings::parse(params).map(drop),
-        None if kind == ServiceKind::Agent => devices::check_health(params),
+        None if kind == ServiceKind::Agent => match Own::parse(params) {
+            Some(own) => own.map(drop),
+            None => devices::check_health(params),
+        },
         None => crate::push::PushParams::parse(params).map(|_| ()),
     };
     if let Err(e) = result {
@@ -1034,10 +1037,10 @@ impl Services {
                 }
                 p.remove("levels");
                 p.remove(devices::USUAL);
-                // One value, or a file: a person chose it, and may choose
+                // One value, a file, a job: a person chose it, and may choose
                 // another.
                 let part = p.get("part").and_then(Value::as_str);
-                if matches!(part, Some(devices::single::VALUE | files::PART)) {
+                if part == Some(devices::single::VALUE) || own::is(part) {
                     p.retain(|k, _| k == "part");
                 }
             }

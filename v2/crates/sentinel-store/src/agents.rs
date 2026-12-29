@@ -529,7 +529,7 @@ pub async fn health_checks(conn: &mut PgConnection, host: i64) -> Result<Vec<Hea
     Ok(sqlx::query_as!(
         HealthCheck,
         "SELECT name, params FROM services
-         WHERE host_id = $1 AND kind = 'agent' AND params ->> 'part' IN ('health', 'file')
+         WHERE host_id = $1 AND kind = 'agent' AND params ->> 'part' IN ('health', 'file', 'job')
                AND state = 'enabled'
          ORDER BY id",
         host

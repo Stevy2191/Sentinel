@@ -674,6 +674,17 @@ A path that is not there is critical. The levels are warnings. What the agent
 may not see is unknown: its account needs access, and its `/tmp` is one of its own
 (`PrivateTmp`).
 
+### Scheduled jobs (P5-D13)
+
+The agent asks systemd once a minute for its timers (`system/jobs.rs`): `job_state` is how what a
+timer starts went the last time, `job_age` how long ago it began. A check of one has part `job`
+(`agents/jobs.rs` in the server), and works like that of a file: `agents/own.rs` knows both. Nothing is
+offered by itself, because a failed job is already named by the check "Services".
+
+- After a start of the system the result of a unit is gone, so `worked` then only means that nothing failed since.
+- Cron keeps no result, and an account with few rights sees almost no tasks of Windows. For both the page
+  leads to a push check.
+
 ## The pages (P5-I1, I2)
 
 - **Hosts > Agents** (`web/src/pages/Agents.tsx`) reads `GET /api/v2/agents` whole and
@@ -692,8 +703,8 @@ may not see is unknown: its account needs access, and its `/tmp` is one of its o
   saving sends only what was changed. Closing the page loses nothing.
 
 - **Add a check** (`web/src/pages/AddCheck.tsx`) has a kind on the left for what works, and
-  its form. A file is a check of its own (`agents/files.ts`, `FileFields`, `FoundBox`), also in the dialog
-  that changes one. A service is an offer that is watched. "From outside" is the dialog of any other host.
+  its form. A file is a check of its own (`agents/files.ts`, `FileFields`, `FoundBox`), and so is a scheduled job
+  (`agents/jobs.ts`, `JobFields`); `EditOwnDialog` changes both. A service is an offer that is watched. "From outside" is the dialog of any other host.
 
 ## A server's own page (P5-I3)
 
