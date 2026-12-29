@@ -16,12 +16,14 @@ interface PickListProps<T> {
   placeholder?: string
   /** Instead of "Nothing found." */
   none?: ReactNode
+  /** What to say beside a row that can be added. */
+  note?: (row: T) => string | undefined
   /** Between the chosen ones and the search box. */
   children?: ReactNode
 }
 
 /** The chosen things as chips, a search box, and what it finds. */
-export function PickList<T extends { name: string }>({ label, text, onText, picked, onChange, keyOf, rows, error, most, placeholder = label, none, children }: PickListProps<T>) {
+export function PickList<T extends { name: string }>({ label, text, onText, picked, onChange, keyOf, rows, error, most, placeholder = label, none, note, children }: PickListProps<T>) {
   const full = picked.length >= most
   return (
     <div className="space-y-3 text-sm">
@@ -62,6 +64,8 @@ export function PickList<T extends { name: string }>({ label, text, onText, pick
                   +
                 </span>
                 {r.name}
+                {note?.(r) && ' '}
+                {note?.(r) && <span className="ml-1 text-xs text-muted">{note(r)}</span>}
               </button>
             </li>
           ))
@@ -82,18 +86,20 @@ interface PickerProps {
   placeholder?: string
   /** What to say when nothing is found; `clear` empties the search box. */
   none?: (text: string, clear: () => void) => ReactNode
+  /** What to say beside a row that can be added. */
+  note?: (row: Picked) => string | undefined
   children?: ReactNode
 }
 
 /** Finds hosts or services by typing, and keeps the chosen ones above. */
-export function Picker({ of, label, picked, onChange, without = [], most, placeholder, none, children }: PickerProps) {
+export function Picker({ of, label, picked, onChange, without = [], most, placeholder, none, note, children }: PickerProps) {
   const [text, setText] = useState('')
   const taken = new Set([...without, ...picked.map((p) => p.id)])
   const settled = useSettled(text)
   const found = useFound(of, settled, taken.size)
   const rows = found.data?.filter((r) => !taken.has(r.id)).slice(0, FEW)
   return (
-    <PickList label={label} text={text} onText={setText} picked={picked} onChange={onChange} keyOf={(r) => r.id} rows={rows} error={found.error} most={most} placeholder={placeholder} none={none?.(settled.trim(), () => setText(''))}>
+    <PickList label={label} text={text} onText={setText} picked={picked} onChange={onChange} keyOf={(r) => r.id} rows={rows} error={found.error} most={most} placeholder={placeholder} none={none?.(settled.trim(), () => setText(''))} note={note}>
       {children}
     </PickList>
   )

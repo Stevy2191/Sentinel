@@ -19,6 +19,10 @@ typing.
 `inventory.edit` on each host whose **parents** change. Loops are refused
 under an advisory lock.
 
+The dialog asks `GET /hosts/{id}/relatives/choices` what to leave out: hosts
+that would make a loop, and (under "Behind it") hosts that have a parent
+already, unless the person wants to see those.
+
 Only parents that say something count: enabled, with a check of their own,
 and a result (`host_parent_states`). A host is **cut off** when all of those
 are DOWN or UNREACHABLE (`host_cut_off`); a host without any never is.
