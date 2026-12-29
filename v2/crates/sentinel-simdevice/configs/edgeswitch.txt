@@ -14,11 +14,7 @@ exit
 
 network protocol none
 network parms 10.20.99.21 255.255.255.0 10.20.99.1
-ip ssh server enable
-no ip telnet server enable
 configure
-sntp client mode unicast
-sntp server "10.20.0.10"
 username "netadmin" password madeUpForTests0000 level 15 encrypted
 username "sentinel" password madeUpForTests1111 level 15 encrypted
 enable password madeUpForTests2222 encrypted

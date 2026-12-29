@@ -155,6 +155,14 @@ fn midday_zone() -> String {
     format!("Etc/GMT{:+}", hour - 12)
 }
 
+/// An EdgeSwitch, with the enable password of the credential.
+fn edgeswitch() -> Cli {
+    Cli {
+        enable: Some("example-enable".to_owned()),
+        ..Cli::edgeswitch()
+    }
+}
+
 /// A signed-in client and what copies the devices.
 struct Setup {
     db: TestDb,
@@ -237,6 +245,16 @@ impl Setup {
         self.c
             .ok("GET", &format!("/api/v2/hosts/{host}/config"), None)
             .await
+    }
+
+    /// The names of the rules it breaks.
+    async fn broken(&mut self, host: i64) -> Result<Vec<String>> {
+        let c = self.config(host).await?;
+        let results = c["results"].as_array().into_iter().flatten();
+        Ok(results
+            .filter(|r| r["ok"] == false)
+            .filter_map(|r| r["name"].as_str().map(str::to_owned))
+            .collect())
     }
 
     /// The open problems of a host: check, severity and text.
@@ -527,7 +545,7 @@ async fn rules_that_configurations_must_meet() -> Result<()> {
         return Ok(());
     };
     let switch = serve_ssh(Cli::cisco(), host_key(false)?).await?;
-    let annex = serve_ssh(Cli::edgeswitch(), host_key(false)?).await?;
+    let annex = serve_ssh(edgeswitch(), host_key(false)?).await?;
     let core = s.host("core-sw-01", "cisco_ios", &switch).await?;
     s.host("annex-sw-01", "edgeswitch", &annex).await?;
     s.round(now()).await?;
@@ -538,8 +556,12 @@ async fn rules_that_configurations_must_meet() -> Result<()> {
     assert_eq!(all.len(), 10);
     for r in &all {
         assert_eq!((&r["broken"], &r["state"]), (&json!(0), &json!("none")), "{r}");
-        let cisco = r["systems"].to_string().contains("cisco_ios");
-        assert!(r["devices"].as_u64() >= Some(u64::from(cisco)), "{r}");
+        // Each of our two devices was looked at.
+        let systems = r["systems"].to_string();
+        let ours = ["cisco_ios", "edgeswitch"]
+            .iter()
+            .filter(|o| systems.contains(**o));
+        assert_eq!(r["devices"], ours.count(), "{r}");
     }
     let checks = "SELECT count(*) FROM services WHERE name = 'Configuration rules'";
     assert_eq!(s.count(checks).await?, 0);
@@ -621,6 +643,65 @@ async fn rules_that_configurations_must_meet() -> Result<()> {
     );
     s.c.ok("DELETE", &format!("/api/v2/host-groups/{group}"), None)
         .await?;
+    Ok(s.db.drop_db().await?)
+}
+
+/// An EdgeSwitch writes only what is not as it came: no line about Telnet or
+/// time is a good one (migration 0182).
+#[tokio::test]
+async fn an_edgeswitch_leaves_out_what_is_as_it_came() -> Result<()> {
+    const TELNET: &str = "No Telnet (EdgeSwitch)";
+    const TIME: &str = "Time servers are set (EdgeSwitch)";
+    let Some(mut s) = Setup::new().await? else {
+        return Ok(());
+    };
+    let switch = serve_ssh(edgeswitch(), host_key(false)?).await?;
+    let host = s.host("annex-sw-01", "edgeswitch", &switch).await?;
+    let good = edgeswitch().config;
+    assert!(!good.contains("telnet server") && !good.contains("sntp "));
+    s.ask(host).await?;
+    assert_eq!(s.config(host).await?["rules"], 3);
+    assert_eq!(s.broken(host).await?, [""; 0]);
+
+    change(&switch, |d| {
+        d.config = good.replace(
+            "\nconfigure\n",
+            "\nip telnet server enable\nconfigure\nno sntp client mode\n",
+        );
+    });
+    s.ask(host).await?;
+    assert_eq!(s.broken(host).await?, [TELNET, TIME]);
+
+    // An install from before, where somebody made one of them a warning and
+    // wrote the other one anew.
+    let pool = s.db.store.pool().clone();
+    sqlx::query(
+        "UPDATE config_rules SET must = true, state = 'warning',
+                lines = '{\"no ip telnet server enable\"}' WHERE name = $1",
+    )
+    .bind(TELNET)
+    .execute(&pool)
+    .await?;
+    sqlx::query("UPDATE config_rules SET must = true, lines = '{\"sntp server 10.*\"}' WHERE name = $1")
+        .bind(TIME)
+        .execute(&pool)
+        .await?;
+    sqlx::raw_sql(include_str!("../../../migrations/0182_edgeswitch_rules.sql"))
+        .execute(&pool)
+        .await?;
+    let rules: Vec<(bool, Vec<String>, String, i32)> = sqlx::query_as(
+        "SELECT must, lines, state, revision FROM config_rules WHERE name LIKE '%(EdgeSwitch)' ORDER BY name",
+    )
+    .fetch_all(&pool)
+    .await?;
+    let line = |l: &str| vec![l.to_owned()];
+    assert_eq!(
+        rules,
+        [
+            (false, line("ip telnet server enable"), "warning".to_owned(), 3),
+            (true, line("sntp server 10.*"), "none".to_owned(), 2),
+        ]
+    );
     Ok(s.db.drop_db().await?)
 }
 
