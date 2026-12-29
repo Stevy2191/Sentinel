@@ -15,6 +15,7 @@
     ["server-checks", "how-to"],
     ["files-and-folders", "how-to"],
     ["scheduled-jobs", "how-to"],
+    ["programs", "how-to"],
     ["docker", "how-to"],
     ["agents", "how-to"],
     ["discovery", "how-to"],

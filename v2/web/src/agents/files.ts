@@ -13,8 +13,8 @@ export interface Found {
 
 export type LevelKey = 'older_than' | 'smaller_than' | 'total_over' | 'count_over'
 
-export interface LevelDef {
-  key: LevelKey
+export interface LevelDef<Key extends string = string> {
+  key: Key
   label: string
   /** What one of each is, in what is stored. */
   units?: Record<string, number>
@@ -23,9 +23,9 @@ export interface LevelDef {
 
 const MINUTE = 60
 export const TIMES = { minutes: MINUTE, hours: 60 * MINUTE, days: 24 * 60 * MINUTE }
-const SIZES = { KB: 1024, MB: 1024 ** 2, GB: 1024 ** 3, TB: 1024 ** 4 }
+export const SIZES = { KB: 1024, MB: 1024 ** 2, GB: 1024 ** 3, TB: 1024 ** 4 }
 
-export const LEVELS: LevelDef[] = [
+export const LEVELS: LevelDef<LevelKey>[] = [
   { key: 'older_than', label: 'the newest file is older than', units: TIMES, start: { text: '26', unit: 'hours' } },
   { key: 'smaller_than', label: 'the newest file is smaller than', units: SIZES, start: { text: '1', unit: 'MB' } },
   { key: 'total_over', label: 'all files together are larger than', units: SIZES, start: { text: '50', unit: 'GB' } },

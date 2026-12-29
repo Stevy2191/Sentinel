@@ -39,9 +39,7 @@ pub fn read(system: &mut System, out: &mut Snapshot) {
     out.words
         .extend(system.try_read("the open ports", ports).unwrap_or_default());
 
-    system.programs(out, |_| {
-        Ok(sentinel_winapi::programs()?.into_iter().map(program).collect())
-    });
+    system.programs(out, |_| all_programs());
 
     out.disks = sentinel_winapi::disks()
         .into_iter()
@@ -51,10 +49,15 @@ pub fn read(system: &mut System, out: &mut Snapshot) {
     out.cards = cards(all.unwrap_or_default());
 }
 
+pub(super) fn all_programs() -> io::Result<Vec<Program>> {
+    Ok(sentinel_winapi::programs()?.into_iter().map(program).collect())
+}
+
 fn program(p: sentinel_winapi::Program) -> Program {
     Program {
         id: (p.pid, p.started),
         name: p.name,
+        container: None,
         cpu: p.cpu,
         memory: p.memory,
     }
@@ -148,7 +151,11 @@ mod tests {
     fn this_windows_says_how_it_is() {
         let mut system = System::default();
         system.was(100.0);
+        // On a machine that has just started no program may have the one percent
+        // that is worth naming, so this one takes it.
+        let much = std::hint::black_box(vec![1_u8; 400 << 20]);
         let now = system.read();
+        drop(much);
         assert!(system.failing.is_empty(), "{:?}", system.failing);
         let of = |metric: catalog::Metric, place: &str| {
             let found = now

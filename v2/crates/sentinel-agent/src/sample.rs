@@ -5,7 +5,8 @@ use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 use sentinel_core::agent::catalog::{self, Metric};
-use sentinel_core::agent::messages::{Average, Is, Value};
+use sentinel_core::agent::messages::{Average, Is, Settings, Value};
+use sentinel_core::agent::programs::Running;
 
 use crate::system::{Card, Disk, Snapshot, System, Times};
 
@@ -66,9 +67,14 @@ impl Sampler {
         }
     }
 
-    /// Files and folders to look at from now on.
-    pub fn watch(&self, files: &[String]) {
-        self.system.watch(files);
+    /// What a person wants checked from now on.
+    pub fn watch(&mut self, settings: &Settings) {
+        self.system.watch(settings);
+    }
+
+    /// The programs that run now.
+    pub fn running(&mut self) -> Option<Vec<Running>> {
+        self.system.running()
     }
 
     /// Takes one sample. What cannot be read is left out, and tried again.

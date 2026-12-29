@@ -8,7 +8,6 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use secrecy::ExposeSecret;
-use sentinel_core::agent::files::MAX_PATHS;
 use sentinel_store::audit::{self, Actor, ActorKind, Change, ChangeAction, Origin};
 use sentinel_store::services::{self, NAME_TAKEN, Service};
 use sentinel_store::{Store, StoreError, agents, device_offers, hosts, interfaces, problems};
@@ -18,7 +17,7 @@ use utoipa::ToSchema;
 
 use crate::access::Scope;
 use crate::agents::own::{self, Own};
-use crate::agents::{files, silence};
+use crate::agents::silence;
 use crate::devices;
 use crate::hosts::HostState;
 use crate::probes::{HTTP_SECRETS, HttpParams, ParamErrors, check_params, secret_context, secret_label};
@@ -677,11 +676,14 @@ impl Services {
         if !errors.is_empty() {
             return Err(ServiceError::Invalid(errors));
         }
-        if input.kind == ServiceKind::Agent && files::is(&input.params) {
-            let have = agents::file_checks(&mut *tx, host_id).await?;
-            if usize::try_from(have).is_ok_and(|n| n >= MAX_PATHS) {
-                let why = format!("A server can have {MAX_PATHS} checks of files and folders.");
-                errors.insert("params.path".to_owned(), why);
+        if input.kind == ServiceKind::Agent
+            && let Some(Ok(own)) = Own::parse(&input.params)
+            && let Some((part, key, most)) = own.most()
+        {
+            let have = agents::own_checks(&mut *tx, host_id, part).await?;
+            if usize::try_from(have).is_ok_and(|n| n >= most) {
+                let why = format!("A server can have {most} checks of this kind.");
+                errors.insert(format!("params.{key}"), why);
                 return Err(ServiceError::Invalid(errors));
             }
         }

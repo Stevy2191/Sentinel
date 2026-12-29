@@ -291,7 +291,7 @@ and **S** is Should, as in the feature list.
 | D6 | Windows: event log checks (count or match, with filters), performance counters, IIS sites and pools. Shipping the logs themselves stays in phase 7 | D2 | M | todo |
 | D7 | Windows roles: AD replication, DNS server, DHCP server; DHCP scopes feed phase 4's IP address management | D6 | M | todo |
 | D8 | Docker: containers up or down, restarts, CPU and memory each, image age; off until turned on | D2 | M | Built: also health, uptime, image, ports, addresses, network and disk of each (owner, 2026-12-28); Linux only |
-| D9 | Process checks: count, CPU and memory by name | D1 | M | todo |
+| D9 | Process checks: count, CPU and memory by name | D1 | M | Built |
 | D10 | Log file watch: pattern, lines around it, follows rotated files | D2 | S | todo |
 | D11 | Databases: connections, locks, age of the last backup, replication. SQL Server signs in with the agent's own account, PostgreSQL and MySQL over the local socket, so there is **no password to store** in the usual case; otherwise it is entered on the host and stays there. SQL Server uses [tiberius-ng](https://docs.rs/crate/tiberius-ng/latest), a community continuation of a driver that is no longer maintained: pinned and wrapped. Built as a separate program if it breaks the size limit. Oracle: choice 7 | D2 | M | todo |
 | D12 | Files and folders (owner, 2026-12-26): is it there, age of the newest, size, how many. Names, sizes and times only; the agent never reads what is in a file for this. Paths are typed on the server's page, with what was found shown before saving | D2 | M | Built |
@@ -368,7 +368,7 @@ vulnerabilities" below.
 | ID | Task | Design | Needs | Status |
 | --- | --- | --- | --- | --- |
 | I1 | Agents, a tab of Hosts: waiting for approval first, list, version, own CPU and memory, install and uninstall help per system, revoke, update | Agents | B1 for a first version; C4, C5 to finish | Started: list, approval, revoking, new key; updating with C4 |
-| I2 | Hosts > Add host > Server: pick the system, copy the command, watch it arrive, choose what to watch, add your own checks (also later, on the server's page) | [add-server.png](../mockups/phase-5/add-server.png), [add-check.png](../mockups/phase-5/add-check.png) | C1, D3; D9, D10, D12, D13, E1 to finish | Started: Linux, Windows, and what the agent offers; own checks for files, folders, jobs and services (Services > Add a check); the others with D9 to D11 and E1 |
+| I2 | Hosts > Add host > Server: pick the system, copy the command, watch it arrive, choose what to watch, add your own checks (also later, on the server's page) | [add-server.png](../mockups/phase-5/add-server.png), [add-check.png](../mockups/phase-5/add-check.png) | C1, D3; D9, D10, D12, D13, E1 to finish | Started: Linux, Windows, and what the agent offers; own checks for files, folders, jobs, programs and services (Services > Add a check); the others with D10, D11 and E1 |
 | I3 | Host page for a server: tiles, disks with forecast, services, containers, updates, inventory, live view; only what this host has | Host detail; drawn and approved 2026-12-27 | D2, D3 | Started: tiles, disks with forecast, the agent, services, containers; updates with F, inventory with D4, live view later |
 | I4 | Problem page for a server, with the looking and changing actions | Problem detail: disk full | E6 | todo |
 | I5 | Updates, with the next patch nights and their tickets | To be drawn | F4, F5 | todo |

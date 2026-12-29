@@ -11,18 +11,22 @@ import { FoundBox } from './FoundBox'
 import { toDraft, toParams } from './files'
 import { JobFields } from './JobFields'
 import { jobParams, jobsOf, toJob } from './jobs'
+import { ProgramFields } from './ProgramFields'
+import { programParams, toProgram } from './programs'
 
-/** Changes a check of a file or a job. */
+/** Changes a check of a file, a job or a program. */
 export function EditOwnDialog({ service, onClose }: { service: Service; onClose: () => void }) {
   const client = useQueryClient()
   const host = useHost(service.host_id).data?.name
   const [name, setName] = useState(service.name)
   const [draft, setDraft] = useState(() => toDraft(service.params))
   const [job, setJob] = useState(() => toJob(service.params))
-  const isJob = service.params.part === 'job'
+  const [program, setProgram] = useState(() => toProgram(service.params))
+  const { part } = service.params
+  const isJob = part === 'job'
   const jobs = jobsOf(useDeviceValues(service.host_id, isJob).data ?? [])
   const save = useMutation({
-    mutationFn: () => api<Service>('PUT', `/services/${service.id}`, { name: name.trim(), params: isJob ? jobParams(job) : toParams(draft) }),
+    mutationFn: () => api<Service>('PUT', `/services/${service.id}`, { name: name.trim(), params: isJob ? jobParams(job) : part === 'program' ? programParams(program) : toParams(draft) }),
     onSuccess: async () => {
       await client.invalidateQueries()
       onClose()
@@ -55,6 +59,8 @@ export function EditOwnDialog({ service, onClose }: { service: Service; onClose:
       >
         {isJob ? (
           <JobFields {...common} jobs={jobs} draft={job} onChange={setJob} />
+        ) : part === 'program' ? (
+          <ProgramFields {...common} host={{ id: service.host_id, name: common.host }} draft={program} onChange={setProgram} />
         ) : (
           <>
             <FileFields {...common} draft={draft} onChange={setDraft} />
