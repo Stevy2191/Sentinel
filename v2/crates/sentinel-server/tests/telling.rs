@@ -401,6 +401,55 @@ async fn parents_are_set_by_hand_without_loops() -> Result<()> {
 }
 
 #[tokio::test]
+async fn choices_leave_out_loops_and_hosts_behind_another() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let core = host(&mut c, "core-sw-01", &[]).await?;
+    let access = host(&mut c, "access-sw-01", &[core]).await?;
+    let other = host(&mut c, "access-sw-02", &[core]).await?;
+    let nas = host(&mut c, "nas-01", &[access, other]).await?;
+    let printer = host(&mut c, "print-01", &[other]).await?;
+    host(&mut c, "new-01", &[]).await?;
+
+    let v = c
+        .ok("GET", &format!("/api/v2/hosts/{access}/relatives/choices"), None)
+        .await?;
+    assert_eq!(v["not_parents"], json!([access, nas]), "{v}");
+    assert_eq!(v["not_children"], json!([core, access]), "{v}");
+    // Not the NAS, which is behind this one too, nor the host with no parent.
+    assert_eq!(
+        v["elsewhere"],
+        json!([
+            {"id": other, "behind": ["core-sw-01"]},
+            {"id": printer, "behind": ["access-sw-02"]},
+        ]),
+        "{v}"
+    );
+
+    let v = c
+        .ok("GET", &format!("/api/v2/hosts/{core}/relatives/choices"), None)
+        .await?;
+    assert_eq!(
+        v["not_parents"],
+        json!([core, access, other, nas, printer]),
+        "{v}"
+    );
+    assert_eq!(
+        v["elsewhere"][0],
+        json!({"id": nas, "behind": ["access-sw-01", "access-sw-02"]}),
+        "{v}"
+    );
+    let r = c
+        .send("GET", "/api/v2/hosts/999999/relatives/choices", None)
+        .await?;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+    db.drop_db().await?;
+    Ok(())
+}
+
+#[tokio::test]
 async fn services_depend_on_services_and_alerts_can_be_off() -> Result<()> {
     let Some(db) = TestDb::migrated().await? else {
         return Ok(());
