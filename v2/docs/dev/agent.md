@@ -197,7 +197,7 @@ with the new program, the others follow, one every 2 seconds; when it failed, th
 left alone. What goes on is in memory: after a restart of the server, those not
 told yet are still behind and can be updated again.
 
-- Only `updater.rs` and `scripts.rs` start programs (`clippy.toml`
+- Only `updater.rs`, `scripts.rs` and `packages.rs` start programs (`clippy.toml`
   refuses it everywhere else). None of its words come from the server or the agent.
 - `/etc/sentinel-agent/release-keys` holds more public keys, one on a line, for who
   builds an image alone. CI uses it to try a real update.
@@ -731,6 +731,27 @@ it measured, and `script_state` whether a file could be run and read.
 - The server offers each name as a check (`profiles/linux.yaml`, `windows.yaml`), and its output is the text of the script.
   The numbers are series of the check itself, and are not kept as values of the host. They count among the names that a host can have in a day.
 - A check that no script prints any more is unknown, never OK.
+
+### Updates that wait, on Linux (P5-F1)
+
+`sentinel-agent look-for-updates` (`packages.rs`) asks the package manager what it would install, once an hour, from the
+timer `sentinel-agent-packages.timer`. It writes `found.json` to `/var/lib/sentinel-agent-packages`, and the agent reports
+that: `updates_waiting`, `updates_security`, `updates_names`, `restart_needed` and more.
+
+- **A service of its own**, because dnf alone needs more memory than the agent may use. It has no network except on Arch (below), so it can only
+  use the lists that the host has, and it cannot see the agent's key.
+- **apt:** `apt-get -s dist-upgrade`. An update is for security when it comes from an archive with "security" in its name.
+  What apt keeps back does not count. **dnf:** `dnf -C repoquery --upgrades`, and once more with `--security`. Both work without root.
+- **`updates_looked_age`** is how long ago the host itself got its lists. Without that, 0 updates means nothing.
+  When the package manager fails, or nobody looked for a day, `updates_state` says so and no number is sent.
+- **`updates_security_age`** counts from when Sentinel first saw a security update of a package. A newer one of the same package does not start it anew.
+- **`restart_needed`** is yes when a newer kernel of the same kind is installed, or when `/run/reboot-required` or `/run/reboot-needed` (SUSE) is there. In a container only the latter counts.
+- **zypper:** `list-updates --all`; which of them are for security comes from what the needed security patches replace
+  (`zypper info -t patch`). When zypper had to skip a source it says 106, and that counts as failed.
+- **pacman:** to renew the package lists of Arch without updating it breaks it, so the agent has lists of its own in
+  `/var/lib/sentinel-agent-packages/pacman`, twice a day from the first of the host's mirrors that answers. Only there `place.sh` gives the
+  service the network (`sentinel-agent-packages.service.d/lists.conf`). Without an answer the old lists are used, and `updates_looked_age` tells their age.
+- **Arch and Tumbleweed do not say what is for security**, so they send no `updates_security`: 0 would be wrong.
 
 ### Scheduled jobs (P5-D13)
 

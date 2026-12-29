@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -283,13 +283,31 @@ fn command(path: &Path) -> Command {
 /// What a script prints, unless it takes too long.
 fn run(path: &Path, limit: Duration) -> Result<String, String> {
     let mut command = command(path);
+    if let Some(folder) = path.parent() {
+        command.current_dir(folder);
+    }
+    let (status, out, errors) = output(command, limit, MOST)?;
+    if out.trim().is_empty() {
+        let why = errors.lines().find(|l| !l.trim().is_empty());
+        return Err(match why {
+            Some(why) => format!("it printed no check: {}", why.trim()),
+            None => format!("it printed nothing ({status})"),
+        });
+    }
+    Ok(out)
+}
+
+/// How a program ended and what it wrote, of each kind the first `most` bytes.
+/// When it takes too long, all that it started is stopped too.
+pub(crate) fn output(
+    mut command: Command,
+    limit: Duration,
+    most: u64,
+) -> Result<(ExitStatus, String, String), String> {
     command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    if let Some(folder) = path.parent() {
-        command.current_dir(folder);
-    }
     // A group of its own, so that all of it can be stopped.
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut command, 0);
@@ -299,8 +317,8 @@ fn run(path: &Path, limit: Duration) -> Result<String, String> {
     // When memory runs out, it goes before the agent does.
     #[cfg(target_os = "linux")]
     let _ = fs::write(format!("/proc/{}/oom_score_adj", child.id()), "1000");
-    let out = child.stdout.take().map(reads);
-    let errors = child.stderr.take().map(reads);
+    let out = child.stdout.take().map(|from| reads(from, most));
+    let errors = child.stderr.take().map(|from| reads(from, most));
     let until = Instant::now() + limit;
     let ended = loop {
         match child.try_wait() {
@@ -316,24 +334,17 @@ fn run(path: &Path, limit: Duration) -> Result<String, String> {
         String::from_utf8_lossy(&bytes.unwrap_or_default()).into_owned()
     };
     let (out, errors) = (read(out), read(errors));
-    let Some(status) = ended else {
-        return Err(format!("it took longer than {} seconds", limit.as_secs()));
-    };
-    if out.trim().is_empty() {
-        let why = errors.lines().find(|l| !l.trim().is_empty());
-        return Err(match why {
-            Some(why) => format!("it printed no check: {}", why.trim()),
-            None => format!("it printed nothing ({status})"),
-        });
+    match ended {
+        Some(status) => Ok((status, out, errors)),
+        None => Err(format!("it took longer than {} seconds", limit.as_secs())),
     }
-    Ok(out)
 }
 
-fn reads(mut from: impl Read + Send + 'static) -> Receiver<Vec<u8>> {
+fn reads(mut from: impl Read + Send + 'static, most: u64) -> Receiver<Vec<u8>> {
     let (say, hear) = channel();
     std::thread::spawn(move || {
         let mut bytes = Vec::new();
-        let _ = Read::by_ref(&mut from).take(MOST).read_to_end(&mut bytes);
+        let _ = Read::by_ref(&mut from).take(most).read_to_end(&mut bytes);
         // The rest is read and forgotten, so that it does not wait for that.
         let _ = io::copy(&mut from, &mut io::sink());
         let _ = say.send(bytes);

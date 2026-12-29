@@ -118,6 +118,8 @@ pub struct System {
     docker: docker::Docker,
     #[cfg(target_os = "linux")]
     jobs: jobs::Jobs,
+    #[cfg(target_os = "linux")]
+    packages: crate::packages::Packages,
     #[cfg(any(target_os = "linux", windows))]
     top: top::Top,
     #[cfg(any(target_os = "linux", windows))]

@@ -17,6 +17,7 @@ if [ -d /run/systemd/system ]; then
   systemctl daemon-reload
   # Not where an administrator masked it.
   systemctl enable --quiet --now sentinel-agent-update.path 2> /dev/null || true
+  systemctl enable --quiet --now sentinel-agent-packages.timer 2> /dev/null || true
   # An update: the new program takes over.
   systemctl try-restart sentinel-agent.service
 fi

@@ -51,12 +51,22 @@ impl Https {
         let proxy = proxy
             .and_then(|p| ureq::Proxy::new(p).ok())
             .or_else(ureq::Proxy::try_from_env);
+        // The address in the settings is the one to use.
+        Self::to(url, proxy, 0)
+    }
+
+    /// Where the system itself gets its package lists from.
+    #[cfg(target_os = "linux")]
+    pub fn mirror() -> Self {
+        Self::to("", ureq::Proxy::try_from_env(), 5)
+    }
+
+    fn to(url: &str, proxy: Option<ureq::Proxy>, redirects: u32) -> Self {
         let agent = ureq::Agent::config_builder()
             .proxy(proxy)
             .tls_config(tls())
             .http_status_as_error(false)
-            // The address in the settings is the one to use.
-            .max_redirects(0)
+            .max_redirects(redirects)
             .user_agent(concat!("sentinel-agent/", env!("CARGO_PKG_VERSION")))
             .build()
             .new_agent();

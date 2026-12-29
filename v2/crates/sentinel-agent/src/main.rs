@@ -50,6 +50,15 @@ fn main() -> ExitCode {
         ["logs", how @ ("allow" | "deny"), folder] => log_files(folder.as_ref(), *how == "allow"),
         ["setup", rest @ ..] => setup(rest),
         ["update"] => update(),
+        // A service of its own runs it, once an hour.
+        #[cfg(target_os = "linux")]
+        ["look-for-updates"] => match sentinel_agent::packages::look() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("{e:#}");
+                ExitCode::FAILURE
+            }
+        },
         ["release", folder] => release(folder.as_ref()),
         #[cfg(windows)]
         ["service"] => windows::service(),
