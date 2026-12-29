@@ -114,6 +114,7 @@ Never run npm as root. Simulated SNMP devices: `docs/dev/simulated-devices.md`.
 | `crates/sentinel-profiles` | Device profiles: the YAML format, which one a device gets, and those that ship (pure; see `docs/dev/device-profiles.md`) |
 | `crates/sentinel-map` | The network map: from devices and links to a drawing in which nothing overlaps (pure; see `docs/dev/network-map.md`) |
 | `crates/sentinel-simdevice` | Simulated devices for tests (SNMP, and a command line over SSH), and the tool that records a real device without its private data (see `docs/dev/simulated-devices.md`) |
+| `crates/sentinel-media` | Asks media servers (Silo first) how they are; it only reads, no database (see `docs/dev/media-servers.md`) |
 | `crates/sentinel-loadtest` | Load test tool: synthetic targets, seeding, push senders, report (test servers only; see `docs/dev/load-test.md`) |
 | `crates/sentinel-offsite` | Copies of the backups on a share (SMB) or in S3 storage (see `docs/dev/backups.md`) |
 | `crates/sentinel-backup` | Backups: encrypted file, backup key, which to keep, and `pg_dump`, the only program the server may start; the agent's updater runs the package manager (see `docs/dev/backups.md`) |

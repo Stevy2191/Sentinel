@@ -38,6 +38,7 @@ use utoipa::ToSchema;
 
 use crate::agents::silence;
 use crate::devices;
+use crate::media;
 use crate::parents;
 use crate::rules::{Check, Evaluator};
 use crate::scheduler::ProbeKind;
@@ -372,6 +373,8 @@ pub enum Skipped {
 fn timed_as<'a>(service: &'a str, kind: &'a str) -> Check<'a> {
     if kind == devices::ASKED.kind {
         devices::ASKED
+    } else if kind == media::ASKED.kind {
+        media::ASKED
     } else {
         Check {
             name: service,

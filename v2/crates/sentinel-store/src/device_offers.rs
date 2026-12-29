@@ -11,6 +11,8 @@ use crate::StoreError;
 pub const SNMP: &str = "snmp";
 /// The same for what an agent reports.
 pub const AGENT: &str = "agent";
+/// The same for what a media server says.
+pub const MEDIA: &str = "media";
 
 /// The metric and the instance of something that can be watched.
 pub type Key = (String, String);

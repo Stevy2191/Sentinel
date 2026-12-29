@@ -20,6 +20,7 @@ use crate::agents::own::{self, Own};
 use crate::agents::silence;
 use crate::devices;
 use crate::hosts::HostState;
+use crate::media;
 use crate::probes::{HTTP_SECRETS, HttpParams, ParamErrors, check_params, secret_context, secret_label};
 use crate::scheduler::ProbeKind;
 use crate::secrets::KeyRing;
@@ -63,6 +64,9 @@ pub enum ServiceKind {
     /// What an agent on the host says ([`crate::agents::silence`]). Sentinel
     /// adds it with the agent; cannot be added by hand.
     Agent,
+    /// What a media server says of itself ([`crate::media`]). The one with
+    /// `part` = `answers` has its address and key.
+    Media,
     /// A part of Sentinel, judged by the server itself
     /// ([`crate::health`]). Only on Sentinel's own host; cannot be added.
     #[serde(rename = "self")]
@@ -87,6 +91,7 @@ impl ServiceKind {
             Self::Vendor => "vendor",
             Self::Config => "config",
             Self::Agent => "agent",
+            Self::Media => "media",
             Self::SelfCheck => "self",
         }
     }
@@ -251,7 +256,7 @@ pub enum ServiceError {
     #[error("Sentinel adds this check to every host with an agent. Pause it, or revoke the agent.")]
     FromAgent,
     /// Others are read from the device too, and need this one.
-    #[error("Other checks of this host are read over SNMP and need this one. Remove them first.")]
+    #[error("Other checks of this host are read with this one and need it. Remove them first.")]
     Needed,
     /// A secret could not be sealed.
     #[error("A secret could not be stored: {0}")]
@@ -273,6 +278,10 @@ fn taken(e: StoreError) -> ServiceError {
         Some(services::ANSWERS_TAKEN) => ServiceError::Invalid(ParamErrors::from([(
             "kind".to_owned(),
             "This host has a check for this already.".to_owned(),
+        )])),
+        Some(services::MEDIA_TAKEN) => ServiceError::Invalid(ParamErrors::from([(
+            "kind".to_owned(),
+            "This host has a media server already. Add the other one as a host of its own.".to_owned(),
         )])),
         _ => e.into(),
     }
@@ -360,16 +369,22 @@ fn secret_limit(field: &str) -> usize {
 }
 
 /// Checks secret changes on their own (names, sizes, key format).
-fn check_secrets(kind: ServiceKind, changes: &SecretChanges, errors: &mut ParamErrors) {
-    if kind != ServiceKind::Http && !changes.is_empty() {
+fn check_secrets(kind: ServiceKind, params: &Value, changes: &SecretChanges, errors: &mut ParamErrors) {
+    let known: &[&str] = match kind {
+        ServiceKind::Http => &HTTP_SECRETS,
+        ServiceKind::Media if media::is_answers(params) => &[media::KEY],
+        _ => &[],
+    };
+    if known.is_empty() && !changes.is_empty() {
         errors.insert(
             "secrets".to_owned(),
             "This kind of check has no secrets.".to_owned(),
         );
+        return;
     }
     for (field, value) in changes {
         let key = format!("secrets.{field}");
-        if !HTTP_SECRETS.contains(&field.as_str()) {
+        if !known.contains(&field.as_str()) {
             errors.insert(key, "Not a secret of this check.".to_owned());
             continue;
         }
@@ -393,6 +408,19 @@ fn check_secrets(kind: ServiceKind, changes: &SecretChanges, errors: &mut ParamE
 /// again would get around this. Returns the changes with those removals.
 fn check_server(was: &Service, input: &ServiceUpdate, errors: &mut ParamErrors) -> SecretChanges {
     let mut changes = input.secrets.clone();
+    if was.kind == ServiceKind::Media.as_str() {
+        let server = |params: &Value| media::Settings::parse(params).map(|s| s.address.server()).ok();
+        if was.secrets.get(media::KEY).is_some()
+            && !changes.contains_key(media::KEY)
+            && server(&was.params) != server(&input.params)
+        {
+            errors.insert(
+                format!("secrets.{}", media::KEY),
+                "Enter the key again, since the address is on another server.".to_owned(),
+            );
+        }
+        return changes;
+    }
     let Ok(new) = HttpParams::parse(&input.params) else {
         return changes;
     };
@@ -461,6 +489,11 @@ impl Services {
         errors: &mut ParamErrors,
     ) -> Result<Value, ServiceError> {
         let names = merged_names(stored, changes);
+        if kind == ServiceKind::Media && media::is_answers(params) && !names.iter().any(|n| n == media::KEY) {
+            errors
+                .entry(format!("secrets.{}", media::KEY))
+                .or_insert_with(|| "Enter the key.".to_owned());
+        }
         if kind == ServiceKind::Http
             && let Ok(p) = HttpParams::parse(params)
         {
@@ -693,7 +726,7 @@ impl Services {
             errors.insert("kind".to_owned(), why.to_owned());
         }
         check_settings(input.kind, &input.params, &mut errors);
-        check_secrets(input.kind, &input.secrets, &mut errors);
+        check_secrets(input.kind, &input.params, &input.secrets, &mut errors);
         if !errors.is_empty() {
             return Err(ServiceError::Invalid(errors));
         }
@@ -727,13 +760,29 @@ impl Services {
                 return Err(ServiceError::Invalid(errors));
             }
         }
-        if let Some((metric, instance)) = devices::wants(&input.params)
-            .filter(|_| matches!(input.kind, ServiceKind::Snmp | ServiceKind::Agent))
-        {
+        if let Some((metric, instance)) = devices::wants(&input.params).filter(|_| {
+            matches!(
+                input.kind,
+                ServiceKind::Snmp | ServiceKind::Agent | ServiceKind::Media
+            )
+        }) {
             device_offers::decided(&mut *tx, host_id, input.kind.as_str(), &metric, &instance).await?;
         }
         if input.kind == ServiceKind::Snmp && !is_answers(&input.params) {
             Self::add_answers(&mut *tx, host_id, actor, origin).await?;
+        }
+        if input.kind == ServiceKind::Media && !media::is_answers(&input.params) {
+            let all = services::for_host(&mut *tx, host_id).await?;
+            let there = all
+                .iter()
+                .any(|s| s.kind == ServiceKind::Media.as_str() && media::is_answers(&s.params));
+            if !there {
+                errors.insert(
+                    "kind".to_owned(),
+                    "This host has no media server yet: add its address and key first.".to_owned(),
+                );
+                return Err(ServiceError::Invalid(errors));
+            }
         }
         let id = services::insert(&mut *tx, host_id, &name, input.kind.as_str(), &input.params)
             .await
@@ -898,7 +947,8 @@ impl Services {
         for s in services::for_host(&mut *tx, from).await? {
             let kind = ServiceKind::parse(&s.kind).ok_or(ServiceError::NotFound)?;
             // Sentinel's own parts are only on its own host; a warranty, a
-            // redundancy group and copies are of one device.
+            // redundancy group and copies are of one device, and a key is for
+            // one media server.
             if matches!(
                 kind,
                 ServiceKind::SelfCheck
@@ -906,6 +956,7 @@ impl Services {
                     | ServiceKind::Group
                     | ServiceKind::Config
                     | ServiceKind::Agent
+                    | ServiceKind::Media
             ) {
                 continue;
             }
@@ -1002,9 +1053,13 @@ impl Services {
         // it usually is. Without that, the next poll says what is usual.
         let watched = |params: &Value| {
             let mut params = params.clone();
-            if matches!(kind, ServiceKind::Snmp | ServiceKind::Agent)
+            if matches!(kind, ServiceKind::Snmp | ServiceKind::Agent | ServiceKind::Media)
                 && let Some(p) = params.as_object_mut()
             {
+                // It may move, but it stays the same media server.
+                if kind == ServiceKind::Media && p.contains_key("app") {
+                    p.retain(|k, _| k == "part" || k == "app");
+                }
                 p.remove("levels");
                 p.remove(devices::USUAL);
                 // One value, a file, a job: a person chose it, and may choose
@@ -1018,7 +1073,11 @@ impl Services {
         };
         if matches!(
             kind,
-            ServiceKind::SelfCheck | ServiceKind::Snmp | ServiceKind::Config | ServiceKind::Agent
+            ServiceKind::SelfCheck
+                | ServiceKind::Snmp
+                | ServiceKind::Config
+                | ServiceKind::Agent
+                | ServiceKind::Media
         ) && watched(&input.params) != watched(&s.params)
         {
             errors.insert(
@@ -1026,12 +1085,12 @@ impl Services {
                 "What this check watches cannot be changed.".to_owned(),
             );
         }
-        check_secrets(kind, &input.secrets, &mut errors);
+        check_secrets(kind, &input.params, &input.secrets, &mut errors);
         if !errors.is_empty() {
             return Err(ServiceError::Invalid(errors));
         }
         one_for_a_log(&mut tx, s.host_id, kind, &input.params, Some(id)).await?;
-        let secrets = if kind == ServiceKind::Http {
+        let secrets = if matches!(kind, ServiceKind::Http | ServiceKind::Media) {
             check_server(&s, input, &mut errors)
         } else {
             input.secrets.clone()
@@ -1182,9 +1241,9 @@ impl Services {
             return Err(ServiceError::FromAgent);
         }
         let (host_id, name) = (s.host_id, s.name.clone());
-        if s.kind == "snmp" && is_answers(&s.params) {
+        if matches!(s.kind.as_str(), "snmp" | "media") && is_answers(&s.params) {
             let all = services::for_host(&mut tx, host_id).await?;
-            if all.iter().any(|o| o.kind == "snmp" && o.id != id) {
+            if all.iter().any(|o| o.kind == s.kind && o.id != id) {
                 return Err(ServiceError::Needed);
             }
         }
@@ -1338,6 +1397,7 @@ mod tests {
             ServiceKind::Date,
             ServiceKind::Push,
             ServiceKind::Snmp,
+            ServiceKind::Media,
             ServiceKind::SelfCheck,
         ] {
             assert_eq!(ServiceKind::parse(k.as_str()), Some(k));

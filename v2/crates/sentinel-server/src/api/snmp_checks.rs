@@ -496,6 +496,7 @@ pub async fn profile(
         let fits =
             Match {
                 agent: None,
+                media: None,
                 object_id: Some(object.ok_or_else(|| {
                     ApiError::Conflict("The device does not say what model it is.".to_owned())
                 })?),

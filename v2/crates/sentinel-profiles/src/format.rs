@@ -114,6 +114,9 @@ pub struct Match {
     /// Not a device: a server whose agent runs on this system.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent: Option<AgentOs>,
+    /// Not a device: the media server of this name, such as `silo`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub media: Option<String>,
 }
 
 /// The systems that an agent runs on.
@@ -255,6 +258,9 @@ pub struct Check {
     /// ... reported by the agent, under the name of the metric.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub agent: bool,
+    /// ... said by a media server, under the name of the metric.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub media: bool,
     /// From when on it is a problem.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thresholds: Option<Limits>,
@@ -587,9 +593,10 @@ impl Profile {
         }
         for (n, m) in self.matches.iter().enumerate() {
             let device = m.object_id.is_some() || m.description.is_some() || m.answers.is_some();
-            if device == m.agent.is_some() {
+            let ways = [device, m.agent.is_some(), m.media.is_some()];
+            if ways.into_iter().filter(|w| *w).count() != 1 {
                 return err(format!(
-                    "match {}: give object_id, description or answers for a device, or agent for a server",
+                    "match {}: give object_id, description or answers for a device, agent for a server, or media for a media server",
                     n + 1
                 ));
             }
@@ -684,9 +691,19 @@ impl Check {
         }
         if self.agent {
             if self.built_in.is_some() || self.snmp.is_some() {
-                return Err("give one of built_in, snmp and agent".to_owned());
+                return Err("give one of built_in, snmp, agent and media".to_owned());
             }
             return self.check_agent();
+        }
+        if self.media {
+            if self.built_in.is_some() || self.snmp.is_some() {
+                return Err("give one of built_in, snmp, agent and media".to_owned());
+            }
+            // The machine it runs on has a CPU and disks too.
+            if !self.metric.starts_with("media_") || !is_id(&self.metric, '_', 60) {
+                return Err("metric: those of a media server begin with media_".to_owned());
+            }
+            return Ok(());
         }
         let read = match (&self.built_in, &self.snmp) {
             (
@@ -702,7 +719,7 @@ impl Check {
             }
             (Some(_), None) => return Ok(()),
             (None, Some(r)) => r,
-            _ => return Err("give one of built_in, snmp and agent".to_owned()),
+            _ => return Err("give one of built_in, snmp, agent and media".to_owned()),
         };
         if !is_id(&self.metric, '_', 60) {
             return Err("metric: use lower-case letters, digits and _".to_owned());

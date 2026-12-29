@@ -1,0 +1,101 @@
+{
+  "resolution_seconds": 60,
+  "from": "2026-12-29T00:41:31.030Z",
+  "to": "2026-12-29T01:41:31.030Z",
+  "oldest_sample_at": "2026-12-29T01:37:00.000Z",
+  "egress_bytes": 30000,
+  "download_egress_bytes": 0,
+  "egress_sources": [
+    {
+      "key": "api",
+      "kind": "api",
+      "name": "API server",
+      "egress_bytes": 30000
+    }
+  ],
+  "points": [
+    {
+      "t": "2026-12-29T01:37:00.000Z",
+      "streams": 0,
+      "direct": 0,
+      "remux": 0,
+      "transcode": 0,
+      "egress_kbps": 0,
+      "download_egress_kbps": 0,
+      "egress_by_source": {},
+      "streams_by_method": {
+        "direct": 0,
+        "remux": 0,
+        "transcode": 0
+      }
+    },
+    {
+      "t": "2026-12-29T01:38:00.000Z",
+      "streams": 1,
+      "direct": 0,
+      "remux": 0,
+      "transcode": 1,
+      "egress_kbps": 4,
+      "download_egress_kbps": 0,
+      "egress_by_source": {
+        "api": 4
+      },
+      "streams_by_method": {
+        "direct": 0,
+        "remux": 0,
+        "transcode": 1
+      }
+    },
+    {
+      "t": "2026-12-29T01:39:00.000Z",
+      "streams": 1,
+      "direct": 0,
+      "remux": 0,
+      "transcode": 1,
+      "egress_kbps": 0,
+      "download_egress_kbps": 0,
+      "egress_by_source": {
+        "api": 0
+      },
+      "streams_by_method": {
+        "direct": 0,
+        "remux": 0,
+        "transcode": 1
+      }
+    },
+    {
+      "t": "2026-12-29T01:40:00.000Z",
+      "streams": 0,
+      "direct": 0,
+      "remux": 0,
+      "transcode": 0,
+      "egress_kbps": 0,
+      "download_egress_kbps": 0,
+      "egress_by_source": {
+        "api": 0
+      },
+      "streams_by_method": {
+        "direct": 0,
+        "remux": 0,
+        "transcode": 0
+      }
+    },
+    {
+      "t": "2026-12-29T01:41:00.000Z",
+      "streams": 0,
+      "direct": 0,
+      "remux": 0,
+      "transcode": 0,
+      "egress_kbps": 0,
+      "download_egress_kbps": 0,
+      "egress_by_source": {
+        "api": 0
+      },
+      "streams_by_method": {
+        "direct": 0,
+        "remux": 0,
+        "transcode": 0
+      }
+    }
+  ]
+}

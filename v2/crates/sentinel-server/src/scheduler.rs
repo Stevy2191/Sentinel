@@ -43,6 +43,7 @@ use utoipa::ToSchema;
 use crate::credentials::Places;
 use crate::devices;
 use crate::ingest::{CheckResult, Ingest, Measured, Verdict};
+use crate::media;
 use crate::rules::{self, Evaluator};
 use crate::settings::{SettingDef, Settings};
 
@@ -80,6 +81,8 @@ pub enum ProbeKind {
     Latency,
     /// The status page of a vendor.
     Vendor,
+    /// A media server: one round of requests for all its checks.
+    Media,
 }
 
 impl ProbeKind {
@@ -97,6 +100,7 @@ impl ProbeKind {
             "date" => Self::Date,
             "latency" => Self::Latency,
             "vendor" => Self::Vendor,
+            "media" => Self::Media,
             _ => return None,
         })
     }
@@ -114,6 +118,7 @@ impl ProbeKind {
             Self::Date => "date",
             Self::Latency => "latency",
             Self::Vendor => "vendor",
+            Self::Media => "media",
         }
     }
 
@@ -122,7 +127,7 @@ impl ProbeKind {
         match self {
             Self::Icmp => Pool::Icmp,
             Self::Tcp => Pool::Tcp,
-            Self::Http | Self::Tls | Self::Vendor => Pool::Http,
+            Self::Http | Self::Tls | Self::Vendor | Self::Media => Pool::Http,
             Self::Dns | Self::Domain | Self::Date => Pool::Dns,
             Self::Snmp => Pool::Snmp,
             Self::Latency => Pool::Latency,
@@ -140,6 +145,8 @@ impl ProbeKind {
             Self::Date => (3_600, 60),
             // A page that everybody asks: not more often than people do.
             Self::Vendor => (120, 60),
+            // Several questions each time, of a server that has work to do.
+            Self::Media => (30, 30),
             _ => (1, 1),
         }
     }
@@ -232,7 +239,8 @@ pub struct CheckSpec {
     pub retry_interval: u32,
     /// Failures before the state is hard.
     pub max_attempts: u8,
-    /// For [`CheckId::Device`]: what to read.
+    /// What to read, for [`CheckId::Device`]; the other checks of a media
+    /// server, for the one that has its address.
     pub device: Option<Arc<DeviceSpec>>,
 }
 
@@ -727,6 +735,8 @@ pub fn specs(
     }
     // One entry per device, whatever the number of its checks.
     let mut devices: BTreeMap<i64, (Option<String>, Vec<DeviceCheck>)> = BTreeMap::new();
+    // The same for media servers, whose entry is the check with the address.
+    let mut of_media: BTreeMap<i64, Vec<DeviceCheck>> = BTreeMap::new();
     for s in services {
         let Some(kind) = ProbeKind::parse(&s.kind) else {
             continue; // push: reports in (D8)
@@ -746,15 +756,26 @@ pub fn specs(
             });
             continue;
         }
-        let (interval, retry_interval, max_attempts) = timing(
-            s.host_id,
-            kind,
-            Some(rules::Check {
-                name: &s.name,
-                kind: &s.kind,
-                port_role: None,
-            }),
-        );
+        let check = rules::Check {
+            name: &s.name,
+            kind: &s.kind,
+            port_role: None,
+        };
+        if kind == ProbeKind::Media && !media::is_answers(&s.params) {
+            let levels = devices::levels(eval, s.host_id, check, &s.params);
+            of_media.entry(s.host_id).or_default().push(DeviceCheck {
+                name: s.name,
+                params: s.params,
+                levels,
+            });
+            continue;
+        }
+        let timed = if kind == ProbeKind::Media {
+            media::ASKED
+        } else {
+            check
+        };
+        let (interval, retry_interval, max_attempts) = timing(s.host_id, kind, Some(timed));
         let mut params = s.params;
         // A date begins at midnight where the host is.
         if kind == ProbeKind::Date
@@ -776,6 +797,12 @@ pub fn specs(
             max_attempts,
             device: None,
         });
+    }
+    for spec in out.iter_mut().filter(|s| s.kind == ProbeKind::Media) {
+        spec.device = Some(Arc::new(DeviceSpec {
+            checks: of_media.remove(&spec.host_id).unwrap_or_default(),
+            ..DeviceSpec::default()
+        }));
     }
     for (host_id, (target, checks)) in devices {
         let (interval, retry_interval, max_attempts) = timing(host_id, ProbeKind::Snmp, Some(devices::ASKED));
@@ -1564,7 +1591,9 @@ mod tests {
         assert_eq!(ProbeKind::parse("push"), None);
         assert_eq!(ProbeKind::parse("agent"), None);
         assert_eq!(ProbeKind::parse("tls").map(ProbeKind::pool), Some(Pool::Http));
-        for k in ["icmp", "tcp", "http", "tls", "dns", "domain", "latency", "vendor"] {
+        for k in [
+            "icmp", "tcp", "http", "tls", "dns", "domain", "latency", "vendor", "media",
+        ] {
             assert_eq!(ProbeKind::parse(k).map(ProbeKind::as_str), Some(k));
         }
         for p in Pool::ALL {
