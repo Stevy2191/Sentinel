@@ -141,7 +141,7 @@ pub struct AppState {
 #[openapi(
     info(
         title = "Sentinel API",
-        description = "Sentinel 2 REST API. All errors use the ErrorBody shape.",
+        description = "Sentinel REST API. All errors use the ErrorBody shape.",
         license(name = "AGPL-3.0-only")
     ),
     paths(

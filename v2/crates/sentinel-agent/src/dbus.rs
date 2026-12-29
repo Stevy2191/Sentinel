@@ -43,6 +43,7 @@ pub struct Unit {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Property {
     Text(String),
+    Texts(Vec<String>),
     Number(i64),
 }
 
@@ -86,7 +87,7 @@ impl<S: Read + Write> Systemd<S> {
     pub fn system_state(&mut self) -> io::Result<String> {
         match self.property(MANAGER_PATH, "Manager", "SystemState")? {
             Property::Text(state) => Ok(state),
-            Property::Number(_) => Err(odd()),
+            _ => Err(odd()),
         }
     }
 
@@ -279,10 +280,25 @@ impl<'a> Body<'a> {
         Some(found)
     }
 
+    /// A list of texts.
+    fn texts(&mut self) -> Option<Vec<String>> {
+        let size = usize::try_from(self.number()?).ok()?;
+        let end = self.at.checked_add(size).filter(|end| *end <= self.all.len())?;
+        let mut found = Vec::new();
+        while self.at < end {
+            found.push(self.text()?);
+        }
+        Some(found)
+    }
+
     fn variant(&mut self) -> Option<Property> {
+        if self.all.get(self.at..self.at + 4) == Some(b"\x02as\0") {
+            self.at += 4;
+            return self.texts().map(Property::Texts);
+        }
         let kind = self.all.get(self.at..self.at + 3)?;
         self.at += 3;
-        // A signature of one letter; `b` is a number that is 0 or 1.
+        // Otherwise a signature of one letter; `b` is a number that is 0 or 1.
         match kind {
             b"\x01s\0" => self.text().map(Property::Text),
             b"\x01b\0" | b"\x01u\0" => self.number().map(|n| Property::Number(n.into())),
@@ -345,6 +361,17 @@ pub mod tests {
     pub fn word(text: &str) -> Vec<u8> {
         let mut out = b"\x01s\0\0".to_vec();
         super::text(&mut out, text);
+        says(2, &out)
+    }
+
+    pub fn words(all: &[&str]) -> Vec<u8> {
+        let mut inner = Vec::new();
+        for t in all {
+            super::text(&mut inner, t);
+        }
+        let mut out = b"\x02as\0".to_vec();
+        number(&mut out, inner.len());
+        out.extend(inner);
         says(2, &out)
     }
 
