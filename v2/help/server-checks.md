@@ -54,7 +54,21 @@ server, or an updater that looks and stops again.
 For one that matters most, choose **Everything it reports** on the server's page and **Watch** beside
 its name. That check is critical when the service does not run.
 
-A warning you do not want ends in one of these ways, on the server.
+### Turn off one you do not care about
+
+Open **System services** on the server's page. Every service has a switch under
+**Monitor**, and all are on at first. Turn off the one you do not want to hear of. Its
+warning ends within a minute, and the service stays in the list in gray, below the others.
+**Undo** or the switch brings it back.
+
+**Turn off on 12 other servers too** does the same on every server that has the service
+now and that you may change. It asks nothing more, and **Undo** takes back all of it. A
+server that you add later starts with everything on.
+
+A service that you chose **Watch** for says **Own check** instead of a switch. To hear
+nothing of it, delete that check first. Without the check **Services** there are no switches.
+
+### Or settle it on the server
 
 On Windows, open **Services**, and start the service. If it should not run, set its
 **Startup type** to **Manual**.

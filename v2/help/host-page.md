@@ -50,7 +50,8 @@ A tab carries **▲** or **✕** and a number when checks of what is in it are i
 - **System services**: what runs on the server. **Docker containers** are there when
   [that is turned on](docker.md); **Linux services** or **Windows services** are
   the programs that the server starts by itself, and whatever failed. Those in
-  trouble come first. **Open ports** are those on which a program waits; see
+  trouble come first. **Monitor** turns one off that
+  [you do not care about](server-checks.md#turn-off-one-you-do-not-care-about). **Open ports** are those on which a program waits; see
   [open ports](server-checks.md#open-ports). This is not the list of checks; that is **Services**. See
   [what is checked](server-checks.md).
 - **Services**: what Sentinel checks, the worst first. **Triggers** and

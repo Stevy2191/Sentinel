@@ -713,5 +713,58 @@ async fn offers_are_decided_where_people_may_change_things() -> Result<()> {
     assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
     let r = noc.send("GET", &path, None).await?;
     assert_eq!(status(&r.body)[0], "available");
+
+    // The same on other hosts, but only on those that a person may change.
+    let elsewhere = |host: i64, name: &str| {
+        let name = name.replace(' ', "%20");
+        format!("/api/v2/hosts/{host}/offers/elsewhere?metric=part_state&instance={name}")
+    };
+    let r = noc.send("GET", &elsewhere(annex_host, "Fan 1"), None).await?;
+    assert_eq!(r.body["hosts"], json!([hq_host]));
+    // It has a check of its own in Annex.
+    let r = noc.send("GET", &elsewhere(hq_host, "Supply 1"), None).await?;
+    assert_eq!(r.body["hosts"], json!([]));
+    let both =
+        |ignore: bool| json!({"hosts": [hq_host, annex_host], "offer": key("Fan 1"), "ignore": ignore});
+    let several = "/api/v2/devices/offers";
+    let r = v.send("POST", several, Some(both(true))).await?;
+    assert!(
+        [StatusCode::FORBIDDEN, StatusCode::NOT_FOUND].contains(&r.status),
+        "{}",
+        r.body
+    );
+    let r = v.send("GET", &elsewhere(annex_host, "Fan 1"), None).await?;
+    assert_eq!(r.status, StatusCode::FORBIDDEN);
+    let first = async |noc: &mut Client, path: &str| -> Result<String> {
+        Ok(status(&noc.send("GET", path, None).await?.body).swap_remove(0))
+    };
+    for (ignore, then) in [(true, "ignored"), (false, "available")] {
+        let r = noc.send("POST", several, Some(both(ignore))).await?;
+        assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.body);
+        assert_eq!(first(&mut noc, &path).await?, then);
+        assert_eq!(first(&mut noc, &hq).await?, then);
+        let r = noc.send("GET", &elsewhere(annex_host, "Fan 1"), None).await?;
+        let left = if ignore { json!([]) } else { json!([hq_host]) };
+        assert_eq!(r.body["hosts"], left);
+    }
+    // Someone who may change only the hosts of one site.
+    let editor = account(&state, "annex-editor").await?;
+    let role = json!({"name": "Annex editor", "permissions": ["inventory.edit"]});
+    let role = noc.id("POST", "/api/v2/roles", role).await?;
+    grant(&state, editor, role, &[annex]).await?;
+    let mut e = sign_in(&state, "annex-editor").await?;
+    let r = e.send("GET", &elsewhere(annex_host, "Fan 1"), None).await?;
+    assert_eq!(r.body["hosts"], json!([]), "{}", r.body);
+    let r = e.send("POST", several, Some(both(true))).await?;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.body);
+    assert_eq!(first(&mut noc, &path).await?, "available");
+    let r = noc
+        .send(
+            "POST",
+            several,
+            Some(json!({"hosts": [], "offer": key("Fan 1"), "ignore": true})),
+        )
+        .await?;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
     Ok(db.drop_db().await?)
 }

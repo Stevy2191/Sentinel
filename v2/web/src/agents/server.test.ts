@@ -2,7 +2,7 @@ import { expect, test } from 'vitest'
 import type { DeviceValue } from '../devices/ports'
 import type { DeviceOffer } from '../devices/offers'
 import type { ServiceStatus } from '../status/types'
-import { clockText, containersOf, diskTrouble, failedText, flowsOf, fullIn, narrowed, networkTrouble, openText, portText, portsOf, raidOf, servicesOf, stateChoices, systemTrouble, upFor } from './server'
+import { clockText, containersOf, diskTrouble, failedText, flowsOf, fullIn, narrowed, networkTrouble, openText, portText, portsOf, raidOf, servicesOf, stateChoices, systemTrouble, upFor, worstOf } from './server'
 
 test('when a disk is full', () => {
   const days = (full_in_days: number | null, pace_known = true) => fullIn({ full_in_days, pace_known })
@@ -30,6 +30,27 @@ test('services, the worst first', () => {
     { name: 'cron', state: 'running', more: '' },
   ])
   expect(servicesOf([])).toEqual([])
+})
+
+test('a service that nobody monitors is in no trouble', () => {
+  const value = (instance: string, text: string) => ({ metric: 'service_state', instance, text, at: 10_000 }) as DeviceValue
+  const offer = (instance: string, service_id: number | null = null, metric = 'service_state') => ({ kind: 'agent', metric, instance, service_id, ignored: { by: 'sam', at: 1, reason: '' } }) as DeviceOffer
+  const values = [value('cron', 'running'), value('snapd', 'stopped'), value('backup', 'failed')]
+  // One with a check of its own is monitored, whatever was said before that.
+  const offers = [offer('snapd'), offer('backup', 7), offer('cron', null, 'job_state')]
+  const found = servicesOf(values, offers)
+  expect(found.map((s) => [s.name, !!s.off])).toEqual([
+    ['backup', false],
+    ['snapd', true],
+    ['cron', false],
+  ])
+  expect(failedText(found)).toBe('1 in trouble · 1 not monitored')
+  expect(narrowed(found, '', 'trouble').map((s) => s.name)).toEqual(['backup'])
+  const last = (all: typeof found) => [...all].sort((a, b) => worstOf(a) - worstOf(b)).at(-1)?.name
+  expect(last(found)).toBe('snapd')
+  expect(last(found.map((s) => ({ ...s, stays: true })))).toBe('cron')
+  const all = { kind: 'agent', metric: 'services_trouble', instance: '', service_id: 5, ignored: null } as DeviceOffer
+  expect(systemTrouble(values, [...offers, all], [{ id: 5, state: 'warning' } as ServiceStatus])).toEqual({ bad: 1, mild: true })
 })
 
 test('containers, with what each uses', () => {

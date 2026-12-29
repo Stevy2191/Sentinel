@@ -73,9 +73,9 @@ export function systemTrouble(values: DeviceValue[], offers: DeviceOffer[], serv
   const closed = found.filter((f) => f.metric === 'listening_port').length
   const of = (all: string, one: string, states: SystemService[]) => {
     const single = found.filter((f) => f.metric.startsWith(one)).length
-    return found.some((f) => f.metric === all) ? Math.max(1, single, states.filter((s) => BAD.includes(stateOf(s))).length) : single
+    return found.some((f) => f.metric === all) ? Math.max(1, single, states.filter(isBad).length) : single
   }
-  return sum(found, of('services_trouble', 'service_', servicesOf(values)) + of('containers_trouble', 'container_', containersOf(values)) + closed)
+  return sum(found, of('services_trouble', 'service_', servicesOf(values, offers)) + of('containers_trouble', 'container_', containersOf(values)) + closed)
 }
 
 /** What the agent said last of something there is one of. */
@@ -114,6 +114,10 @@ export interface SystemService {
   image?: string | null
   /** Only ports have one. */
   program?: string
+  /** Somebody turned off that it is monitored. */
+  off?: boolean
+  /** That was a moment ago: it keeps its place in the list. */
+  stays?: boolean
 }
 
 /** A port on which a program of the server listens, such as `443/tcp`. */
@@ -152,8 +156,11 @@ const STALE = 1800
 /** Whether it is well counts for more than that it runs. */
 const stateOf = (s: SystemService) => (s.health === 'unhealthy' ? s.health : s.state)
 
-/** Sorts by state: the lower, the worse. */
-export const worstOf = (s: SystemService) => WORST.indexOf(stateOf(s))
+/** Whether it needs somebody. One that nobody monitors does not. */
+export const isBad = (s: SystemService) => !s.off && BAD.includes(stateOf(s))
+
+/** Sorts by state: the lower, the worse. What nobody monitors is last. */
+export const worstOf = (s: SystemService) => (s.off && !s.stays ? WORST.length : WORST.indexOf(stateOf(s)))
 
 /** Not a state, but all those that need somebody. */
 const TROUBLE = 'trouble'
@@ -161,7 +168,7 @@ const TROUBLE = 'trouble'
 /** Those with the words in their name or image, in this state. */
 export function narrowed<T extends SystemService>(found: T[], words: string, state: string): T[] {
   const parts = words.toLowerCase().split(/\s+/)
-  return found.filter((s) => parts.every((p) => `${s.name} ${s.image ?? ''} ${s.program ?? ''}`.toLowerCase().includes(p)) && (state === '' || (state === TROUBLE ? BAD.includes(stateOf(s)) : s.state === state)))
+  return found.filter((s) => parts.every((p) => `${s.name} ${s.image ?? ''} ${s.program ?? ''}`.toLowerCase().includes(p)) && (state === '' || (state === TROUBLE ? isBad(s) : s.state === state)))
 }
 
 /** The states there are, to choose from, with how many have each. */
@@ -179,8 +186,12 @@ export const upFor = (seconds: number) => uptime(seconds < 86_400 ? seconds : se
 /** `8080:80` as `8080 → 80`; the last colon is the one between them. */
 export const portText = (port: string) => port.replace(/:([^:]*)$/, ' → $1')
 
-/** The services that start by themselves or are in trouble. */
-export const servicesOf = (values: DeviceValue[]) => statesOf('service_state', values)
+/** The services that start by themselves or are in trouble. One with a check
+ * of its own is always monitored. */
+export function servicesOf(values: DeviceValue[], offers: DeviceOffer[] = []): SystemService[] {
+  const off = new Set(offers.filter((o) => o.kind === 'agent' && o.metric === 'service_state' && o.ignored && o.service_id === null).map((o) => o.instance))
+  return statesOf('service_state', values).map((s) => (off.has(s.name) ? { ...s, off: true } : s))
+}
 
 /** Arrays and ZFS pools: disks of which one may break. */
 export const raidOf = (values: DeviceValue[]) => statesOf('raid_state', values)
@@ -263,8 +274,9 @@ export function clockText(seconds: number): string {
 /** "8 of 9 running" */
 export const runningText = (found: SystemService[]) => `${found.filter((c) => c.state === 'running').length} of ${found.length} running`
 
-/** "none failed", "2 in trouble" */
+/** "none in trouble", "2 in trouble · 1 not monitored" */
 export function failedText(found: SystemService[]): string {
-  const bad = found.filter((s) => BAD.includes(stateOf(s))).length
-  return bad === 0 ? 'none in trouble' : `${bad} in trouble`
+  const bad = found.filter(isBad).length
+  const off = found.filter((s) => s.off).length
+  return `${bad === 0 ? 'none' : bad} in trouble${off === 0 ? '' : ` · ${off} not monitored`}`
 }

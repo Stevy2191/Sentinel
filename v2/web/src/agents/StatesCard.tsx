@@ -34,10 +34,12 @@ interface StatesCardProps<T> {
   /** The check that watches one. */
   check: (name: string) => ServiceStatus | undefined
   more?: Array<StateColumn<T>>
+  /** Over the list. */
+  note?: ReactNode
 }
 
 /** What runs on a server, with its state. */
-export function StatesCard<T extends SystemService>({ title, detail, one, found, check, more: every = [] }: StatesCardProps<T>) {
+export function StatesCard<T extends SystemService>({ title, detail, one, found, check, more: every = [], note }: StatesCardProps<T>) {
   const narrow = useNarrow()
   const [all, setAll] = useState(false)
   const [words, setWords] = useState('')
@@ -100,6 +102,7 @@ export function StatesCard<T extends SystemService>({ title, detail, one, found,
           {columns && <div className="ml-auto">{columns}</div>}
         </div>
       )}
+      {note}
       {rows.length === 0 ? (
         <p className="py-4 text-sm text-muted">Nothing fits. Clear the search or choose another state.</p>
       ) : (
@@ -117,10 +120,10 @@ export function StatesCard<T extends SystemService>({ title, detail, one, found,
               <tbody>
                 {(all ? rows : rows.slice(0, FEW)).map((s) => {
                   const watched = check(s.name)
-                  const [mark, color] = LOOKS[s.state] ?? ['', 'text-muted']
+                  const [mark, color] = (!s.off && LOOKS[s.state]) || ['', 'text-muted']
                   return (
                     <tr key={s.name} className="border-b border-line/60 last:border-0">
-                      <th scope="row" className="break-words py-2 pr-4 text-left font-mono text-xs font-normal">
+                      <th scope="row" className={cx('break-words py-2 pr-4 text-left font-mono text-xs font-normal', s.off && 'text-muted')}>
                         {watched ? (
                           <Link to={`/services/${watched.id}`} className="text-brand hover:underline">
                             {s.name}
