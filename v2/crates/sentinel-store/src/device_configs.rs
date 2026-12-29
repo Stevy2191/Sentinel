@@ -86,13 +86,17 @@ pub async fn ask_with(conn: &mut PgConnection, host: i64, own: i64) -> Result<()
     Ok(())
 }
 
-/// A try begins. False when the host is gone.
-pub async fn begins(conn: &mut PgConnection, host: i64) -> Result<bool, StoreError> {
+/// A try begins, with somebody's own sign-in if it is `own`. False when the
+/// host is gone, or when somebody asked for another sign-in in the meantime:
+/// that must not be forgotten.
+pub async fn begins(conn: &mut PgConnection, host: i64, own: Option<i64>) -> Result<bool, StoreError> {
     let begun = sqlx::query!(
         "INSERT INTO config_copies (host_id, running_since) SELECT id, now() FROM hosts WHERE id = $1
          ON CONFLICT (host_id) DO UPDATE SET running_since = now(), asked_at = NULL,
-             own_credential_id = NULL",
-        host
+             own_credential_id = NULL
+         WHERE config_copies.own_credential_id IS NOT DISTINCT FROM $2",
+        host,
+        own
     );
     Ok(begun.execute(&mut *conn).await?.rows_affected() == 1)
 }
