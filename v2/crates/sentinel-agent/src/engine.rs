@@ -103,6 +103,7 @@ impl<C: Carry> Engine<C> {
                 report_seconds: 30,
                 files: Vec::new(),
                 programs: Vec::new(),
+                logs: Vec::new(),
             },
             listener: None,
             listeners: 0,
@@ -134,6 +135,12 @@ impl<C: Carry> Engine<C> {
             sampler: Sampler::new(on),
             ..self
         }
+    }
+
+    /// Log files are searched in these folders, and nowhere else.
+    pub fn with_logs(self, folders: &[PathBuf]) -> Self {
+        self.sampler.allow_logs(folders, &self.state);
+        self
     }
 
     /// It updates itself this way when the server asks for it.
@@ -756,6 +763,7 @@ mod tests {
                         report_seconds: 45,
                         files: Vec::new(),
                         programs: Vec::new(),
+                        logs: Vec::new(),
                     },
                 };
                 seal_answer::<Enroll>(&key, asked, 0, &answer(does, ok))
@@ -1113,6 +1121,7 @@ mod tests {
             report_seconds: 10,
             files: Vec::new(),
             programs: Vec::new(),
+            logs: Vec::new(),
         };
         let new = Heard::ToDo(ToDo {
             settings: Some(settings.clone()),

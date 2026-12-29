@@ -1,6 +1,7 @@
 //! The Sentinel 2 agent: one small program for Linux and Windows. See
 //! `docs/dev/agent.md`.
 
+use std::path::Path;
 use std::process::ExitCode;
 use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};
@@ -17,6 +18,9 @@ const HELP: &str = "
       Says where this host reports to. The installer does it.
   sentinel-agent docker on|off
       Linux: whether it reports the containers of Docker. Off at first.
+  sentinel-agent logs allow|deny FOLDER
+      In which folders it may read log files, for checks that somebody adds in
+      Sentinel. In none at first.
   sentinel-agent run [--config FILE] [--state FOLDER]
       Works until it is stopped (Ctrl+C). This is what the service starts.
   sentinel-agent release FOLDER
@@ -43,6 +47,7 @@ fn main() -> ExitCode {
         },
         #[cfg(unix)]
         ["docker", on @ ("on" | "off")] => docker(*on == "on"),
+        ["logs", how @ ("allow" | "deny"), folder] => log_files(folder.as_ref(), *how == "allow"),
         ["setup", rest @ ..] => setup(rest),
         ["update"] => update(),
         ["release", folder] => release(folder.as_ref()),
@@ -153,6 +158,33 @@ fn docker(on: bool) -> ExitCode {
         false => ("off", "gpasswd -d sentinel-agent docker"),
     };
     println!("Containers are {word} after this:\n  sudo {change}\n  sudo systemctl restart sentinel-agent");
+    ExitCode::SUCCESS
+}
+
+fn log_files(folder: &Path, allow: bool) -> ExitCode {
+    let folder = match sentinel_agent::setup::logs(&Paths::usual(), folder, allow) {
+        Ok(folder) => folder.display().to_string(),
+        Err(e) => {
+            eprintln!("{e:#}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let (does, then) = if cfg!(windows) {
+        let then = "  Restart-Service SentinelAgent".to_owned();
+        let give = format!("  icacls \"{folder}\" /grant \"NT SERVICE\\SentinelAgent:(OI)(CI)RX\"\n");
+        (give, then)
+    } else {
+        let give = "  sudo usermod -aG adm sentinel-agent   # Debian, Ubuntu: for /var/log\n";
+        (
+            give.to_owned(),
+            "  sudo systemctl restart sentinel-agent".to_owned(),
+        )
+    };
+    if allow {
+        println!("The agent may read log files in {folder} after this:\n{does}{then}");
+    } else {
+        println!("The agent reads no log files in {folder} after this:\n{then}");
+    }
     ExitCode::SUCCESS
 }
 

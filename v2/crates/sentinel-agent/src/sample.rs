@@ -2,6 +2,7 @@
 //! each minute for the graphs. [`crate::system`] reads it.
 
 use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use sentinel_core::agent::catalog::{self, Metric};
@@ -65,6 +66,11 @@ impl Sampler {
             system: System::new(docker),
             ..Self::default()
         }
+    }
+
+    /// Where log files may be searched, and where the agent's own files are.
+    pub fn allow_logs(&self, folders: &[PathBuf], own: &Path) {
+        self.system.allow_logs(folders, own);
     }
 
     /// What a person wants checked from now on.

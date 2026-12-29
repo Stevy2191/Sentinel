@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT DISTINCT host_id AS host, params ->> 'part' AS \"part!\",\n                  coalesce(params ->> 'path', params ->> 'program') AS \"what!\" FROM services\n           WHERE kind = 'agent' AND params ->> 'part' IN ('file', 'program')\n             AND coalesce(params ->> 'path', params ->> 'program') IS NOT NULL AND state = 'enabled'\n           ORDER BY 1, 2, 3",
+  "query": "SELECT DISTINCT host_id AS host, params ->> 'part' AS \"part!\",\n                  CASE WHEN params ->> 'part' = 'log' THEN params::text\n                       ELSE coalesce(params ->> 'path', params ->> 'program') END AS \"what!\" FROM services\n           WHERE kind = 'agent' AND params ->> 'part' IN ('file', 'program', 'log')\n             AND coalesce(params ->> 'path', params ->> 'program') IS NOT NULL AND state = 'enabled'\n           ORDER BY 1, 2, 3",
   "describe": {
     "columns": [
       {
@@ -36,5 +36,5 @@
       null
     ]
   },
-  "hash": "6ff47228a571f3b97d155f12a954da5cb2a08669bf0c40c1799f525d495af785"
+  "hash": "55a477002856b716f771432aec84c1f53898be1241da9edff96536d975188ff1"
 }

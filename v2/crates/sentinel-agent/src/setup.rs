@@ -2,7 +2,7 @@
 //! installer runs it as root; so can whoever installs the package by other
 //! means.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, bail};
 use sentinel_core::agent::token::InstallToken;
@@ -14,12 +14,14 @@ use crate::identity;
 /// Writes `agent.toml` and the token. Without a token the agent keeps the
 /// server that it knows.
 pub fn setup(paths: &Paths, server: &str, token: Option<&str>, proxy: Option<&str>) -> anyhow::Result<()> {
+    let before = Config::read(&paths.config).ok();
     let wanted = Config {
         server: server.to_owned(),
         url: String::new(),
         proxy: proxy.map(str::to_owned),
         // What was turned on stays on.
-        docker: Config::read(&paths.config).is_ok_and(|c| c.docker),
+        docker: before.as_ref().is_some_and(|c| c.docker),
+        logs: before.map(|c| c.logs).unwrap_or_default(),
     };
     let config = Config::parse(&wanted.text()).map_err(anyhow::Error::msg)?;
     if let Some(token) = token {
@@ -47,6 +49,31 @@ pub fn docker(paths: &Paths, on: bool) -> anyhow::Result<()> {
     config.docker = on;
     write_config(&paths.config, &config.text())
         .with_context(|| format!("{} cannot be written; {AS_ROOT}", paths.config.display()))
+}
+
+/// Lets the agent search log files in a folder, or no longer. Gives the
+/// folder as it is written down.
+pub fn logs(paths: &Paths, folder: &Path, allow: bool) -> anyhow::Result<PathBuf> {
+    let mut config = Config::read(&paths.config)?;
+    let folder = if allow {
+        if !folder.is_dir() {
+            bail!("{} is not a folder on this server", folder.display());
+        }
+        std::path::absolute(folder)?
+    } else {
+        let folder = std::path::absolute(folder)?;
+        if !config.logs.contains(&folder) {
+            bail!("{} was not allowed", folder.display());
+        }
+        folder
+    };
+    config.logs.retain(|f| *f != folder);
+    if allow {
+        config.logs.push(folder.clone());
+    }
+    write_config(&paths.config, &config.text())
+        .with_context(|| format!("{} cannot be written; {AS_ROOT}", paths.config.display()))?;
+    Ok(folder)
 }
 
 #[cfg(unix)]
@@ -184,11 +211,18 @@ mod tests {
 
         #[cfg(unix)]
         docker(&paths, true)?;
+        assert!(logs(&paths, &dir.path().join("none"), true).is_err());
+        assert!(logs(&paths, dir.path(), false).is_err(), "it was not allowed");
+        let folder = logs(&paths, dir.path(), true)?;
+        logs(&paths, dir.path(), true)?;
         // Later, with a new address and no token.
         setup(&paths, "https://new.example.org", None, None)?;
         assert_eq!(Config::read(&paths.config)?.server, "https://new.example.org");
         #[cfg(unix)]
         assert!(Config::read(&paths.config)?.docker, "what was on stays on");
+        assert_eq!(Config::read(&paths.config)?.logs, [folder], "once");
+        logs(&paths, dir.path(), false)?;
+        assert!(Config::read(&paths.config)?.logs.is_empty());
         Ok(())
     }
 }

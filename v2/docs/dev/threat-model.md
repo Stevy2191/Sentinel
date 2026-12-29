@@ -352,6 +352,10 @@ One address without a sign-in, `POST /api/v2/agent`. Details:
   many files, how large, and the name of the newest. Never what is in a file, only what
   the agent's own account may see, and never on another server. The same person can ask
   which programs run: names, how many and their memory, never command lines.
+- A check of a log file does show lines of a file. So the agent reads only in folders that somebody allowed as root
+  on the host itself (`logs` in `agent.toml`, none at first), and the server cannot add one. Links are resolved
+  before that is decided, and the agent's own folder with its key is never allowed. Whoever can see the host in Sentinel
+  can read the lines that were found, and they go into alerts.
 - What is left: an agent on a host that was broken into can report lies about
   that host, and only that one. Whoever can push to the repository or change its
   secrets can sign a release.

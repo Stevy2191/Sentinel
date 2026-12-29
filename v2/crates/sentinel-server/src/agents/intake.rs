@@ -60,6 +60,7 @@ pub fn settings() -> Settings {
         // They come with the first waiting request.
         files: Vec::new(),
         programs: Vec::new(),
+        logs: Vec::new(),
     }
 }
 
