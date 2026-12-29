@@ -691,6 +691,10 @@ may not see is unknown: its account needs access, and its `/tmp` is one of its o
   The list on the page (`web/src/agents/watching.ts`) is `GET /hosts/{id}/offers`, and
   saving sends only what was changed. Closing the page loses nothing.
 
+- **Add a check** (`web/src/pages/AddCheck.tsx`) has a kind on the left for what works, and
+  its form. A file is a check of its own (`agents/files.ts`, `FileFields`, `FoundBox`), also in the dialog
+  that changes one. A service is an offer that is watched. "From outside" is the dialog of any other host.
+
 ## A server's own page (P5-I3)
 
 `GET /hosts/{id}/server` (`api/server_page.rs`) says who the agent is and how its

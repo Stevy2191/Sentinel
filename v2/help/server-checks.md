@@ -37,6 +37,9 @@ A check that you delete does not come back by itself.
 **Services**, then **Everything it reports** on the server's page has everything the agent reports: swap or page file, load (Linux), how
 busy each disk is, network traffic and errors, processes. **Watch** adds a check.
 
+To add a check of your own, choose **Services** on the server's page and then **Add a check**.
+It can watch a [file or folder](files-and-folders.md), or one service of the system.
+
 ## Services of the system
 
 **Services** is one check for all programs that Linux or Windows starts by itself. It warns about:

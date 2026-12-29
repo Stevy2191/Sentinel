@@ -1,12 +1,13 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { EditFileDialog } from '../agents/EditFileDialog'
 import { api, ApiError } from '../api/client'
 import { fieldError } from '../api/field-error'
 import { FormError } from '../feedback/FormError'
 import { Button, Modal, TextInput } from '../ui'
 import { SettingField } from '../inventory/SettingDialog'
 import { SETTINGS, parseSetting, settingInput } from '../inventory/settings'
-import { KINDS, SNMP_VALUE, draftToParams, isValue, kindDef, paramsToDraft, type KindDef, type ParamDraft } from './kinds'
+import { KINDS, SNMP_VALUE, draftToParams, isFile, isValue, kindDef, paramsToDraft, type KindDef, type ParamDraft } from './kinds'
 import { PushUrl } from './PushUrl'
 import type { Service } from './service'
 import { ServiceFields } from './ServiceFields'
@@ -19,7 +20,12 @@ interface ServiceDialogProps {
 }
 
 /** Adds a check to a host, or changes one. */
-export function ServiceDialog({ host, service, onClose }: ServiceDialogProps) {
+export function ServiceDialog(props: ServiceDialogProps) {
+  const { service, onClose } = props
+  return service && isFile(service) ? <EditFileDialog service={service} onClose={onClose} /> : <AnyDialog {...props} />
+}
+
+function AnyDialog({ host, service, onClose }: ServiceDialogProps) {
   const client = useQueryClient()
   const [def, setDef] = useState<KindDef | undefined>(() => service && kindDef(service.kind, service.params))
   const [name, setName] = useState(service?.name ?? '')

@@ -15,7 +15,7 @@ import { settingName } from '../inventory/settings'
 import { FrontPanel } from '../panel/FrontPanel'
 import type { ServiceStatus } from '../status/types'
 import { Time } from '../time/Time'
-import { Button, Card, cx } from '../ui'
+import { Button, Card, buttonClass, cx } from '../ui'
 import { DayGraphs } from './DayGraphs'
 import { changeLines, hostCheckText, reachBy, type ConfigChange, type Host } from './host'
 import { hostKind, isDevice } from './host-kinds'
@@ -166,14 +166,20 @@ interface ServicesTabProps {
   error: unknown
   onRetry: () => void
   onAdd?: () => void
+  /** Where checks of a server are added. */
+  addAt?: string
   /** To what else is known, beside Add service. */
   links?: ReactNode
 }
 
-export function ServicesTab({ services, error, onRetry, onAdd, links }: ServicesTabProps) {
+export function ServicesTab({ services, error, onRetry, onAdd, addAt, links }: ServicesTabProps) {
   if (!services && error) return <ErrorState error={error} what="the services" onRetry={onRetry} />
   if (!services) return <div className="h-40 animate-pulse rounded-xl bg-raised" />
-  const add = onAdd && (
+  const add = addAt ? (
+    <Link to={addAt} className={buttonClass('primary')}>
+      Add a check
+    </Link>
+  ) : onAdd && (
     <Button variant="primary" onClick={onAdd}>
       Add service
     </Button>
