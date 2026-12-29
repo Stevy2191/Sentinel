@@ -1,4 +1,4 @@
-# Sentinel 2 with Docker Compose: the server and its database.
+# Sentinel with Docker Compose: the server and its database.
 # Guide: help/install-with-docker-compose.md (also in Sentinel's Help).
 #
 # setup.sh does all of this, and HTTPS too. By hand:

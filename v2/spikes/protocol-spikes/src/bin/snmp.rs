@@ -1,4 +1,4 @@
-//! Spike: async-snmp against the snmpsim simulator (deploy/snmpsim).
+//! Spike: async-snmp against the snmpsim simulator (of Sentinel 1, since removed).
 //!
 //! Run the simulator, then: `cargo run -p protocol-spikes --bin snmp [host]`
 //! Checks v2c GET, GETBULK walk of ifTable, SNMPv3 authPriv (SHA + AES),

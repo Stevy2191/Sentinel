@@ -33,11 +33,12 @@ function Listed {
   $all = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*'
   , @($all | Where-Object { $_.PSObject.Properties['DisplayName'] -and $_.DisplayName -eq 'Sentinel Agent' })
 }
-# The agent of Sentinel 1, the way its installer left it.
+# The agent of Sentinel 1, the way its installer left it. A service that only runs stands in for it.
 function Install-Old {
   $place = "$env:ProgramFiles\SentinelAgent"
   New-Item -ItemType Directory -Force $place, "$env:ProgramData\SentinelAgent" | Out-Null
-  Copy-Item "$Folder\v1.exe" "$place\sentinel-agent.exe"
+  $stand = 'public class Old : System.ServiceProcess.ServiceBase { public static void Main() { Run(new Old()); } }'
+  Add-Type -TypeDefinition $stand -ReferencedAssemblies System.ServiceProcess -OutputType ConsoleApplication -OutputAssembly "$place\sentinel-agent.exe"
   New-Service SentinelAgent -BinaryPathName "`"$place\sentinel-agent.exe`"" -DisplayName 'Sentinel Monitoring Agent' -StartupType Automatic | Out-Null
   $settings = 'SENTINEL_URL=http://127.0.0.1:9', 'AGENT_ID=agent_trial', 'SERVER_TOKEN=srv_trial', 'SERVER_NAME=trial', 'OS_TYPE=windows'
   Set-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Services\SentinelAgent -Name Environment -Value $settings -Type MultiString

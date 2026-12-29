@@ -10,7 +10,7 @@ export function ComingSoon() {
     <>
       <PageHeader title={page?.title ?? 'Sentinel'} />
       <EmptyState title="This page is still being built" action={<Link to="/" className="text-sm text-brand hover:underline">Back to the start page</Link>}>
-        It arrives in a later build of Sentinel 2.
+        It arrives in a later build of Sentinel.
       </EmptyState>
     </>
   )
