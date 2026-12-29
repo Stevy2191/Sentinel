@@ -120,6 +120,7 @@ impl Searched {
     pub fn read(&self, at: Instant) -> (Vec<Word>, Vec<Point>) {
         let mut now = open(&self.0);
         if now.at.is_none() && !now.logs.is_empty() && now.due.is_none_or(|due| at >= due) {
+            now.due = Some(at + EVERY);
             now.at = Some((now.logs[0].path.clone(), at));
             let shared = Arc::clone(&self.0);
             let work = move || round(&shared);
@@ -204,7 +205,10 @@ fn round(shared: &Mutex<Now>) {
     let mut now = open(shared);
     now.followed = followed;
     now.at = None;
-    now.due = Some(Instant::now() + EVERY.max(began.elapsed() * REST));
+    // Unless somebody asked for the next one meanwhile.
+    if now.due.is_some() {
+        now.due = Some(Instant::now() + EVERY.max(began.elapsed() * REST));
+    }
 }
 
 /// How far it is with one path, and what it found there last.
@@ -765,6 +769,17 @@ mod tests {
         here.write("app.log", &wide)?;
         assert_eq!(here.lines(), ("there", 1));
         Ok(())
+    }
+
+    #[test]
+    fn a_wish_during_a_look_is_not_lost() {
+        let searched = Searched::default();
+        open(&searched.0).due = Some(Instant::now());
+        round(&searched.0);
+        assert!(open(&searched.0).due.is_some_and(|due| due > Instant::now()));
+        searched.hurry();
+        round(&searched.0);
+        assert_eq!(open(&searched.0).due, None);
     }
 
     #[test]
