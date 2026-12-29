@@ -8,7 +8,7 @@ import { Button, Modal, TextInput } from '../ui'
 import { SettingField } from '../inventory/SettingDialog'
 import { MEDIA_LEVELS } from '../media/levels'
 import { SETTINGS, parseSetting, settingInput } from '../inventory/settings'
-import { KINDS, SNMP_VALUE, draftToParams, isFile, isJob, isProgram, isValue, kindDef, paramsToDraft, type Kind, type KindDef, type ParamDraft } from './kinds'
+import { KINDS, SNMP_VALUE, draftToParams, isFile, isJob, isLog, isProgram, isValue, kindDef, paramsToDraft, type Kind, type KindDef, type ParamDraft } from './kinds'
 import { PushUrl } from './PushUrl'
 import type { Service } from './service'
 import { ServiceFields } from './ServiceFields'
@@ -25,7 +25,7 @@ interface ServiceDialogProps {
 /** Adds a check to a host, or changes one. */
 export function ServiceDialog(props: ServiceDialogProps) {
   const { service, onClose } = props
-  return service && (isFile(service) || isJob(service) || isProgram(service)) ? <EditOwnDialog service={service} onClose={onClose} /> : <AnyDialog {...props} />
+  return service && (isFile(service) || isJob(service) || isProgram(service) || isLog(service)) ? <EditOwnDialog service={service} onClose={onClose} /> : <AnyDialog {...props} />
 }
 
 function AnyDialog({ host, service, kind, onClose }: ServiceDialogProps) {

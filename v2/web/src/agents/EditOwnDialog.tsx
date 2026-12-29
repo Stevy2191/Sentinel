@@ -11,10 +11,12 @@ import { FoundBox } from './FoundBox'
 import { toDraft, toParams } from './files'
 import { JobFields } from './JobFields'
 import { jobParams, jobsOf, toJob } from './jobs'
+import { LogFields } from './LogFields'
+import { logParams, toLog } from './logs'
 import { ProgramFields } from './ProgramFields'
 import { programParams, toProgram } from './programs'
 
-/** Changes a check of a file, a job or a program. */
+/** Changes a check of a file, a job, a program or a log. */
 export function EditOwnDialog({ service, onClose }: { service: Service; onClose: () => void }) {
   const client = useQueryClient()
   const host = useHost(service.host_id).data?.name
@@ -22,11 +24,12 @@ export function EditOwnDialog({ service, onClose }: { service: Service; onClose:
   const [draft, setDraft] = useState(() => toDraft(service.params))
   const [job, setJob] = useState(() => toJob(service.params))
   const [program, setProgram] = useState(() => toProgram(service.params))
+  const [log, setLog] = useState(() => toLog(service.params))
   const { part } = service.params
   const isJob = part === 'job'
   const jobs = jobsOf(useDeviceValues(service.host_id, isJob).data ?? [])
   const save = useMutation({
-    mutationFn: () => api<Service>('PUT', `/services/${service.id}`, { name: name.trim(), params: isJob ? jobParams(job) : part === 'program' ? programParams(program) : toParams(draft) }),
+    mutationFn: () => api<Service>('PUT', `/services/${service.id}`, { name: name.trim(), params: isJob ? jobParams(job) : part === 'program' ? programParams(program) : part === 'log' ? logParams(log) : toParams(draft) }),
     onSuccess: async () => {
       await client.invalidateQueries()
       onClose()
@@ -61,6 +64,8 @@ export function EditOwnDialog({ service, onClose }: { service: Service; onClose:
           <JobFields {...common} jobs={jobs} draft={job} onChange={setJob} />
         ) : part === 'program' ? (
           <ProgramFields {...common} host={{ id: service.host_id, name: common.host }} draft={program} onChange={setProgram} />
+        ) : part === 'log' ? (
+          <LogFields {...common} draft={log} onChange={setLog} />
         ) : (
           <>
             <FileFields {...common} draft={draft} onChange={setDraft} />
