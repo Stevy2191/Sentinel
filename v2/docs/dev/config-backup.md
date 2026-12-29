@@ -94,6 +94,12 @@ backtracking, limited size). `config_results` has the outcome per host and rule,
 the version and the `revision` of the rule it was made for; `unchecked` finds what is out of
 date. Saving a rule waits up to 3 seconds for the results; the Copier does the rest.
 
+An EdgeSwitch's `show running-config` leaves out what is at its default, so a "must have" rule
+fails on a good one. Telnet is off by default since firmware 1.7.4 (before: on, and off
+gave `no ip telnet server enable`); the SNTP client is on with two servers of Ubiquiti. Seen
+on 1.12.2: neither has a line. Migration 0182 has the two rules look for the line that says otherwise. The lines
+it looks for follow from the defaults and were not yet seen on a device with Telnet on or SNTP off.
+
 Rules are not part of [earlier versions](config-versions.md): the audit log has
 their changes, and backups have them.
 

@@ -11,6 +11,12 @@ host's **Configuration** tab shows the lines.
 Sentinel comes with ten rules. They are only shown and make no problem until you
 choose that. Change or delete them as you like.
 
+An EdgeSwitch leaves out of its configuration what is as it came from Ubiquiti. No line about
+Telnet means it is off, and no line about `sntp` means the time comes from Ubiquiti's time
+servers. The two EdgeSwitch rules look for a line that says otherwise. Before firmware 1.7.4,
+Telnet came turned on. For such a switch, change **No Telnet (EdgeSwitch)** to **must have**
+`no ip telnet server enable`.
+
 ## Add a rule
 
 1. Choose **+ Rule** and give it a name. You need **Manage settings**.
