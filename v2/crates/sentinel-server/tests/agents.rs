@@ -1522,7 +1522,29 @@ async fn services_of_a_server_are_watched() -> Result<()> {
     assert_eq!(state(&c, "Service backup").await?, None);
 
     let path = format!("/api/v2/hosts/{host}/offers");
-    let watch = json!({"watch": [{"kind": "agent", "metric": "service_state", "instance": "backup"}]});
+    // Nobody wants to hear of it: the check leaves it out from the next report on.
+    let key = json!({"kind": "agent", "metric": "service_state", "instance": "backup"});
+    let quiet = |ignore: bool| json!({"hosts": [host], "offer": key, "ignore": ignore});
+    let decide = "/api/v2/devices/offers";
+    let r = c.send("POST", decide, Some(quiet(true))).await?;
+    assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.body);
+    let failed = with(&web, "failed, exit code 3", "backup (failed, exit code 3)")?;
+    web.say(&c, &failed).await?;
+    assert_eq!(state(&c, "Services").await?.as_deref(), Some("OK"));
+    let said: String = sqlx::query_scalar("SELECT output FROM check_status WHERE service = 'Services'")
+        .fetch_one(c.state.store.pool())
+        .await?;
+    assert_eq!(
+        said,
+        "Every monitored service runs. Not monitored: backup (failed, exit code 3)."
+    );
+    let r = c.send("POST", decide, Some(quiet(false))).await?;
+    assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.body);
+    let failed = with(&web, "failed, exit code 3", "backup (failed, exit code 3)")?;
+    web.say(&c, &failed).await?;
+    assert_eq!(state(&c, "Services").await?.as_deref(), Some("WARNING"));
+
+    let watch = json!({"watch": [key]});
     c.ok("POST", &path, Some(watch)).await?;
     let failed = with(&web, "failed, exit code 3", "backup (failed, exit code 3)")?;
     web.say(&c, &failed).await?;

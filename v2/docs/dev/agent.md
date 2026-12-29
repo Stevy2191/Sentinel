@@ -626,6 +626,10 @@ rest. One of people's own for the same system comes first.
   `devices/remember.rs`: three reports have to say the same.
 - **Services and containers** are words. `meaning` in `agents/checks.rs` says which are a problem: the
   one check for all is a warning, one for a single service is critical.
+- **Not monitored** (owner, 2026-12-29): the switch on the page ignores the offer of a `service_state`.
+  The agent does not know of it and names all in trouble in `services_trouble`, so `without` in
+  `agents/checks.rs` makes that text again from `service_state`, with the same states as the
+  agent (`failed`, `stopped`, `restarting`). A check of one service still counts.
 - **A port** (`listening_port`) is only offered. When it is missing in three reports that have other ports, its
   check is critical and not "gone": that it closed is what the check is for.
 - **"Restarted"** is a WARNING while the uptime is under 15 minutes, and its problem

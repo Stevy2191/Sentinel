@@ -32,7 +32,8 @@ Settings; other hosts have it second. Its tabs have no All data and Triggers: `?
 tab; what no check watches does not count.
 
 `StatesCard` is the list of containers and of system services: `narrowed` searches and
-filters it, and it scrolls in its own box once all are shown.
+filters it, and it scrolls in its own box once all are shown. The switches under Monitor
+(`agents/monitor.ts`, `MonitorNote.tsx`) ignore an offer; see `docs/dev/agent.md`.
 
 `service_id=0` means the host check itself. A tab of a later phase adds a
 key to `TABS` and its component; nothing else changes.

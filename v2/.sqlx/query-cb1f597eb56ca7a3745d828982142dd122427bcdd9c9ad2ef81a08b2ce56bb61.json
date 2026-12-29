@@ -1,0 +1,43 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT h.id AS host_id, h.folder_id\n         FROM device_offers o JOIN hosts h ON h.id = o.host_id\n         WHERE o.host_id <> $1 AND o.kind = $2 AND o.metric = $3 AND o.instance = $4\n           AND o.gone_at IS NULL AND o.ignored_at IS NULL\n           AND NOT EXISTS (SELECT 1 FROM services s WHERE s.host_id = o.host_id AND s.kind = o.kind\n                             AND s.params ->> 'part' = 'health' AND s.params ->> 'metric' = o.metric\n                             AND s.params ->> 'instance' = o.instance)\n         ORDER BY h.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "host_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "hosts",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "folder_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "hosts",
+            "name": "folder_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "cb1f597eb56ca7a3745d828982142dd122427bcdd9c9ad2ef81a08b2ce56bb61"
+}

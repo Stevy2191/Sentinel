@@ -237,6 +237,62 @@ pub async fn ignore(
     .await?)
 }
 
+/// The instances of a metric that nobody wants to hear of.
+pub async fn ignored(
+    conn: &mut PgConnection,
+    host: i64,
+    kind: &str,
+    metric: &str,
+) -> Result<BTreeSet<String>, StoreError> {
+    let rows = sqlx::query_scalar!(
+        "SELECT instance FROM device_offers
+         WHERE host_id = $1 AND kind = $2 AND metric = $3 AND ignored_at IS NOT NULL",
+        host,
+        kind,
+        metric
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    Ok(rows.into_iter().collect())
+}
+
+/// A host, and its folder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Elsewhere {
+    /// The host.
+    pub host_id: i64,
+    /// Its folder.
+    pub folder_id: i64,
+}
+
+/// The other hosts that offer the same, where nobody ignores it and no check
+/// is about it alone.
+pub async fn elsewhere(
+    conn: &mut PgConnection,
+    host: i64,
+    kind: &str,
+    metric: &str,
+    instance: &str,
+) -> Result<Vec<Elsewhere>, StoreError> {
+    Ok(sqlx::query_as!(
+        Elsewhere,
+        "SELECT h.id AS host_id, h.folder_id
+         FROM device_offers o JOIN hosts h ON h.id = o.host_id
+         WHERE o.host_id <> $1 AND o.kind = $2 AND o.metric = $3 AND o.instance = $4
+           AND o.gone_at IS NULL AND o.ignored_at IS NULL
+           AND NOT EXISTS (SELECT 1 FROM services s WHERE s.host_id = o.host_id AND s.kind = o.kind
+                             AND s.params ->> 'part' = 'health' AND s.params ->> 'metric' = o.metric
+                             AND s.params ->> 'instance' = o.instance)
+         ORDER BY h.id",
+        host,
+        kind,
+        metric,
+        instance
+    )
+    .fetch_all(&mut *conn)
+    .await?)
+}
+
 /// Checks of a host whose object is gone.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Gone {
