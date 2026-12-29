@@ -360,6 +360,7 @@ fn check_secrets(kind: ServiceKind, params: &Value, changes: &SecretChanges, err
             "secrets".to_owned(),
             "This kind of check has no secrets.".to_owned(),
         );
+        return;
     }
     for (field, value) in changes {
         let key = format!("secrets.{field}");
