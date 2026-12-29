@@ -183,7 +183,12 @@ test('a server is added with the agent, and chosen what to watch', async ({ page
   await page.getByRole('link', { name: 'Add a check' }).click()
   await page.getByRole('button', { name: /^Log file/ }).click()
   // The form is long, and the messages of before lie on its last button.
-  for (const old of (await page.getByRole('button', { name: 'Dismiss' }).all()).reverse()) await old.click()
+  // Some of those go by themselves meanwhile.
+  await expect(async () => {
+    const messages = page.getByRole('button', { name: 'Dismiss' })
+    if (await messages.count()) await messages.first().click({ timeout: 500 })
+    await expect(messages).toHaveCount(0, { timeout: 100 })
+  }).toPass({ timeout: 10_000 })
   await page.getByLabel('Log file on app-01').fill('/var/log/nginx/error.log')
   await page.getByLabel('Name', { exact: false }).first().fill('Web server log')
   await page.getByLabel('Warning when a line has').fill('error\ntime*out')
