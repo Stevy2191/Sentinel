@@ -4,6 +4,8 @@ import { sql } from './seed'
 import { expect, test } from './test'
 
 test('a server is added with the agent, and chosen what to watch', async ({ page }) => {
+  // It goes through all pages of a server, longer than the 20 seconds of one test.
+  test.slow()
   await page.goto('/hosts')
   await page.getByRole('link', { name: 'Add host' }).click()
   await page.getByRole('list', { name: 'What to monitor' }).getByRole('link', { name: /^Server/ }).click()
