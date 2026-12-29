@@ -309,8 +309,11 @@ impl Followed {
         let mut all = !many;
         let mut failed = "not there";
         let mut marks = Vec::new();
-        for path in paths {
-            let (mut file, head, len) = match rules.open(&path) {
+        let mut opened = Vec::new();
+        // Each finds its place before any is read: a new file would otherwise
+        // take that of one that only has another name now. The oldest first.
+        for path in paths.into_iter().rev() {
+            let (file, head, len) = match rules.open(&path) {
                 Ok(opened) => opened,
                 Err(state) => {
                     failed = state;
@@ -328,10 +331,11 @@ impl Followed {
                     ..Mark::default()
                 });
             mark.know(&path, &head);
-            // What is left of the one before comes first.
-            if mark.offset == 0 {
-                self.finish(search);
-            }
+            opened.push((file, mark));
+        }
+        // What is left of those that are gone comes first.
+        self.finish(search);
+        for (mut file, mut mark) in opened {
             match read_on(&mut file, &mut mark.offset, false, |line| search.line(line)) {
                 Ok(whole) => all &= whole,
                 Err(_) => all = false,
@@ -340,7 +344,6 @@ impl Followed {
             mark.file = Some(file);
             marks.push(mark);
         }
-        self.finish(search);
         self.marks = marks;
         match (self.marks.iter().any(|m| m.file.is_some()), all) {
             (true, true) => "there",
@@ -680,7 +683,7 @@ mod tests {
     #[test]
     fn a_log_that_is_rotated_is_read_to_its_end() -> Result {
         for name in ["app.log", "app.log*"] {
-            for restarted in [false, true] {
+            for (restarted, app_age) in [(false, 0), (false, 90), (true, 0), (true, 90)] {
                 let mut here = Here::new(name)?;
                 here.write("app.log", "start\n")?;
                 here.look();
@@ -693,9 +696,14 @@ mod tests {
                 here.write("app.log", "error 2\nerror 3")?;
                 fs::rename(here.at("app.log"), here.at("app.log.1"))?;
                 here.write("app.log", "a new one\nerror 4\n")?;
+                // Which one was written last says nothing about which is new.
+                for (file, age) in [("app.log", app_age), ("app.log.1", 60)] {
+                    let file = fs::OpenOptions::new().append(true).open(here.at(file))?;
+                    file.set_modified(SystemTime::now() - Duration::from_secs(age))?;
+                }
                 // A name of its own still waits for the end of the line.
                 let all = if name == "app.log" { 3 } else { 2 };
-                assert_eq!(here.lines(), ("there", all), "{name} {restarted}");
+                assert_eq!(here.lines(), ("there", all), "{name} {restarted} {app_age}");
                 assert_eq!(here.lines(), ("there", 0));
                 // Emptied, and written again.
                 fs::File::create(here.at("app.log"))?;

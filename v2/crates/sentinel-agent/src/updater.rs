@@ -8,7 +8,7 @@
 //! program comes back.
 #![expect(
     clippy::disallowed_types,
-    reason = "the one place of the agent that starts programs: the package manager, tar, systemctl and \
+    reason = "the place of the agent that starts programs of the system: the package manager, tar, systemctl and \
               msiexec, never with words from the server or the agent"
 )]
 

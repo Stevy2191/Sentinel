@@ -17,6 +17,7 @@
     ["scheduled-jobs", "how-to"],
     ["programs", "how-to"],
     ["log-files", "how-to"],
+    ["own-scripts", "how-to"],
     ["docker", "how-to"],
     ["agents", "how-to"],
     ["discovery", "how-to"],

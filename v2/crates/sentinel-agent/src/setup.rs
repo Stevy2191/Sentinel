@@ -154,6 +154,13 @@ mod windows {
         if let Err(e) = service::rights(crate::updater::SERVICE, &rights) {
             eprintln!("Sentinel cannot update this agent: {e}");
         }
+        // Inside the folder of the settings, with the same rights.
+        let checks = crate::scripts::folder(&crate::config::Paths::usual().config);
+        if checks.parent().is_some_and(Path::is_dir)
+            && let Err(e) = std::fs::create_dir_all(&checks)
+        {
+            eprintln!("{} cannot be made: {e}", checks.display());
+        }
     }
 
     pub fn folders(settings: &Path, state: &Path) -> anyhow::Result<()> {

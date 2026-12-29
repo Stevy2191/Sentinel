@@ -69,6 +69,7 @@ const GROUPS: Array<{ title: string; is: RegExp }> = [
   { title: 'Scheduled jobs', is: /^job_/ },
   { title: 'Programs', is: /^program_/ },
   { title: 'Log files', is: /^log_/ },
+  { title: 'Scripts', is: /^script_/ },
   { title: 'Network', is: /^network_/ },
   { title: 'Environment and parts', is: /^(temperature|fan|part_|voltage|current|humidity|watts|airflow)/ },
 ]

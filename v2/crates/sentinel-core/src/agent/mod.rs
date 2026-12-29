@@ -12,6 +12,7 @@ pub mod logs;
 pub mod messages;
 pub mod programs;
 pub mod release;
+pub mod scripts;
 pub mod token;
 
 pub use frame::{FrameError, Header, KeyPair, PublicKey, Unverified, Verified, open_answer, seal};

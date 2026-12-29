@@ -39,8 +39,8 @@ busy each disk is, network traffic and errors, processes. **Watch** adds a check
 
 To add a check of your own, choose **Services** on the server's page and then **Add a check**.
 It can watch a [file or folder](files-and-folders.md), a [scheduled job](scheduled-jobs.md),
-a [program](programs.md), a [log file](log-files.md), or
-one service of the system.
+a [program](programs.md), a [log file](log-files.md),
+one service of the system, or whatever [a script of yours](own-scripts.md) says.
 
 ## Services of the system
 

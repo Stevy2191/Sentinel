@@ -10,6 +10,7 @@ use sentinel_core::agent::messages::Settings;
 use sentinel_core::agent::programs::Running;
 
 use crate::sample::Point;
+use crate::scripts::Scripts;
 use crate::searched::Searched;
 use crate::watched::Watched;
 
@@ -123,6 +124,7 @@ pub struct System {
     watched: watch::Watch,
     files: Watched,
     logs: Searched,
+    scripts: Scripts,
     /// The processor was that busy at the last look.
     busy: bool,
 }
@@ -141,6 +143,11 @@ impl System {
     /// Where log files may be searched, and where the agent's own files are.
     pub fn allow_logs(&self, folders: &[PathBuf], own: &Path) {
         self.logs.allow(folders, own);
+    }
+
+    /// Where the scripts of this host are.
+    pub fn scripts_within(&self, folder: PathBuf) {
+        self.scripts.within(folder);
     }
 
     /// What a person wants checked from now on.
@@ -172,6 +179,7 @@ impl System {
     pub fn hurry(&mut self) {
         self.files.hurry();
         self.logs.hurry();
+        self.scripts.hurry();
         #[cfg(any(target_os = "linux", windows))]
         {
             self.services.hurry();
@@ -239,6 +247,7 @@ impl System {
             snapshot.words.extend(words);
             snapshot.levels.extend(levels);
         }
+        snapshot.words.extend(self.scripts.read(now));
         snapshot
     }
 

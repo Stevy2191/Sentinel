@@ -18,6 +18,7 @@ pub mod logs;
 pub mod machine;
 pub mod release;
 pub mod sample;
+pub mod scripts;
 mod searched;
 pub mod setup;
 pub mod status;
@@ -57,6 +58,7 @@ pub fn work(paths: &config::Paths, stop: Receiver<bool>) -> anyhow::Result<engin
     let engine = engine::Engine::new(way, me, backlog, paths.state.clone())
         .with_docker(config.docker)
         .with_logs(&config.logs)
+        .with_scripts(scripts::folder(&paths.config))
         .with_updates(std::sync::Arc::new(bring));
     let (events, inbox) = channel();
     let stops = events.clone();

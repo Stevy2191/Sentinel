@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use sentinel_core::agent::catalog::{self, Metric};
 use sentinel_core::agent::frame::Verified;
 use sentinel_core::agent::messages::{Answer, Ask, Is, Late, Pace, Refusal, Report, Taken};
+use sentinel_core::agent::scripts;
 use sentinel_store::audit::Origin;
 use sentinel_store::{Store, agents as store_agents, hosts};
 
@@ -64,11 +65,12 @@ pub struct With<'a> {
 }
 
 /// Only for what a check says; as a value it would soon be old.
-const EXPLAIN: [&str; 4] = [
+const EXPLAIN: [&str; 5] = [
     catalog::TOP_CPU.name,
     catalog::TOP_MEMORY.name,
     catalog::LOG_WARNING_LINE.name,
     catalog::LOG_CRITICAL_LINE.name,
+    catalog::SCRIPT_NUMBERS.name,
 ];
 
 /// Takes the reports of all agents. Cheap to clone.
@@ -359,6 +361,12 @@ fn readings(
         };
         let reading = match &value.is {
             Is::Number(n) if !m.text => gauge(m, &value.instance, *n),
+            Is::Text(t) if m.name == catalog::SCRIPT_NUMBERS.name => {
+                // Each becomes a series, so there is an end to new names.
+                let mut numbers = scripts::read(t);
+                numbers.retain(|n| admit(m.name, &format!("{} {}", value.instance, n.name)));
+                Reading::text(m.name, value.instance.as_str(), &scripts::write(&numbers))
+            }
             Is::Text(t) if m.text => Reading::text(m.name, value.instance.as_str(), t),
             _ => continue,
         };
