@@ -145,6 +145,7 @@ Never run npm as root. Simulated SNMP devices: `docs/dev/simulated-devices.md`.
   tab, 32 px and under), `web/public/logo-large.webp` the detailed one; the
   master is `docs/assets/sentinel-logo.svg`. Keep it our own drawing: no film art.
   The moving eyes of the sign-in page and the sidebar are made from the master too (`web/scripts/watching-eye.mjs`).
+  The home screen icons of phones too (`web/scripts/app-icons.mjs`).
   No `<use>` in the SVGs: dashboards such as Homarr strip it.
 
 ## Phases (short)

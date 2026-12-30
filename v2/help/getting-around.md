@@ -15,6 +15,13 @@ can change your roles (see [Users and roles](users-and-roles.md)).
 
 On a phone or a narrow window, open the page list with the **☰** button.
 
+## On your phone's home screen
+
+Open Sentinel in your phone's browser and choose **Add to Home screen** (in
+the browser's menu; on an iPhone under **Share**). The icon opens Sentinel in
+that browser. Android may put the browser's own small logo on its corner. An
+icon you added earlier keeps its old picture: remove it and add it again.
+
 ## The top bar
 
 - **← Back** is on every page that is not in the page list, such as a host
