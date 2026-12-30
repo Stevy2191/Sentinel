@@ -1,0 +1,32 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO overview_pages (user_id, name, shared, boxes)\n         SELECT $1, $2, $3, $4\n         WHERE (SELECT count(*) FROM overview_pages WHERE user_id = $1) < $5\n         RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "overview_pages",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Bool",
+        "Jsonb",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "3fae67dacfe9753a4437f836f2b53a704dca26bff6a8f82fb9116cd2ef0a66a4"
+}

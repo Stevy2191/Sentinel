@@ -1,19 +1,16 @@
-import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
-import { api } from '../api/client'
-import { LIVE } from '../live/live'
-import { fullTitle, type ProblemPage } from '../problems/problems'
+import { fullTitle } from '../problems/problems'
 import { Lasted } from '../time/Lasted'
 import { Time } from '../time/Time'
 import { Card, ScrollBox, cx } from '../ui'
 import { Chip } from '../ui/Chip'
+import { useFixed } from './active'
 
 /** The problems that ended last, and what fixed them. Symptoms ended with
  * their cause, and planned work is no fix. */
 export function RecentlyFixed({ site }: { site: string }) {
   const at = site && `&folder_id=${site}`
-  const path = `/problems?state=closed&symptoms=false&in_downtime=false&sort=closed&dir=desc&limit=50${at}`
-  const query = useQuery({ queryKey: ['problems', 'fixed', path], queryFn: ({ signal }) => api<ProblemPage>('GET', path, undefined, signal), meta: LIVE })
+  const query = useFixed(site)
   const rows = query.data?.items
   return (
     <Card

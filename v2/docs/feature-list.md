@@ -365,6 +365,7 @@ Built on Zabbix's notification model, which the owner named as the one to copy.
 
 | Feature | Detail | Source | Phase | Priority |
 | --- | --- | --- | --- | --- |
+| Own Overview pages | People put together their own Overview from boxes: drag, resize, share, 12 looks each for hosts and services, problems, sites, outside services, downtime, saved graphs, clock, notes. Moved up by the owner, 2026-12-30 | new | Built | Must |
 | Grid editor | Drag, resize, per-user and shared dashboards (v1 phase 4) | v1 | 9 | Must |
 | Widgets | Problems list, host/service state grid, graph (any metrics, stacked, overlay), single value, gauge, top N (ports, CPU, disk), map, site map, faceplate, BI state, SLA, clock, text, iframe, event stream, on-call | v1, Z | 9 | Must |
 | Dashboard variables | A dashboard filtered by a site, folder or host picker (Grafana-style) | new | 9 | Should |

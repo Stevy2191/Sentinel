@@ -34,6 +34,9 @@ pub struct Preferences {
     pub closed_groups: Option<Vec<String>>,
     /// The Getting started card on the Overview (shown unless `false`).
     pub getting_started: Option<bool>,
+    /// The Overview page of their own, or a shared one, that opens; `null`
+    /// is Sentinel's.
+    pub overview_page: Option<i64>,
 }
 
 /// Preferences to change. Leave one out to keep it; `null` goes back to
@@ -65,6 +68,10 @@ pub struct PreferencesChange {
     #[serde(deserialize_with = "given", skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<bool>)]
     pub getting_started: Option<Option<bool>>,
+    /// The Overview page that opens.
+    #[serde(deserialize_with = "given", skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<i64>)]
+    pub overview_page: Option<Option<i64>>,
 }
 
 /// Tells `null` (`Some(None)`) from a missing field (`None`).

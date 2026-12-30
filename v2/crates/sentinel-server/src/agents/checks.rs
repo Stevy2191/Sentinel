@@ -80,10 +80,13 @@ fn os(name: &str) -> Option<AgentOs> {
 /// The id of the profile that the host's agent gets.
 pub async fn profile(conn: &mut PgConnection, host: i64) -> Result<Option<String>, StoreError> {
     let system = store_agents::system(conn, host).await?;
+    Ok(system.and_then(|s| profile_of(&s)))
+}
+
+/// The id of the profile that agents on this system get.
+pub fn profile_of(system: &str) -> Option<String> {
     let library = profiles::current();
-    Ok(system
-        .and_then(|s| library.pick_agent(os(&s)?))
-        .map(|p| p.id.clone()))
+    library.pick_agent(os(system)?).map(|p| p.id.clone())
 }
 
 /// What a server has to watch, with how it is now. `off` are the services that

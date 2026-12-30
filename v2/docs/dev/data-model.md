@@ -140,6 +140,7 @@ every host.
 | `custom_fields`, `host_custom_fields` | What people write down about hosts ([custom-fields.md](custom-fields.md)) | Values are text; a date with a reminder also has a service of kind `date` |
 | `on_call_rotations`, `on_call_covers` | Who of a user group is on duty ([on-call.md](on-call.md)) | Ask through `on_call_turns(rotation, from, to)` |
 | `users` | Accounts | Raising `token_version` ends all of a user's sessions. There is no `is_admin`: an administrator has role 1. `preferences` is JSON checked by `accounts/preferences.rs`; only the web UI reads it |
+| `overview_pages` | [Overview pages people put together](overview-pages.md) | `boxes` is JSON: what each box shows and where, never numbers. The name is unique per person. Goes with the account |
 | `microsoft_groups`, `microsoft_group_roles`, `microsoft_group_folders`, `microsoft_group_members` | What each Entra group gives, and who was in it at their last sign-in | See [microsoft-sign-in.md](microsoft-sign-in.md) |
 | `directory_groups`, `directory_group_roles`, `directory_group_folders`, `directory_group_members`, `directory_sync` | What each group of Active Directory gives, who is in it, and how the last sync went | See [active-directory.md](active-directory.md) |
 | `password_history` | Last five password hashes | |

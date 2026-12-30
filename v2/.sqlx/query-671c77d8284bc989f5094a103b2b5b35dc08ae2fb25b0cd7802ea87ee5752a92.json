@@ -1,0 +1,83 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT p.id, p.user_id, coalesce(nullif(u.display_name, ''), u.username) AS \"owner!\", p.name, p.shared, p.boxes\n           FROM overview_pages p JOIN users u ON u.id = p.user_id\n           WHERE p.user_id = $1 OR p.shared\n           ORDER BY p.user_id <> $1, lower(p.name), p.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "overview_pages",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "user_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "overview_pages",
+            "name": "user_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "owner!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "overview_pages",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "shared",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "overview_pages",
+            "name": "shared"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "boxes",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "overview_pages",
+            "name": "boxes"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "671c77d8284bc989f5094a103b2b5b35dc08ae2fb25b0cd7802ea87ee5752a92"
+}

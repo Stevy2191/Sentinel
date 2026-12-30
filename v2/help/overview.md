@@ -48,6 +48,9 @@ How the Sentinel server itself is doing is on
 [System health](system-health.md). When it struggles, that is a problem
 like any other.
 
+Want to see other things here, or the same things in another way? Put
+together [your own Overview page](overview-pages.md).
+
 It updates by itself (see
 [Lists and live updates](lists-and-live-updates.md#live-updates)). To open
 another page first when you sign in, change **Start page** in

@@ -17,7 +17,7 @@ pub struct Reach<'a> {
     pub folder_id: Option<i64>,
 }
 
-const IN_REACH: &str = "($1::bigint[] IS NULL OR h.folder_id = ANY($1))
+pub(crate) const IN_REACH: &str = "($1::bigint[] IS NULL OR h.folder_id = ANY($1))
       AND ($2::bigint IS NULL OR h.folder_id IN (SELECT id FROM below))";
 
 async fn states(
@@ -45,10 +45,11 @@ fn planned_cause(service: &str) -> String {
 
 // Every service in reach as the totals count it: of outside services, or of
 // all other hosts.
-fn counted_services(outside: bool) -> String {
+pub(crate) fn counted_services(outside: bool) -> String {
     format!(
         "counted_services AS (
-            SELECT s.host_id, CASE WHEN h.state <> 'enabled' THEN h.state
+            SELECT s.id, s.host_id, s.name, s.kind, s.params, cs.output, (cs.status->>'last_change')::bigint AS since_s,
+                   CASE WHEN h.state <> 'enabled' THEN h.state
                                    WHEN s.state <> 'enabled' THEN s.state
                                    WHEN downtime_at(h.id, s.name, now()) IS NOT NULL THEN 'downtime'
                                    WHEN cs.state IN ('CRITICAL', 'WARNING', 'UNKNOWN') AND {} THEN 'affected'
@@ -58,6 +59,24 @@ fn counted_services(outside: bool) -> String {
             WHERE {IN_REACH} AND {OUTSIDE} = {outside}
         )",
         planned_cause("s.name")
+    )
+}
+
+// The state of host `h` as the totals count it. Needs `counted_services`, and
+// `cs`, the status of its own check.
+pub(crate) fn counted_host() -> String {
+    format!(
+        "CASE WHEN h.state <> 'enabled' THEN h.state
+              WHEN downtime_at(h.id, '', now()) IS NOT NULL THEN 'downtime'
+              WHEN h.check_mode = 'none' THEN
+                  coalesce((SELECT CASE WHEN bool_or(c.state IN ('critical', 'warning', 'unknown')) THEN 'trouble'
+                                        WHEN bool_or(c.state = 'pending') THEN 'pending' ELSE 'ok' END
+                            FROM counted_services c
+                            WHERE c.host_id = h.id AND c.state NOT IN ('paused', 'disabled')
+                            HAVING count(*) > 0), 'none')
+              WHEN cs.state = 'UNREACHABLE' AND {} THEN 'affected'
+              ELSE lower(coalesce(cs.state, 'PENDING')) END",
+        planned_cause("''")
     )
 }
 
@@ -74,20 +93,11 @@ pub async fn hosts(
 ) -> Result<Vec<(String, i64)>, StoreError> {
     let sql = format!(
         "WITH {PLACES}, {}
-         SELECT CASE WHEN h.state <> 'enabled' THEN h.state
-                     WHEN downtime_at(h.id, '', now()) IS NOT NULL THEN 'downtime'
-                     WHEN h.check_mode = 'none' THEN
-                         coalesce((SELECT CASE WHEN bool_or(c.state IN ('critical', 'warning', 'unknown')) THEN 'trouble'
-                                               WHEN bool_or(c.state = 'pending') THEN 'pending' ELSE 'ok' END
-                                   FROM counted_services c
-                                   WHERE c.host_id = h.id AND c.state NOT IN ('paused', 'disabled')
-                                   HAVING count(*) > 0), 'none')
-                     WHEN cs.state = 'UNREACHABLE' AND {} THEN 'affected'
-                     ELSE lower(coalesce(cs.state, 'PENDING')) END, count(*)
+         SELECT {}, count(*)
          FROM hosts h LEFT JOIN check_status cs ON cs.host_id = h.id AND cs.service = ''
          WHERE {IN_REACH} AND {OUTSIDE} = {outside} GROUP BY 1",
         counted_services(outside),
-        planned_cause("''")
+        counted_host()
     );
     states(conn, reach, sql).await
 }

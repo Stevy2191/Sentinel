@@ -1,31 +1,19 @@
 import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
-import { api } from '../api/client'
-import { appliesTo, type DowntimePage } from '../downtime/downtime'
+import { appliesTo } from '../downtime/downtime'
 import { DowntimeDialog } from '../downtime/DowntimeDialog'
-import { ahead, type Ahead, type Series } from '../downtime/series'
+import type { Ahead } from '../downtime/series'
 import { SeriesDialog } from '../downtime/SeriesDialog'
 import { When } from '../downtime/When'
-import { LIVE } from '../live/live'
 import { Time } from '../time/Time'
 import { Card, ScrollBox } from '../ui'
 import { Chip } from '../ui/Chip'
+import { useAhead } from './active'
 
 /** The downtime that goes on, and what comes next. */
 export function PlannedDowntime({ site }: { site: string }) {
   const [shown, setShown] = useState<Ahead['of'] | null>(null)
-  const query = useQuery({
-    queryKey: ['downtimes', 'ahead', site],
-    queryFn: async ({ signal }) => {
-      const [page, series] = await Promise.all([
-        api<DowntimePage>('GET', `/downtimes?state=active,upcoming&single=true&limit=50${site && `&folder_id=${site}`}`, undefined, signal),
-        api<Series[]>('GET', `/downtimes/series${site && `?folder_id=${site}`}`, undefined, signal),
-      ])
-      return ahead(page.items, series)
-    },
-    meta: LIVE,
-  })
+  const query = useAhead(site)
   const rows = query.data
   return (
     <Card
