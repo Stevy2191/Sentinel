@@ -83,6 +83,10 @@ good for the second step. An unfinished setup (`GET /setup` says
 - `EyeLogo` is the same eye at the top left of every page. It is there all
   day, so `calm-eye.ts` moves it 8 times a second with a timer instead of CSS
   animations, and not at all in a hidden tab. TV mode shows it still.
+- The icon on a phone's home screen comes from `public/app.webmanifest`
+  (Android) and `public/apple-touch-icon.png` (iPhone, iPad). After a logo
+  change, redraw them with `node scripts/app-icons.mjs`. `display` is
+  `browser`: the icon opens Sentinel in the browser, not as an app of its own.
 - Tokens in emailed links are after the `#`, so they never reach a server
   log; `useLinkToken` reads one and removes it from the address.
 - The QR code is drawn in the page (`uqr`, SVG): the secret never leaves it.
