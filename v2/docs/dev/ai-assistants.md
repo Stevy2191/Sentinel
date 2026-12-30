@@ -9,7 +9,7 @@ Code in `crates/sentinel-server/src/`: `api/mcp.rs` (the protocol),
 page asks). The rest: `crates/sentinel-store/src/assistants.rs`,
 `migrations/0195_assistant_proposals.sql`, `web/src/pages/Assistants.tsx`,
 `web/src/assistants/`. Tests: `tests/assistants.rs`,
-`web/e2e/assistants.changes.spec.ts`.
+`web/e2e/tokens.changes.spec.ts`.
 
 ## The connection
 
