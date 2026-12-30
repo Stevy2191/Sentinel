@@ -89,6 +89,8 @@ Some have no variable:
   `look.eye` (the living eye), under **Look** in [Settings](settings.md).
 - `assistants.enabled` (default `false`): whether
   [AI assistants](ai-assistants.md) may connect.
+- `assistants.address` (not set): where AI apps on the internet reach Sentinel,
+  if that is not the external address.
 - `maps.tiles` (`off`, `openstreetmap` or `own`), `maps.tiles_url` and
   `maps.tiles_credit`: what the [map of the sites](maps.md) stands on.
 - `maps.search` (`openstreetmap`, `off` or `own`) and `maps.search_url`: who

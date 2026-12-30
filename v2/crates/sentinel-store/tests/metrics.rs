@@ -227,6 +227,8 @@ const NO_RETENTION: &[(&str, &str)] = &[
         "a year (config_versions::purge), but the newest 50 stay",
     ),
     ("assistants", "configuration"),
+    ("assistant_codes", "removed when they run out"),
+    ("assistant_tokens", "removed when they run out"),
     (
         "assistant_proposals",
         "retention::apply: 1 year after they are decided",

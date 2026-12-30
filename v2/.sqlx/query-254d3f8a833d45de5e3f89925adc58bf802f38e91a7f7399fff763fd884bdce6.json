@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO assistant_codes (hash, assistant_id, client_hash, redirect_uri, challenge, expires_at)\n         VALUES ($1, $2, $3, $4, $5, now() + interval '5 minutes')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "Int8",
+        "Bytea",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "254d3f8a833d45de5e3f89925adc58bf802f38e91a7f7399fff763fd884bdce6"
+}

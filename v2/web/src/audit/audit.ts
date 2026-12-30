@@ -195,6 +195,8 @@ const ACTIONS: Record<string, string> = {
   'backup.restore': 'Restored a backup',
   'audit.export': 'Downloaded the audit log',
   'assistant.add': 'Connected the AI assistant',
+  'assistant.connect': 'Connected again the AI assistant',
+  'assistant.signed_out': 'Signed out the AI assistant',
   'assistant.change': 'Changed what an AI assistant may do:',
   'assistant.shut_out': 'Shut out the AI assistant',
   'assistant.let_in': 'Let in the AI assistant',

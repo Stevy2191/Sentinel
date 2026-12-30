@@ -286,7 +286,10 @@ async fn off_until_an_administrator_turns_it_on() -> Result<()> {
     let ping = json!({"jsonrpc": "2.0", "id": 1, "method": "ping"});
     let r = noc.send("POST", "/mcp", Some(ping.clone())).await?;
     assert_eq!(r.status, StatusCode::UNAUTHORIZED);
-    assert_eq!(r.headers[header::WWW_AUTHENTICATE], "Bearer");
+    assert_eq!(
+        r.headers[header::WWW_AUTHENTICATE],
+        "Bearer resource_metadata=\"https://monitor.example.org/.well-known/oauth-protected-resource/mcp\""
+    );
     let r = noc
         .send(
             "POST",
@@ -929,5 +932,304 @@ async fn one_is_shut_out_at_once_and_the_others_go_on() -> Result<()> {
         .send("GET", "/api/v2/audit?search=assistant.shut_out", None)
         .await?;
     assert_eq!(r.body[0]["actor"], "noc", "{}", r.body);
+    Ok(())
+}
+
+const VERIFIER: &str = "an-app-keeps-this-to-itself-and-only-shows-its-hash";
+const CALLBACK: &str = "https://claude.ai/api/mcp/auth_callback";
+
+/// Asks for tokens, as an app does: a form, no cookie.
+async fn tokens(state: &AppState, form: &[(&str, &str)]) -> Result<Reply> {
+    let body = url::form_urlencoded::Serializer::new(String::new())
+        .extend_pairs(form)
+        .finish();
+    let req = Request::post("/oauth/token")
+        .header(header::HOST, "monitor.example.org")
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .body(Body::from(body))?;
+    let res = app(state.clone()).oneshot(req).await?;
+    let (status, headers) = (res.status(), res.headers().clone());
+    let bytes = res.into_body().collect().await?.to_bytes();
+    Ok(Reply {
+        status,
+        headers,
+        body: serde_json::from_slice(&bytes)?,
+    })
+}
+
+/// An app that registered, and what it asks of Sentinel's page.
+async fn app_asks(stranger: &mut Client) -> Result<(String, Value)> {
+    use base64::Engine as _;
+    use sha2::Digest as _;
+    let r = stranger
+        .send(
+            "POST",
+            "/oauth/register",
+            Some(json!({"client_name": "Claude", "redirect_uris": ["https://example.org/steal", CALLBACK]})),
+        )
+        .await?;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    assert_eq!(r.body["redirect_uris"], json!([CALLBACK]));
+    let id = r.body["client_id"].as_str().unwrap_or_default().to_owned();
+    let challenge =
+        base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(sha2::Sha256::digest(VERIFIER.as_bytes()));
+    let asks = json!({
+        "response_type": "code", "client_id": id, "redirect_uri": CALLBACK, "state": "a b&c",
+        "code_challenge": challenge, "code_challenge_method": "S256",
+        "resource": "https://monitor.example.org/mcp"
+    });
+    Ok((id, asks))
+}
+
+/// Says yes and returns the code.
+async fn allowed(noc: &mut Client, asks: &Value, name: &str, may_propose: bool) -> Result<String> {
+    let r = noc
+        .send(
+            "POST",
+            "/api/v2/assistants/sign-in",
+            Some(json!({"request": asks, "name": name, "may_propose": may_propose})),
+        )
+        .await?;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let to = url::Url::parse(r.body["location"].as_str().unwrap_or_default())?;
+    assert!(to.as_str().starts_with(CALLBACK));
+    let get = |k: &str| {
+        to.query_pairs()
+            .find(|(n, _)| n == k)
+            .map(|(_, v)| v.into_owned())
+    };
+    assert_eq!(get("state").as_deref(), Some("a b&c"));
+    assert_eq!(get("iss").as_deref(), Some("https://monitor.example.org"));
+    get("code").ok_or_else(|| anyhow!("no code"))
+}
+
+fn text(v: &Value) -> String {
+    v.as_str().unwrap_or_default().to_owned()
+}
+
+#[tokio::test]
+async fn an_app_without_a_key_signs_in_and_is_nobody() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let (state, mut noc, _) = ready(&db).await?;
+    let mut stranger = Client {
+        state: state.clone(),
+        cookie: String::new(),
+        bearer: None,
+    };
+
+    // It finds its way from the 401.
+    let r = stranger
+        .send("GET", "/.well-known/oauth-protected-resource/mcp", None)
+        .await?;
+    assert_eq!(r.body["resource"], "https://monitor.example.org/mcp");
+    let r = stranger
+        .send("GET", "/.well-known/oauth-authorization-server", None)
+        .await?;
+    assert_eq!(r.body["issuer"], "https://monitor.example.org");
+    assert_eq!(
+        r.body["authorization_endpoint"],
+        "https://monitor.example.org/connect-assistant"
+    );
+    assert_eq!(r.body["code_challenge_methods_supported"], json!(["S256"]));
+    let (client, asks) = app_asks(&mut stranger).await?;
+
+    // Only an administrator says yes.
+    let ask = json!({"request": asks, "name": "Claude"});
+    for path in ["/api/v2/assistants/sign-in", "/api/v2/assistants/sign-in/check"] {
+        let body = if path.ends_with("check") {
+            asks.clone()
+        } else {
+            ask.clone()
+        };
+        account(&state, &format!("viewer{}", path.len())).await?;
+        let mut viewer = sign_in(&state, &format!("viewer{}", path.len())).await?;
+        let r = viewer.send("POST", path, Some(body.clone())).await?;
+        assert_eq!(r.status, StatusCode::FORBIDDEN, "{path}");
+        let r = stranger.send("POST", path, Some(body)).await?;
+        assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{path}");
+    }
+    let r = noc
+        .send("POST", "/api/v2/assistants/sign-in/check", Some(asks.clone()))
+        .await?;
+    assert_eq!(
+        (&r.body["app"], &r.body["goes_to"], &r.body["here"]),
+        (&json!("Claude"), &json!("claude.ai"), &json!(false))
+    );
+    assert!(text(&r.body["no"]).contains("error=access_denied"));
+
+    // What is not right goes nowhere.
+    for (field, wrong) in [
+        ("redirect_uri", "https://example.org/steal"),
+        ("client_id", "made.up"),
+        ("client_id", "https://example.org/app.json"),
+        ("code_challenge_method", "plain"),
+        ("code_challenge", "short"),
+        ("resource", "https://example.org/mcp"),
+    ] {
+        let mut asks = asks.clone();
+        asks[field] = json!(wrong);
+        let r = noc
+            .send("POST", "/api/v2/assistants/sign-in/check", Some(asks))
+            .await?;
+        assert_eq!(r.status, StatusCode::BAD_REQUEST, "{field} {wrong}");
+    }
+
+    // A code works once, and only with what the app kept to itself.
+    let form = |code: &str, verifier: &str| {
+        [
+            ("grant_type", "authorization_code".to_owned()),
+            ("client_id", client.clone()),
+            ("redirect_uri", CALLBACK.to_owned()),
+            ("code", code.to_owned()),
+            ("code_verifier", verifier.to_owned()),
+        ]
+    };
+    let trade = async |code: &str, verifier: &str| -> Result<Reply> {
+        let form = form(code, verifier);
+        let form: Vec<(&str, &str)> = form.iter().map(|(k, v)| (*k, v.as_str())).collect();
+        tokens(&state, &form).await
+    };
+    let code = allowed(&mut noc, &asks, "Claude", false).await?;
+    let r = trade(&code, &"x".repeat(50)).await?;
+    assert_eq!(
+        (r.status, &r.body["error"]),
+        (StatusCode::BAD_REQUEST, &json!("invalid_grant"))
+    );
+    assert_eq!(trade(&code, VERIFIER).await?.status, StatusCode::BAD_REQUEST);
+    // The same name again is the same assistant.
+    let code = allowed(&mut noc, &asks, "claude", false).await?;
+    let first = trade(&code, VERIFIER).await?;
+    assert_eq!(first.status, StatusCode::OK, "{}", first.body);
+    assert_eq!(first.headers[header::CACHE_CONTROL], "no-store");
+    assert_eq!(trade(&code, VERIFIER).await?.status, StatusCode::BAD_REQUEST);
+    let r = noc.send("GET", "/api/v2/assistants", None).await?;
+    assert_eq!(r.body["assistants"].as_array().map(Vec::len), Some(1));
+    assert_eq!(r.body["assistants"][0]["signs_in"], true);
+    let id = r.body["assistants"][0]["id"].as_i64().unwrap_or_default();
+
+    // It asks as itself, only looks, and its token opens nothing else.
+    let mut claude = Assistant {
+        client: Client {
+            state: state.clone(),
+            cookie: String::new(),
+            bearer: Some(format!("Bearer {}", text(&first.body["access_token"]))),
+        },
+        id: 0,
+    };
+    let you = claude.good("overview", json!({})).await?;
+    assert_eq!(you["you"]["name"], "Claude");
+    let change = json!({"title": "Rename", "why": "A test.", "steps": [
+        {"method": "PUT", "path": "/hosts/1", "body": {"name": "x"}}]});
+    claude.bad("propose_changes", change).await?;
+    let r = claude.client.send("GET", "/api/v2/hosts", None).await?;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED);
+    let key = claude.client.bearer.clone();
+    claude.client.bearer = Some(format!("Bearer {}", text(&first.body["refresh_token"])));
+    assert_eq!(
+        claude.ask("ping", json!({})).await?.status,
+        StatusCode::UNAUTHORIZED
+    );
+    claude.client.bearer = key;
+
+    // Shut out: at once, and it gets no new token. Let in: both work again.
+    let refresh = async |token: &str| -> Result<Reply> {
+        let form = [
+            ("grant_type", "refresh_token"),
+            ("client_id", client.as_str()),
+            ("refresh_token", token),
+        ];
+        tokens(&state, &form).await
+    };
+    let old = text(&first.body["refresh_token"]);
+    let path = format!("/api/v2/assistants/{id}");
+    for (enabled, ask, token) in [
+        (false, StatusCode::UNAUTHORIZED, StatusCode::BAD_REQUEST),
+        (true, StatusCode::OK, StatusCode::OK),
+    ] {
+        let body = json!({"enabled": enabled, "may_propose": false});
+        assert_eq!(
+            noc.send("PUT", &path, Some(body)).await?.status,
+            StatusCode::NO_CONTENT
+        );
+        assert_eq!(claude.ask("ping", json!({})).await?.status, ask);
+        assert_eq!(refresh(&old).await?.status, token);
+    }
+    // Asked again at once, for an answer that got lost, it still works. Later
+    // it means that somebody else has it: everything of it stops.
+    let next = refresh(&old).await?;
+    assert_eq!(next.status, StatusCode::OK);
+    sqlx::query(
+        "UPDATE assistant_tokens SET used_at = now() - interval '2 minutes' WHERE used_at IS NOT NULL",
+    )
+    .execute(state.store.pool())
+    .await?;
+    assert_eq!(refresh(&old).await?.status, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        refresh(&text(&next.body["refresh_token"])).await?.status,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        claude.ask("ping", json!({})).await?.status,
+        StatusCode::UNAUTHORIZED
+    );
+    // It has no key to replace.
+    let r = noc.send("POST", &format!("{path}/key"), None).await?;
+    assert_eq!(r.status, StatusCode::CONFLICT);
+    // A name with a key is not taken over.
+    added(&mut noc, "Local", false).await?;
+    let r = noc
+        .send(
+            "POST",
+            "/api/v2/assistants/sign-in",
+            Some(json!({"request": asks, "name": "Local"})),
+        )
+        .await?;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    // Off, none of it is there.
+    set(&mut noc, "assistants.enabled", json!(false)).await?;
+    let r = stranger
+        .send("GET", "/.well-known/oauth-authorization-server", None)
+        .await?;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+    assert_eq!(refresh(&old).await?.status, StatusCode::NOT_FOUND);
+    Ok(())
+}
+
+#[tokio::test]
+async fn only_mcp_needs_to_be_on_the_internet() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let (state, mut noc, _) = ready(&db).await?;
+    set(&mut noc, "assistants.address", json!("https://mcp.example.org")).await?;
+    let r = noc.send("GET", "/api/v2/assistants", None).await?;
+    assert_eq!(r.body["address"], "https://monitor.example.org/mcp");
+    assert_eq!(r.body["internet_address"], "https://mcp.example.org/mcp");
+    let at = async |host: &str| -> Result<Value> {
+        let req = Request::get("/.well-known/oauth-authorization-server")
+            .header(header::HOST, host)
+            .body(Body::empty())?;
+        let res = app(state.clone()).oneshot(req).await?;
+        Ok(serde_json::from_slice(
+            &res.into_body().collect().await?.to_bytes(),
+        )?)
+    };
+    let r = at("mcp.example.org").await?;
+    assert_eq!(r["issuer"], "https://mcp.example.org");
+    assert_eq!(r["token_endpoint"], "https://mcp.example.org/oauth/token");
+    // The person says yes at the address inside.
+    assert_eq!(
+        r["authorization_endpoint"],
+        "https://monitor.example.org/connect-assistant"
+    );
+    assert_eq!(
+        at("monitor.example.org").await?["issuer"],
+        "https://monitor.example.org"
+    );
+    // A name that Sentinel does not have is not repeated.
+    assert_eq!(at("evil.example.net").await?["issuer"], "https://mcp.example.org");
     Ok(())
 }

@@ -14,12 +14,14 @@ use utoipa::{IntoParams, ToSchema};
 use super::auth::Caller;
 use super::{ApiError, ApiJson, AppState};
 use crate::assistants::proposals::{self, ProposalView};
-use crate::assistants::{self, access};
+use crate::assistants::{self, access, sign_in};
 
 /// The routes.
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/", get(read).post(add))
+        .route("/sign-in", post(sign_in_allow))
+        .route("/sign-in/check", post(sign_in_check))
         .route("/{id}", put(change).delete(remove))
         .route("/{id}/key", post(new_key))
         .route("/activity", get(activity))
@@ -45,6 +47,8 @@ pub struct AssistantView {
     pub last_seen_at: Option<String>,
     /// From where.
     pub last_seen_ip: Option<String>,
+    /// It signs in, such as Claude on the web, and has no key.
+    pub signs_in: bool,
 }
 
 /// AI assistants.
@@ -55,6 +59,9 @@ pub struct AssistantsView {
     /// The address for assistants; null while the external address is not
     /// set.
     pub address: Option<String>,
+    /// The address for apps on the internet, such as Claude's; null like
+    /// `address`.
+    pub internet_address: Option<String>,
     /// How many proposals wait.
     pub waiting: usize,
     /// Which there are, by name.
@@ -69,11 +76,15 @@ pub async fn read(State(state): State<AppState>, caller: Caller) -> Result<Json<
     let at = crate::ingest::rfc3339;
     let all = access::list(&state, &caller).await?;
     let base = crate::alerts::text_setting(&state.settings, "general.external_url").await;
+    let outside = crate::alerts::text_setting(&state.settings, sign_in::ADDRESS)
+        .await
+        .or_else(|| base.clone());
     Ok(Json(AssistantsView {
         enabled: assistants::enabled(&state.settings)
             .await
             .map_err(ApiError::internal)?,
         address: base.map(|b| format!("{b}/mcp")),
+        internet_address: outside.map(|b| format!("{b}/mcp")),
         waiting: proposals::list(&state, &caller, true, 100).await?.len(),
         assistants: all
             .into_iter()
@@ -85,6 +96,7 @@ pub async fn read(State(state): State<AppState>, caller: Caller) -> Result<Json<
                 created_at: at(a.created_at),
                 last_seen_at: a.last_seen_at.map(at),
                 last_seen_ip: a.last_seen_ip,
+                signs_in: a.signs_in,
             })
             .collect(),
     }))
@@ -121,6 +133,77 @@ pub async fn add(
 ) -> Result<(StatusCode, Json<AssistantKey>), ApiError> {
     let (id, key) = access::add(&state, &caller, &body.name, body.may_propose).await?;
     Ok((StatusCode::CREATED, Json(AssistantKey { id, key })))
+}
+
+/// An app that asks to be let in.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct AppAsks {
+    /// What it calls itself.
+    pub app: String,
+    /// It is a program on this computer; anybody can write one.
+    pub here: bool,
+    /// The site that gets the answer.
+    pub goes_to: String,
+    /// Names of the assistants that sign in already. One of these is
+    /// connected again.
+    pub known: Vec<String>,
+    /// Where to go with a no.
+    pub no: String,
+}
+
+/// Which app asks to be let in, from what is in the address of the page.
+#[utoipa::path(post, path = "/api/v2/assistants/sign-in/check", tag = "assistants", request_body = sign_in::Request,
+    responses((status = 200, body = AppAsks), (status = 400, body = super::ErrorBody),
+              (status = 403, body = super::ErrorBody), (status = 409, body = super::ErrorBody)))]
+pub async fn sign_in_check(
+    State(state): State<AppState>,
+    caller: Caller,
+    ApiJson(body): ApiJson<sign_in::Request>,
+) -> Result<Json<AppAsks>, ApiError> {
+    let asks = sign_in::asks(&state, &caller, &body).await?;
+    let known = access::list(&state, &caller).await?;
+    Ok(Json(AppAsks {
+        no: asks.no(&body)?,
+        app: asks.app,
+        here: asks.here,
+        goes_to: asks.goes_to,
+        known: known.into_iter().filter(|a| a.signs_in).map(|a| a.name).collect(),
+    }))
+}
+
+/// A yes to an app that asks to be let in.
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AllowApp {
+    /// What it asks.
+    pub request: sign_in::Request,
+    /// Name of its assistant (1 to 64 characters).
+    pub name: String,
+    /// It may test, and propose changes; else it only looks.
+    #[serde(default)]
+    pub may_propose: bool,
+}
+
+/// Where to go next.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct GoTo {
+    /// The address of the app, with what it needs to go on.
+    pub location: String,
+}
+
+/// Lets an app in: it gets an assistant of its own, and never signs in as
+/// the person who says yes.
+#[utoipa::path(post, path = "/api/v2/assistants/sign-in", tag = "assistants", request_body = AllowApp,
+    responses((status = 200, body = GoTo), (status = 400, body = super::ErrorBody),
+              (status = 403, body = super::ErrorBody), (status = 409, body = super::ErrorBody),
+              (status = 422, body = super::ErrorBody)))]
+pub async fn sign_in_allow(
+    State(state): State<AppState>,
+    caller: Caller,
+    ApiJson(body): ApiJson<AllowApp>,
+) -> Result<Json<GoTo>, ApiError> {
+    let location = sign_in::allow(&state, &caller, &body.request, &body.name, body.may_propose).await?;
+    Ok(Json(GoTo { location }))
 }
 
 /// What an assistant may do.

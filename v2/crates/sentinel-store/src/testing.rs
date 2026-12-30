@@ -4,16 +4,19 @@
 use std::str::FromStr;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use sqlx::AssertSqlSafe;
 use sqlx::postgres::{PgConnectOptions, PgPool};
+use sqlx::{AssertSqlSafe, ConnectOptions, Connection};
 
 use crate::{Store, StoreError};
 
-/// A database of its own for one test. Call [`TestDb::drop_db`] at the end
-/// (a failed test leaves its database behind in the throwaway server).
+/// A database of its own for one test. It goes away at the end, or with
+/// [`TestDb::drop_db`]; a test that panics leaves it behind in the throwaway
+/// server. Each one that stays keeps a background worker of TimescaleDB busy,
+/// and without a free one, tests of what those workers do fail.
 pub struct TestDb {
     admin: PgPool,
     name: String,
+    gone: bool,
     /// The store on the new, empty database (not migrated).
     pub store: Store,
 }
@@ -47,6 +50,7 @@ impl TestDb {
         Ok(Some(Self {
             admin,
             name,
+            gone: false,
             store: Store::from_pool(pool),
         }))
     }
@@ -87,14 +91,40 @@ impl TestDb {
     }
 
     /// Drops the database.
-    pub async fn drop_db(self) -> Result<(), StoreError> {
+    pub async fn drop_db(mut self) -> Result<(), StoreError> {
+        self.gone = true;
         self.store.pool().close().await;
-        sqlx::raw_sql(AssertSqlSafe(format!(
-            r#"DROP DATABASE "{}" WITH (FORCE)"#,
-            self.name
-        )))
-        .execute(&self.admin)
-        .await?;
+        sqlx::raw_sql(AssertSqlSafe(self.drop_sql()))
+            .execute(&self.admin)
+            .await?;
         Ok(())
+    }
+
+    fn drop_sql(&self) -> String {
+        format!(r#"DROP DATABASE IF EXISTS "{}" WITH (FORCE)"#, self.name)
+    }
+}
+
+impl Drop for TestDb {
+    fn drop(&mut self) {
+        if self.gone || std::thread::panicking() {
+            return;
+        }
+        let (server, sql) = (self.admin.connect_options(), self.drop_sql());
+        // On a thread of its own: this one may be busy running the test.
+        let done = std::thread::spawn(move || {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?;
+            runtime.block_on(async {
+                let mut conn = server.connect().await?;
+                sqlx::raw_sql(AssertSqlSafe(sql)).execute(&mut conn).await?;
+                conn.close().await
+            })
+        })
+        .join();
+        if !matches!(done, Ok(Ok(()))) {
+            eprintln!("could not drop {}: {done:?}", self.name);
+        }
     }
 }

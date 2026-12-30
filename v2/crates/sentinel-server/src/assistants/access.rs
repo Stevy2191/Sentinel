@@ -17,14 +17,19 @@ use crate::api_tokens::token_hash;
 
 /// Every key starts with this, so secret scanners can spot one, and it is
 /// never taken for an API token.
-const KEY_PREFIX: &str = "sntlai_";
+pub(super) const KEY_PREFIX: &str = "sntlai_";
 /// Most assistants.
 const MOST: usize = 50;
 
 fn new_key() -> Result<String, ApiError> {
+    secret(KEY_PREFIX)
+}
+
+/// A new secret that starts with `prefix`.
+pub(super) fn secret(prefix: &str) -> Result<String, ApiError> {
     let mut bytes = [0u8; 32];
     getrandom::fill(&mut bytes).map_err(ApiError::internal)?;
-    Ok(format!("{KEY_PREFIX}{}", URL_SAFE_NO_PAD.encode(bytes)))
+    Ok(format!("{prefix}{}", URL_SAFE_NO_PAD.encode(bytes)))
 }
 
 /// Only an administrator who is here in person.
@@ -41,7 +46,7 @@ fn not_found() -> ApiError {
     ApiError::NotFound("The assistant was not found.".to_owned())
 }
 
-async fn note(
+pub(super) async fn note(
     conn: &mut PgConnection,
     caller: &Caller,
     action: &str,
@@ -87,6 +92,28 @@ pub async fn list(state: &AppState, caller: &Caller) -> Result<Vec<Assistant>, A
     store::all(&mut conn).await.map_err(ApiError::internal)
 }
 
+pub(super) fn right_name(name: &str) -> Result<&str, ApiError> {
+    let name = name.trim();
+    if !(1..=64).contains(&name.chars().count()) || name.chars().any(char::is_control) {
+        return Err(field_error("name", "Use 1 to 64 characters, such as \"Claude\"."));
+    }
+    Ok(name)
+}
+
+pub(super) fn name_taken() -> ApiError {
+    field_error("name", "An assistant has this name already.")
+}
+
+/// Refuses one more when there are too many.
+pub(super) async fn room(conn: &mut PgConnection) -> Result<(), ApiError> {
+    if store::all(conn).await.map_err(ApiError::internal)?.len() >= MOST {
+        return Err(ApiError::Conflict(format!(
+            "There are {MOST} assistants. Remove one first."
+        )));
+    }
+    Ok(())
+}
+
 /// Adds one. Returns its id and its key, which is shown this once.
 pub async fn add(
     state: &AppState,
@@ -95,21 +122,14 @@ pub async fn add(
     may_propose: bool,
 ) -> Result<(i64, String), ApiError> {
     require(caller)?;
-    let name = name.trim();
-    if !(1..=64).contains(&name.chars().count()) || name.chars().any(char::is_control) {
-        return Err(field_error("name", "Use 1 to 64 characters, such as \"Claude\"."));
-    }
+    let name = right_name(name)?;
     let key = new_key()?;
     let mut tx = state.store.pool().begin().await.map_err(ApiError::internal)?;
-    if store::all(&mut tx).await.map_err(ApiError::internal)?.len() >= MOST {
-        return Err(ApiError::Conflict(format!(
-            "There are {MOST} assistants. Remove one first."
-        )));
-    }
+    room(&mut tx).await?;
     let id = store::add(&mut tx, name, may_propose, &token_hash(&key))
         .await
         .map_err(ApiError::internal)?
-        .ok_or_else(|| field_error("name", "An assistant has this name already."))?;
+        .ok_or_else(name_taken)?;
     let detail = json!({ "name": name, "may_propose": may_propose });
     note(&mut tx, caller, "assistant.add", id, detail).await?;
     tx.commit().await.map_err(ApiError::internal)?;
@@ -165,6 +185,11 @@ pub async fn new_key_for(state: &AppState, caller: &Caller, id: i64) -> Result<S
         .await
         .map_err(ApiError::internal)?
         .ok_or_else(not_found)?;
+    if was.signs_in {
+        return Err(ApiError::Conflict(
+            "This one signs in and has no key. Connect it again in its app.".to_owned(),
+        ));
+    }
     store::new_key(&mut tx, id, &token_hash(&key))
         .await
         .map_err(ApiError::internal)?;

@@ -1,0 +1,71 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM assistant_codes WHERE hash = $1\n           RETURNING assistant_id, client_hash, redirect_uri, challenge, expires_at > now() AS \"fresh!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "assistant_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "assistant_codes",
+            "name": "assistant_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "client_hash",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "assistant_codes",
+            "name": "client_hash"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "redirect_uri",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "assistant_codes",
+            "name": "redirect_uri"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "challenge",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "assistant_codes",
+            "name": "challenge"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "fresh!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bytea"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "e945dcd25879717b34e7d7b6e1d4a24d66f46bd1b64fb337ab70ed204139e51f"
+}

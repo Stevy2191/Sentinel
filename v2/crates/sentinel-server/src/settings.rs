@@ -259,6 +259,15 @@ pub static REGISTRY: &[SettingDef] = &[
         default: no,
         secret: false,
     },
+    // Where apps on the internet reach `/mcp`, if that is not the external
+    // address: then only that needs to be published.
+    SettingDef {
+        key: "assistants.address",
+        env: None,
+        kind: Kind::Url,
+        default: null,
+        secret: false,
+    },
     SettingDef {
         key: "smtp.host",
         env: Some("SENTINEL_SMTP_HOST"),

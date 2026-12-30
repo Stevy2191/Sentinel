@@ -12,6 +12,8 @@ export interface Assistant {
   created_at: string
   last_seen_at: string | null
   last_seen_ip: string | null
+  /** Such as Claude on the web: it has no key. */
+  signs_in: boolean
 }
 
 /** `GET /assistants`. */
@@ -19,6 +21,8 @@ export interface Assistants {
   enabled: boolean
   /** Null until Sentinel knows its own address. */
   address: string | null
+  /** The same for apps on the internet. */
+  internet_address: string | null
   waiting: number
   assistants: Assistant[]
 }
@@ -136,6 +140,15 @@ export function activityText(a: Pick<Activity, 'action' | 'outcome' | 'by'>): st
 
 export type ConnectApp = 'claude-code' | 'lm-studio' | 'open-webui' | 'other'
 
+/** Apps that sign in, and get no key. */
+export type SignInApp = 'claude' | 'chatgpt'
+
+export const SIGN_IN_APPS: Array<{ value: SignInApp; label: string; steps: string }> = [
+  { value: 'claude', label: 'Claude (app, website, phone)', steps: 'In Claude: Customize > Connectors > Add custom connector. Paste this address, choose Add, then Connect.' },
+  { value: 'chatgpt', label: 'ChatGPT', steps: 'In ChatGPT, add a connector of your own with this address, and sign in with OAuth.' },
+]
+
+/** Apps that take a key. */
 export const CONNECT_APPS: Array<{ value: ConnectApp; label: string }> = [
   { value: 'claude-code', label: 'Claude Code' },
   { value: 'lm-studio', label: 'LM Studio (local models)' },

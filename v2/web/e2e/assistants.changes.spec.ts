@@ -1,5 +1,9 @@
+import { createHash } from 'node:crypto'
 import type { APIRequestContext } from '@playwright/test'
 import { expect, test } from './test'
+
+// Both turn assistants on and off.
+test.describe.configure({ mode: 'default' })
 
 /** Asks as an assistant does: only its token, no browser. */
 function assistant(request: APIRequestContext, token: string) {
@@ -24,6 +28,7 @@ test('an assistant is connected, proposes, and waits for a yes', async ({ page, 
   await page.getByRole('button', { name: 'Turn on' }).click()
 
   await page.getByRole('button', { name: '+ Connect' }).click()
+  await page.getByRole('dialog').getByLabel('App').selectOption('Claude Code')
   await page.getByRole('dialog').getByLabel('It may').selectOption('Look, test and propose')
   await page.getByRole('dialog').getByRole('button', { name: 'Connect' }).click()
   const command = await page.getByLabel('Command', { exact: true }).textContent()
@@ -83,4 +88,47 @@ test('an assistant is connected, proposes, and waits for a yes', async ({ page, 
   await expect(page.getByRole('button', { name: 'Turn on' })).toBeVisible()
   expect(await ping()).toBe(404)
   await outside.dispose()
+})
+
+test('an app without a key signs in, and is shut out', async ({ page, playwright, baseURL }) => {
+  await page.request.put('/api/v2/settings', { data: { changes: { 'assistants.enabled': true, 'assistants.address': baseURL } } })
+  const outside = await playwright.request.newContext({ baseURL, storageState: { cookies: [], origins: [] } })
+  // The app's own web server, on this computer.
+  const back = 'http://localhost:43117/callback'
+  await page.route(`${back}*`, (r) => r.fulfill({ body: 'Back in the app' }))
+  const { client_id } = (await (await outside.post('/oauth/register', { data: { client_name: 'Phone app', redirect_uris: [back] } })).json()) as { client_id: string }
+  const verifier = 'kept-by-the-app-'.repeat(4)
+  const asks = new URLSearchParams({
+    response_type: 'code',
+    client_id,
+    redirect_uri: back,
+    state: 'x',
+    code_challenge: createHash('sha256').update(verifier).digest('base64url'),
+    code_challenge_method: 'S256',
+  })
+  await page.goto(`/connect-assistant?${asks}`)
+  await expect(page.getByRole('heading', { name: 'Let Phone app in?' })).toBeVisible()
+  await expect(page.getByLabel('It may')).toHaveValue('look')
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT })
+  await page.getByRole('button', { name: 'Cancel' }).click()
+  await page.waitForURL(/error=access_denied/)
+  await page.goto(`/connect-assistant?${asks}`)
+  await page.getByRole('button', { name: 'Let it in' }).click()
+  await page.waitForURL(/code=/)
+  const code = new URL(page.url()).searchParams.get('code') ?? ''
+  const r = await outside.post('/oauth/token', { form: { grant_type: 'authorization_code', client_id, redirect_uri: back, code, code_verifier: verifier } })
+  const { access_token } = (await r.json()) as { access_token: string }
+  await assistant(outside, access_token)('overview', {})
+
+  await page.goto('/config/integrations/mcp')
+  const row = page.getByRole('listitem', { name: 'Phone app' })
+  await expect(row).toContainText('Last here')
+  await expect(row.getByRole('button', { name: /New key/ })).toHaveCount(0)
+  await row.getByRole('button', { name: 'Shut out Phone app' }).click()
+  await expect(row.getByRole('button', { name: 'Let Phone app in' })).toBeVisible()
+  expect((await outside.post('/mcp', { headers: { authorization: `Bearer ${access_token}` }, data: {} })).status()).toBe(401)
+  await row.getByRole('button', { name: 'Remove Phone app' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Remove' }).click()
+  await expect(row).toBeHidden()
+  await page.request.put('/api/v2/settings', { data: { changes: { 'assistants.enabled': false, 'assistants.address': null } } })
 })

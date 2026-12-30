@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, name, may_propose,\n                  (last_seen_at IS NULL OR last_seen_at < now() - interval '1 minute') AS \"stale!\"\n           FROM assistants WHERE key_hash = $1 AND enabled",
+  "query": "SELECT id, name, may_propose,\n                  (last_seen_at IS NULL OR last_seen_at < now() - interval '1 minute') AS \"stale!\"\n           FROM assistants\n           WHERE enabled AND (key_hash = $1 OR id = (SELECT assistant_id FROM assistant_tokens\n                                                     WHERE hash = $1 AND NOT refresh AND expires_at > now()))",
   "describe": {
     "columns": [
       {
@@ -55,5 +55,5 @@
       null
     ]
   },
-  "hash": "bd69a575332f63c0b92b4187ac1f680a3811f7bb0cbf9eebb4178fd93436ee85"
+  "hash": "71a8b853ccb23d4a3e428707f6b057bbf15067aa92973c6f2860d0f1319ea800"
 }

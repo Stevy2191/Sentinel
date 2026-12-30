@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO assistant_tokens (hash, assistant_id, client_hash, refresh, expires_at)\n         VALUES ($1, $3, $4, false, now() + interval '1 hour'),\n                ($2, $3, $4, true, now() + interval '90 days')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "Bytea",
+        "Int8",
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d762b933f1f947dc2ce482c7cee74fb9edcb8f2e3bd8350236e99e950b72ee3c"
+}

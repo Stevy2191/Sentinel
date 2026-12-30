@@ -31,6 +31,7 @@ export const router = createBrowserRouter([
         element: <SessionGate />,
         children: [
           { path: '/new-password', lazy: lazyPage(async () => (await import('../pages/RequiredPassword')).RequiredPassword) },
+          { path: '/connect-assistant', lazy: lazyPage(async () => (await import('../pages/ConnectAssistant')).ConnectAssistant) },
           { path: '/tv', errorElement: <RouteError />, lazy: lazyPage(async () => (await import('../pages/Tv')).Tv) },
           { path: '/tv/map', errorElement: <RouteError />, lazy: lazyPage(async () => (await import('../pages/TvMap')).TvMap) },
           { element: <Shell />, children: [...pages, { path: '*', element: <NotFound /> }] },

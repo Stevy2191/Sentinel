@@ -20,8 +20,8 @@ use serde_json::{Map, Value, json};
 
 use super::security::ClientInfo;
 use super::{ApiError, AppState, auth};
-use crate::assistants;
 use crate::assistants::tools::{self, Assistant};
+use crate::assistants::{self, sign_in};
 
 /// The version without sessions.
 const MODERN: &str = "2026-07-28";
@@ -95,12 +95,23 @@ async fn serve(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
+    let host = client.host.clone();
     let mut res = answer(&state, client, &headers, &body).await;
     res.headers_mut()
         .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     if res.status() == StatusCode::UNAUTHORIZED {
-        res.headers_mut()
-            .insert(header::WWW_AUTHENTICATE, HeaderValue::from_static("Bearer"));
+        // Tells an app that has no key where to sign in.
+        let how = sign_in::base_at(&state, host.as_deref())
+            .await
+            .and_then(|b| {
+                HeaderValue::from_str(&format!(
+                    "Bearer resource_metadata=\"{b}{}\"",
+                    super::oauth::RESOURCE
+                ))
+                .ok()
+            })
+            .unwrap_or(HeaderValue::from_static("Bearer"));
+        res.headers_mut().insert(header::WWW_AUTHENTICATE, how);
     }
     res
 }

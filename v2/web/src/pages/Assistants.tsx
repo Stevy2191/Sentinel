@@ -52,7 +52,7 @@ export function Assistants() {
         <MayDo />
         <Activity address={s.enabled ? address : null} />
       </div>
-      {connecting && <Connect address={address} onClose={() => setConnecting(false)} />}
+      {connecting && <Connect address={address} internet={s.internet_address} onClose={() => setConnecting(false)} />}
     </div>
   )
 }
