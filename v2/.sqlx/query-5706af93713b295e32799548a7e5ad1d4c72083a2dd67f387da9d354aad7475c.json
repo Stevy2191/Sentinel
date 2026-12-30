@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE assistant_proposals SET state = 'rejected', decided_at = now(), answer = $2, steps = NULL\n         WHERE id = $1 AND state = 'waiting'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5706af93713b295e32799548a7e5ad1d4c72083a2dd67f387da9d354aad7475c"
+}

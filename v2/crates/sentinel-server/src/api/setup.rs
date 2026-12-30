@@ -230,6 +230,7 @@ pub async fn restore_part(
 
 /// The backup to restore.
 #[derive(Debug, Deserialize, ToSchema)]
+#[schema(as = SetupRestoreRequest)]
 pub struct RestoreRequest {
     /// The complete upload.
     pub upload: String,

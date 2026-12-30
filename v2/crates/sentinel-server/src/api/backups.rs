@@ -142,6 +142,7 @@ pub struct AboutView {
 
 /// A backup that was tried.
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(as = BackupRunView)]
 pub struct RunView {
     /// `nightly`, `manual` or `update`.
     pub reason: String,

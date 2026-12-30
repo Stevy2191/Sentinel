@@ -87,6 +87,8 @@ Some have no variable:
 
 - `look.theme` (`dark`, `light` or `system`), `look.fun` (jokes), `alerts.jokes` (a funny last line in alerts, off by default) and
   `look.eye` (the living eye), under **Look** in [Settings](settings.md).
+- `assistants.enabled` (default `false`): whether
+  [AI assistants](ai-assistants.md) may connect.
 - `maps.tiles` (`off`, `openstreetmap` or `own`), `maps.tiles_url` and
   `maps.tiles_credit`: what the [map of the sites](maps.md) stands on.
 - `maps.search` (`openstreetmap`, `off` or `own`) and `maps.search_url`: who

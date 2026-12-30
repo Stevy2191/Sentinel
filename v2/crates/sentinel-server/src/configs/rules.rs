@@ -54,6 +54,7 @@ impl RuleState {
 
 /// A line that must not be there.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[schema(as = RuleFoundLine)]
 pub struct FoundLine {
     /// Its number.
     pub line: usize,
@@ -64,6 +65,7 @@ pub struct FoundLine {
 /// A rule as people write it.
 #[derive(Debug, Clone, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
+#[schema(as = ConfigRuleInput)]
 pub struct RuleInput {
     /// Name, unique.
     pub name: String,

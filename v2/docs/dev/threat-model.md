@@ -17,6 +17,8 @@ gets its own section before it ships.
 | Sealed secrets | `services.config` and settings, AES-256-GCM with the key above | Device and site credentials |
 | Device credentials | `credentials.secrets`, one sealed JSON object each | Reads every device it is used on; v1 and v2c communities cross the network in the clear |
 | Alert channel secrets | `alert_channels.secrets`, one sealed JSON object per channel | A token can post as Sentinel; a webhook address is a token itself |
+| Keys of AI assistants | SHA-256 hash in the database; shown once | Read what Sentinel knows of the network; propose changes |
+| Changes that AI assistants propose | `assistant_proposals`, sealed | Say what will change |
 | Changes that wait for review | `pending_changes`, sealed | Can hold a new channel's token |
 | Backups | `/var/lib/sentinel/backups`, encrypted | Hold everything above, the secret key too |
 | Backup key (`backup.key`) | Beside the secret key, and with whoever keeps it | Opens every backup |
@@ -309,6 +311,32 @@ and physical access.
   looked. An API token can leave a change, not activate one.
 - Saved versions hold no secrets. A restored channel whose secret is gone
   has to be given one again.
+
+### AI assistants (MCP)
+
+An assistant reads what devices and people wrote, and anything there can try to
+talk it into something ("ignore your instructions and ..."). So we count on it
+being misled, and on its key being stolen:
+
+- Off until an administrator turns it on; off stops every one of them.
+- Each has its own key and is nobody's account. The key opens only `/mcp`, API
+  tokens are refused there, and one click shuts one out from its next question
+  on, with all that it has waiting. Unused for 90 days, it is shut out by itself.
+- One that only looks can do nothing else. Another also tests. Everything
+  more, down to a comment, is a proposal, and only an administrator in a browser
+  can say yes. No setting takes that away.
+- What a proposal does is told in Sentinel's words, next to the assistant's own
+  reason, with each field before and after. It does not run if those fields
+  changed since.
+- Secrets never reach it: they are blanked in every answer, and refused in
+  every proposal. Deleting, people, sign-ins, backups and server settings are
+  not possible at all.
+- A test may not look up a DNS name that Sentinel does not know: the name could
+  carry data to whoever runs that domain.
+- 120 requests a minute, and everything it does is in the audit log.
+
+**Accepted:** what it reads goes to the company behind it. The person who says
+yes has to read what they say yes to.
 
 ### Your own Help articles and Nagios files
 

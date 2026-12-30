@@ -296,6 +296,15 @@ pub enum Via {
         /// Its scope.
         scope: TokenScope,
     },
+    /// An AI assistant, on `/mcp`.
+    Assistant {
+        /// Its id.
+        id: i64,
+        /// Its name.
+        name: String,
+        /// It may test and propose changes; else it only looks.
+        may_propose: bool,
+    },
 }
 
 /// A signed-in user (a session as [`CurrentUser`], or an API token) with
@@ -395,7 +404,7 @@ impl Caller {
     pub fn require_person(&self) -> Result<(), ApiError> {
         match self.via {
             Via::Session { .. } => Ok(()),
-            Via::Token { .. } => Err(ApiError::Forbidden),
+            Via::Token { .. } | Via::Assistant { .. } => Err(ApiError::Forbidden),
         }
     }
 
@@ -408,6 +417,11 @@ impl Caller {
                 id: Some(*id),
                 name: format!("{} (token {name})", self.user.username),
             },
+            Via::Assistant { id, name, .. } => Actor {
+                kind: ActorKind::Assistant,
+                id: Some(*id),
+                name: name.clone(),
+            },
         }
     }
 
@@ -415,6 +429,45 @@ impl Caller {
     pub fn origin(&self) -> Origin {
         self.client.audit_origin()
     }
+}
+
+/// Makes a request count as this caller's, whatever its headers say. For
+/// requests that Sentinel makes to its own API (`crate::assistants`).
+#[derive(Debug, Clone)]
+pub(crate) struct ActAs(pub(crate) Caller);
+
+/// The AI assistant that asks, from its key. It is nobody's account: the
+/// "user" is a stand-in with its name and no id.
+pub(super) async fn assistant(
+    state: &AppState,
+    headers: &HeaderMap,
+    client: ClientInfo,
+) -> Result<Caller, ApiError> {
+    let key = bearer_token(headers)?.ok_or(ApiError::Unauthorized)?;
+    let (id, name, may_propose) = crate::assistants::access::find(state, key, client.ip)
+        .await?
+        .ok_or(ApiError::Unauthorized)?;
+    Ok(Caller {
+        user: User {
+            id: 0,
+            username: name.clone(),
+            display_name: name.clone(),
+            email: None,
+            source: "assistant".to_owned(),
+            must_change_password: false,
+            disabled: false,
+            token_version: 0,
+            second_step_required: false,
+        },
+        via: Via::Assistant {
+            id,
+            name,
+            may_propose,
+        },
+        client,
+        access: Access::assistant(),
+        review: false,
+    })
 }
 
 fn wants_review(headers: &HeaderMap) -> bool {
@@ -445,6 +498,11 @@ where
 
     async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
         let app = AppState::from_ref(state);
+        // Sentinel itself asks, for somebody who is known already. No
+        // request from outside can carry this.
+        if let Some(ActAs(caller)) = parts.extensions.get::<ActAs>() {
+            return Ok(caller.clone());
+        }
         // A request with an Authorization header is judged by it alone,
         // never by a cookie sent alongside.
         if let Some(token) = bearer_token(&parts.headers)? {
@@ -961,7 +1019,7 @@ impl MfaCodeRequest {
     }
 }
 
-pub(super) fn field_error(name: &str, message: &str) -> ApiError {
+pub(crate) fn field_error(name: &str, message: &str) -> ApiError {
     ApiError::Validation([(name.to_owned(), message.to_owned())].into_iter().collect())
 }
 

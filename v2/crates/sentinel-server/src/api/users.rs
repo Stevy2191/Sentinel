@@ -106,6 +106,7 @@ pub struct PermissionView {
 
 /// A role's editable fields.
 #[derive(Debug, Deserialize, ToSchema)]
+#[schema(as = UserRoleRequest)]
 pub struct RoleRequest {
     /// Name (1 to 64 characters; unique, any case).
     pub name: String,

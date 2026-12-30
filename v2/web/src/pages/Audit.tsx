@@ -110,6 +110,7 @@ export function Audit() {
                     <>
                       {e.actor}
                       {e.actor_kind === 'api_token' && <span className="text-muted"> (token)</span>}
+                      {e.actor_kind === 'assistant' && <span className="text-muted"> (AI)</span>}
                     </>
                   )
                   return (

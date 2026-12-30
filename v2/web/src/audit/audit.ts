@@ -194,6 +194,18 @@ const ACTIONS: Record<string, string> = {
   'backup.restore_started': 'Started restoring a backup',
   'backup.restore': 'Restored a backup',
   'audit.export': 'Downloaded the audit log',
+  'assistant.add': 'Connected the AI assistant',
+  'assistant.change': 'Changed what an AI assistant may do:',
+  'assistant.shut_out': 'Shut out the AI assistant',
+  'assistant.let_in': 'Let in the AI assistant',
+  'assistant.new_key': 'Gave a new key to the AI assistant',
+  'assistant.remove': 'Removed the AI assistant',
+  'assistant.read': 'Looked at',
+  'assistant.test': 'Tested',
+  'assistant.propose': 'Proposed',
+  'assistant.refused': 'Was refused',
+  'assistant.approve': 'Said yes to an AI assistant:',
+  'assistant.reject': 'Said no to an AI assistant:',
   'pending_change.add': 'Left a change for review',
   'pending_change.activate': 'Activated changes',
   'pending_change.discard': 'Discarded a change',
@@ -251,6 +263,7 @@ export function objectText(e: AuditEntry): string {
     const n = Array.isArray(e.detail?.problems) ? e.detail.problems.length : 0
     return e.detail?.about ? String(e.detail.about) : `${n} problems`
   }
+  if (e.action.startsWith('assistant.')) return String(e.detail?.title ?? e.detail?.request ?? e.detail?.name ?? '—')
   if (e.target_id === 'built-ins') return 'Built-in tags'
   if (e.target_name) return e.target_name
   if (!e.target_type) return '—'

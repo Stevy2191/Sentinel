@@ -12,7 +12,7 @@ pub struct NewRun<'a> {
     /// `ping`, `mtr`, `traceroute`, `dns`, `ports` or `certificate`.
     pub tool: &'a str,
     /// Who started it.
-    pub user_id: i64,
+    pub user_id: Option<i64>,
     /// Their name.
     pub user_name: &'a str,
     /// As it was typed.

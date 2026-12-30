@@ -37,6 +37,8 @@ pub enum ActorKind {
     ApiToken,
     /// A monitoring agent.
     Agent,
+    /// An AI assistant.
+    Assistant,
 }
 
 /// The actor of an audited action.

@@ -34,6 +34,7 @@ const YOUNG: i64 = 3600;
 /// How far an update is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
+#[schema(as = UpdateStep)]
 pub enum Step {
     /// The backup is being made.
     BackingUp,

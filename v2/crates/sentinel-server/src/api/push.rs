@@ -27,6 +27,7 @@ pub fn routes() -> Router<AppState> {
 
 /// The answer to a ping.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+#[schema(as = PushAnswer)]
 pub struct PingAnswer {
     /// The ping was recorded.
     pub recorded: bool,

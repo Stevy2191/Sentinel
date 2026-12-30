@@ -5,6 +5,8 @@ import { usedFor } from '../alerts/channels'
 import { useChannels } from '../alerts/media'
 import { TestChannel } from '../alerts/TestChannel'
 import { PageHeader } from '../app/PageHeader'
+import { useAssistants } from '../assistants/assistants'
+import { useMe } from '../auth/session'
 import { ErrorState } from '../feedback/ErrorState'
 import { deskState, useDesk } from '../tickets/desk'
 import { buttonClass } from '../ui'
@@ -17,6 +19,7 @@ const CHANNELS = '/config/integrations/channels'
 export function Integrations() {
   const channels = useChannels()
   const actions = useActions()
+  const me = useMe()
   return (
     <div className="space-y-5">
       <PageHeader title="Integrations" />
@@ -67,6 +70,7 @@ export function Integrations() {
         </section>
       )}
       <ServiceDesk />
+      {me.access.admin && <Assistants />}
       <WebhooksSection />
     </div>
   )
@@ -88,6 +92,22 @@ function ServiceDesk() {
       )}
       <Link to="/config/integrations/zoho-desk" className={buttonClass('secondary')}>
         {desk.data?.connected ? 'Settings' : 'Set up'}
+      </Link>
+    </section>
+  )
+}
+
+function Assistants() {
+  const { data } = useAssistants()
+  return (
+    <section aria-labelledby="assistants" className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-surface px-5 py-4 text-sm">
+      <h2 id="assistants" className="flex-1 text-lg font-semibold">
+        AI assistants
+      </h2>
+      {data && data.waiting > 0 && <Chip kind="warn">{data.waiting} waiting for your yes</Chip>}
+      {data && <Chip kind={data.enabled ? 'ok' : 'plain'}>{data.enabled ? 'On' : 'Off'}</Chip>}
+      <Link to="/config/integrations/mcp" className={buttonClass('secondary')}>
+        Open
       </Link>
     </section>
   )

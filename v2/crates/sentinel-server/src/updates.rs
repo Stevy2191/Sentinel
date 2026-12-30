@@ -86,6 +86,7 @@ pub struct Newer {
 
 /// What the last look found.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, ToSchema)]
+#[schema(as = UpdateFound)]
 pub struct Found {
     /// When (RFC 3339); `None` before the first.
     pub checked_at: Option<String>,

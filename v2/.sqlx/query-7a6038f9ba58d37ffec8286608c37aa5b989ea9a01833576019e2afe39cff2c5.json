@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE assistants SET last_seen_at = now(), last_seen_ip = $2 WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Inet"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7a6038f9ba58d37ffec8286608c37aa5b989ea9a01833576019e2afe39cff2c5"
+}
