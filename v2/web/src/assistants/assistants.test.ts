@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { activityText, fieldLines, valueText } from './assistants'
+import { activityText, CONNECT_APPS, fieldLines, howToConnect, valueText } from './assistants'
 
 test('only what changes inside an object is a line', () => {
   expect(fieldLines([{ field: 'params', before: { port: 80, tls: false }, after: { port: 443, tls: false } }])).toEqual([{ field: 'port', before: 80, after: 443 }])
@@ -26,4 +26,16 @@ test('what an assistant did, and how it went', () => {
   expect(activityText({ action: 'assistant.read', outcome: 'success', by: 'Claude' })).toBe('Looked')
   expect(activityText({ action: 'assistant.approve', outcome: 'failure', by: 'alex' })).toBe('alex said yes, failed')
   expect(activityText({ action: 'assistant.refused', outcome: 'denied', by: 'Claude' })).toBe('Refused')
+})
+
+test('each app gets the address and the key in its own form', () => {
+  const [address, key] = ['https://monitor.example.org/mcp', 'sntlai_x']
+  for (const { value } of CONNECT_APPS) {
+    const how = howToConnect(value, address, key)
+    expect(how.text).toContain(key)
+    expect(how.text + how.steps).toContain(address)
+  }
+  expect(JSON.parse(howToConnect('lm-studio', address, key).text)).toEqual({
+    mcpServers: { sentinel: { url: address, headers: { Authorization: 'Bearer sntlai_x' } } },
+  })
 })

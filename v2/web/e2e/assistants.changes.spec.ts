@@ -29,6 +29,8 @@ test('an assistant is connected, proposes, and waits for a yes', async ({ page, 
   const command = await page.getByLabel('Command', { exact: true }).textContent()
   expect(command).toContain('claude mcp add --transport http sentinel ')
   const token = /Bearer (\S+?)"/.exec(command ?? '')?.[1] ?? ''
+  await page.getByLabel('App', { exact: true }).selectOption('LM Studio (local models)')
+  await expect(page.getByLabel('mcp.json', { exact: true })).toContainText(`"Authorization": "Bearer ${token}"`)
   await page.getByRole('button', { name: 'I saved it' }).click()
 
   // Without the cookies of the browser.

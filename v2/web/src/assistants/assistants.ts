@@ -133,3 +133,38 @@ export function activityText(a: Pick<Activity, 'action' | 'outcome' | 'by'>): st
   const done = word.startsWith('said') ? `${a.by} ${word}` : word
   return a.outcome === 'success' || a.action === 'assistant.refused' ? done : `${done}, ${a.outcome === 'denied' ? 'refused' : 'failed'}`
 }
+
+export type ConnectApp = 'claude-code' | 'lm-studio' | 'open-webui' | 'other'
+
+export const CONNECT_APPS: Array<{ value: ConnectApp; label: string }> = [
+  { value: 'claude-code', label: 'Claude Code' },
+  { value: 'lm-studio', label: 'LM Studio (local models)' },
+  { value: 'open-webui', label: 'Open WebUI (local models, Ollama)' },
+  { value: 'other', label: 'Another app' },
+]
+
+/** What to copy into an app, and where it goes. */
+export function howToConnect(app: ConnectApp, address: string, key: string): { label: string; text: string; steps: string } {
+  switch (app) {
+    case 'claude-code':
+      return {
+        label: 'Command',
+        text: `claude mcp add --transport http sentinel ${address} --header "Authorization: Bearer ${key}"`,
+        steps: 'Run this on your computer.',
+      }
+    case 'lm-studio':
+      return {
+        label: 'mcp.json',
+        text: JSON.stringify({ mcpServers: { sentinel: { url: address, headers: { Authorization: `Bearer ${key}` } } } }, null, 2),
+        steps: 'In LM Studio: Program > Install > Edit mcp.json. If other servers are in it, add only the "sentinel" part.',
+      }
+    case 'open-webui':
+      return {
+        label: 'Key',
+        text: key,
+        steps: `In Open WebUI: Settings > Integrations > Connectors > + > MCP. URL: ${address}. Auth: Bearer, with this key.`,
+      }
+    case 'other':
+      return { label: 'Header', text: `Authorization: Bearer ${key}`, steps: `The app needs this header and the address ${address} (MCP, streamable HTTP).` }
+  }
+}
