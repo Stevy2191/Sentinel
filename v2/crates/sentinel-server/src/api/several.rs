@@ -10,7 +10,7 @@ use axum::extract::State;
 use axum::routing::post;
 use axum::{Json, Router};
 use sentinel_store::audit::{AuditEvent, Outcome};
-use sentinel_store::discovery as store;
+use sentinel_store::{StoreError, discovery as store};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::PgConnection;
@@ -22,7 +22,7 @@ use super::devices::{DeviceFacts, ProfileName, to_try};
 use super::found::{Names, in_words, named, refused};
 use super::hosts::NewHostRequest;
 use super::{ApiError, ApiJson, AppState};
-use crate::access::Permission;
+use crate::access::{Permission, Scope};
 use crate::credentials::{self, Named};
 use crate::discovery::inbox::{FoundCheck, name_of};
 use crate::discovery::probe::Task;
@@ -77,12 +77,12 @@ pub struct ListedHost {
     pub error: Option<String>,
 }
 
-/// Folders that the caller sees, by what people call them: the path, or the
+/// Folders in the scope, by what people call them: the path, or the
 /// name when only one has it.
-fn by_name(names: &Names, caller: &Caller) -> HashMap<String, Option<i64>> {
+fn by_name(names: &Names, scope: &Scope) -> HashMap<String, Option<i64>> {
     let mut out: HashMap<String, Option<i64>> = HashMap::new();
     for (id, path) in &names.folders {
-        if !caller.access.scope.sees_folder(*id) {
+        if !scope.sees_folder(*id) {
             continue;
         }
         let last = path.rsplit(" / ").next().unwrap_or(path);
@@ -94,7 +94,7 @@ fn by_name(names: &Names, caller: &Caller) -> HashMap<String, Option<i64>> {
     }
     // A full path is never in doubt.
     for (id, path) in &names.folders {
-        if caller.access.scope.sees_folder(*id) {
+        if scope.sees_folder(*id) {
             out.insert(path.to_lowercase(), Some(*id));
         }
     }
@@ -121,19 +121,22 @@ pub async fn read(
     caller.require(Permission::InventoryEdit)?;
     let lines = several::read(&body.text).map_err(|why| field_error("text", &why))?;
     let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
-    let names = Names::load(&mut conn).await.map_err(ApiError::internal)?;
-    let sites = store::site_networks(&mut conn)
-        .await
-        .map_err(ApiError::internal)?;
-    let addresses = store::host_addresses(&mut conn)
-        .await
-        .map_err(ApiError::internal)?;
-    let hosts = sentinel_store::hosts::list(&mut conn)
-        .await
-        .map_err(ApiError::internal)?;
-    drop(conn);
-    let scope = &caller.access.scope;
-    let folders = by_name(&names, &caller);
+    let out = place(&mut conn, &caller.access.scope, lines).await;
+    Ok(Json(out.map_err(ApiError::internal)?))
+}
+
+/// Finds what the lines of a list speak of: the site, and the host that is
+/// here already.
+pub(crate) async fn place(
+    conn: &mut PgConnection,
+    scope: &Scope,
+    lines: Vec<several::Line>,
+) -> Result<Vec<ListedHost>, StoreError> {
+    let names = Names::load(&mut *conn).await?;
+    let sites = store::site_networks(&mut *conn).await?;
+    let addresses = store::host_addresses(&mut *conn).await?;
+    let hosts = sentinel_store::hosts::list(&mut *conn).await?;
+    let folders = by_name(&names, scope);
     let mut known: HashMap<String, usize> = HashMap::new();
     for (n, h) in hosts.iter().enumerate() {
         for text in [Some(&h.name), h.dns_name.as_ref()].into_iter().flatten() {
@@ -201,7 +204,7 @@ pub async fn read(
             }
         })
         .collect();
-    Ok(Json(out))
+    Ok(out)
 }
 
 /// One device to look at.

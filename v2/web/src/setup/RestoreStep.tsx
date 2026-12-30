@@ -80,7 +80,7 @@ export function RestoreStep({ onBack }: { onBack: () => void }) {
         value={code}
         onChange={(e) => setCode(e.target.value)}
         error={wrong('code')}
-        help="It’s in the server’s log (look for setup_code), or run: sentinel-server setup-code"
+        help="It’s in the server’s log (look for setup_code), or run: sentinel setup-code"
       />
       <label className="block space-y-1.5 text-sm">
         <span className="font-medium">

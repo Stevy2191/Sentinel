@@ -43,6 +43,11 @@ impl Csv {
         self.0.push('"');
     }
 
+    /// The file.
+    pub fn into_text(self) -> String {
+        self.0
+    }
+
     /// The answer to a download. `name` is a fixed file name.
     pub fn download(self, name: &'static str) -> Response {
         let mut res = self.0.into_response();

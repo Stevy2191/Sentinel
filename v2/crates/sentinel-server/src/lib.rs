@@ -9,6 +9,7 @@ pub mod api;
 pub mod api_tokens;
 pub mod backups;
 pub mod bulk;
+pub mod command;
 pub mod config;
 pub mod configs;
 pub mod connections;

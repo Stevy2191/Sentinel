@@ -50,7 +50,7 @@ The owner answered the first seven questions on 9 December 2026 and settled D14 
 | D8 | Templates | No template-first workflow. Device profiles are applied automatically and stay in the background; you pick checks when adding a device. Editing profiles is an advanced page most users never open | Decided from the owner's answers |
 | D9 | NetFlow | NetFlow v5/v9, IPFIX and sFlow collection with LibreNMS-style top talkers ships in v2.0 | Decided from the owner's answers |
 | D10 | Database | PostgreSQL + TimescaleDB, not the Rust draft's SQLite: 150,000 series need compression and continuous aggregates | Decided in this plan |
-| D11 | Upgrade path | v2 migrates an existing v1 database (devices, ports, sites, monitors, incidents, users, channels, dashboards) | Guess |
+| D11 | Upgrade path | v2 migrates an existing v1 database (devices, ports, sites, monitors, incidents, users, channels, dashboards). Dropped: nothing moves from v1 (owner, 2026-12-28) | Dropped |
 | D12 | Repo | Same public repo; v2 was built on a `v2` branch in a Cargo workspace and became `main` on 2026-12-28 (owner), before phase 4 was finished | Confirmed |
 | D13 | Config as code | Everything editable in the UI; folders, rules, profiles and alert actions also export and import as YAML | Decided in this plan |
 | D14 | Hypervisors | Agentless over each platform's API: Nutanix AHV and Proxmox VE are Must; VMware and Hyper-V Should. All in phase 5 | Confirmed |
@@ -307,6 +307,8 @@ UniFi controller; media servers, game servers and media automation ([plan](plans
 ## Migration, testing and risks
 
 ### Migration from v1
+
+Dropped (owner, 2026-12-28): Sentinel 1 is gone and nothing moves from it. It was to be:
 
 - A `sentinel migrate-v1` command reads a v1 database (or a v1 backup file) and writes v2 objects. It runs on a copy first and prints a report of every object mapped, merged or skipped.
 - Mapping: uptime monitors → hosts with HTTP/TCP/ping/DNS/TLS services; servers → hosts with an agent; network devices → hosts with the matching template; ports → interface services (keeping roles, descriptions and alert settings); sites and site profiles → site folders; incidents → closed problems; channels → channels plus one alert rule reproducing each monitor's old routing; dashboards, reports, faceplate layouts, site maps → the same objects on new ids.

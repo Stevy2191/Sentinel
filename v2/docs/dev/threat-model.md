@@ -391,6 +391,9 @@ One address without a sign-in, `POST /api/v2/agent`. Details:
   key can make one that a restore accepts. The key is shown on the server's
   command line only: an administrator in the browser cannot turn a backup
   into the passwords in it.
+- The [`sentinel` command](command-line.md) asks for no sign-in: whoever can start it on
+  the server can read the database and its key anyway. What it changes is in the audit log.
+  A password it sets is random, works once and is only printed.
 - A restore only takes a file that opens with a key; the key is checked before anything of
   it reaches the database. It is made beside the database in use. Restoring and
   downloading take an administrator.

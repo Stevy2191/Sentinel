@@ -113,6 +113,7 @@ const ACTIONS: Record<string, string> = {
   'hosts.clone': 'Cloned a host',
   'hosts.bulk_edit': 'Changed several hosts',
   'hosts.nagios_import': 'Imported from Nagios',
+  'hosts.export': 'Exported hosts',
   'host_bulk_edit.update': 'Changed several hosts',
   'labels.host.set': 'Set labels',
   'custom_fields.host.set': 'Filled in custom fields',
