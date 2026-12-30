@@ -111,6 +111,12 @@ and physical access.
   tenant and audience checked; people matched by tenant and object id,
   never by name or email; only listed groups get in; 12-hour sessions; at
   least one local administrator stays.
+- Active Directory (`active-directory.md`): LDAPS with the certificate checked, an account that
+  only reads, no built-in administrator groups; an empty password never reaches the server;
+  only people in listed groups have a password tried, and Sentinel stops before the domain locks
+  them; Sentinel's own second step always; someone turned off there is out within 15 minutes.
+- Local accounts can be limited to networks, and the other administrators hear of each sign-in
+  of one.
 - Session cookie: random 256-bit token, `HttpOnly; SameSite=Strict`,
   `__Host-` prefix and `Secure` over HTTPS; 30 days sliding, idle timeout
   (`security.session_idle_minutes`, default 8 h); sign-out everywhere and

@@ -25,6 +25,7 @@ use sentinel_server::api::security::default_trusted_proxies;
 use sentinel_server::secrets::{KeyRing, SecretKey};
 use sentinel_server::settings::{SettingDef, Settings};
 use sentinel_server::{AppState, app};
+use sentinel_simdevice::directory::{self, serve_directory};
 use sentinel_store::audit::{Actor, Origin};
 use sentinel_store::testing::TestDb;
 use serde_json::{Value, json};
@@ -709,7 +710,7 @@ async fn administrators_set_it_up_and_try_it() -> Result<()> {
         r.body,
         json!({"result": "test", "username": "alex@example.org", "name": "Alex Moss",
                "email": "alex@example.org", "groups": [NETWORK, ADMINS], "too_many_groups": false,
-               "matched": [format!("g {NETWORK}")], "second_step": true})
+               "matched": [format!("g {NETWORK}")], "second_step": true, "windows_known": null})
     );
     assert_eq!(count(&db, "SELECT count(*) FROM users").await?, 1);
     // Here the reason is told, without the secret.
@@ -811,6 +812,134 @@ async fn administrators_set_it_up_and_try_it() -> Result<()> {
     )
     .await?;
     assert_eq!(roles, 0, "without a role, tokens are refused");
+    db.drop_db().await?;
+    Ok(())
+}
+
+/// Someone in Active Directory who also signs in with Microsoft is one
+/// person, with what Active Directory gives.
+#[tokio::test]
+async fn one_person_in_both() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let w = World::new(&db).await?;
+    let mut admin = w.admin().await?;
+    let ad = serve_directory(directory::World::example()).await?;
+    let password = json!("look-only");
+    let changes = json!({
+        "directory.enabled": true, "directory.servers": ad.server, "directory.ca": ad.ca,
+        "directory.account": "svc-sentinel", "directory.password": password,
+    });
+    let r = admin
+        .send(Method::PUT, "/api/v2/settings", Some(json!({"changes": changes})))
+        .await?;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let sid = |account: &str| ad.world().of(account).sid_text();
+    let sync = async |admin: &mut Browser| -> Result<()> {
+        let r = admin
+            .send(Method::POST, "/api/v2/auth/directory/sync", None)
+            .await?;
+        assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.body);
+        Ok(())
+    };
+    let user = async |id: i64| -> Result<(String, Option<String>, bool)> {
+        Ok(
+            sqlx::query_as("SELECT source, microsoft_id, disabled FROM users WHERE id = $1")
+                .bind(id)
+                .fetch_one(db.store.pool())
+                .await?,
+        )
+    };
+
+    // Jordan came in with Microsoft before Active Directory was used.
+    w.group(&mut admin, NETWORK, &[1], &[]).await?;
+    let jordan = json!({"onprem_sid": sid("jrivera"), "preferred_username": "jrivera@example.org"});
+    let mut b = w.browser();
+    let r = w.trip(&mut b, "sign-in", jordan.clone()).await?;
+    assert_eq!(r.body["user"]["source"], "entra", "{}", r.body);
+    let id = r.body["user"]["id"].as_i64().context("id")?;
+
+    // The next sync knows them: the same account, with the roles of the
+    // Active Directory group alone.
+    let guid = ad.world().of("Sentinel-Network").guid;
+    let r = admin
+        .post(
+            "/api/v2/auth/directory/groups",
+            json!({"guid": guid, "role_ids": [OPERATOR]}),
+        )
+        .await?;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    sync(&mut admin).await?;
+    let (source, there, _) = user(id).await?;
+    assert_eq!(source, "ad");
+    assert_eq!(there, Some(format!("{TENANT}/{ALEX}")));
+    let r = w.trip(&mut b, "sign-in", jordan.clone()).await?;
+    assert_eq!(r.body["user"]["id"], id, "{}", r.body);
+    let me = b.get("/api/v2/auth/me").await?.body;
+    assert_eq!(
+        (&me["access"]["roles"][0]["id"], &me["access"]["admin"]),
+        (&json!(OPERATOR), &json!(false))
+    );
+    // Known by their id at Microsoft too, when it does not say the SID.
+    let r = w.trip(&mut b, "sign-in", json!({})).await?;
+    assert_eq!(r.body["user"]["id"], id);
+
+    // Their Windows password alone would let someone else set up a second
+    // step in their name.
+    let sign_in = json!({"username": "jrivera", "password": "jrivera-password"});
+    let mut p = w.browser();
+    let r = p.post("/api/v2/auth/sign-in", sign_in.clone()).await?;
+    assert_eq!(r.code(), "sign_in_refused", "{}", r.body);
+    assert!(r.message().contains("Sign in with Microsoft"));
+    sqlx::query("INSERT INTO passkeys (user_id, cred_id, name, credential) VALUES ($1, 'x', 'Laptop', '{}')")
+        .bind(id)
+        .execute(db.store.pool())
+        .await?;
+    let r = p.post("/api/v2/auth/sign-in", sign_in).await?;
+    assert_eq!(
+        (r.status, &r.body["next"]),
+        (StatusCode::OK, &json!("mfa")),
+        "{}",
+        r.body
+    );
+
+    // Turned off in Windows: Microsoft does not help.
+    ad.world().of("jrivera").control = 514;
+    sync(&mut admin).await?;
+    let r = w.trip(&mut b, "sign-in", jordan).await?;
+    assert_eq!(r.code(), "sign_in_refused");
+    assert!(r.message().contains("Windows account"), "{}", r.body);
+
+    // Mei's Active Directory account was made by a sync before Microsoft
+    // said who Mei is. The one Mei uses stays.
+    let mei = json!({"oid": "00000000-0000-4000-8000-0000000000cc", "preferred_username": "mei@example.org"});
+    let r = w.trip(&mut b, "sign-in", mei.clone()).await?;
+    let id = r.body["user"]["id"].as_i64().context("id")?;
+    let guid = ad.world().of("Sentinel-Viewers").guid;
+    admin
+        .post(
+            "/api/v2/auth/directory/groups",
+            json!({"guid": guid, "role_ids": [3]}),
+        )
+        .await?;
+    sync(&mut admin).await?;
+    assert_eq!(
+        count(&db, "SELECT count(*) FROM users WHERE username = 'mchen'").await?,
+        1
+    );
+    let mut now = mei;
+    now["onprem_sid"] = json!(sid("mchen"));
+    let r = w.trip(&mut b, "sign-in", now).await?;
+    assert_eq!(r.body["user"]["id"], id, "{}", r.body);
+    assert_eq!(user(id).await?.0, "ad");
+    assert_eq!(
+        count(&db, "SELECT count(*) FROM users WHERE username = 'mchen'").await?,
+        0
+    );
+    sync(&mut admin).await?;
+    let me = b.get("/api/v2/auth/me").await?.body;
+    assert_eq!(me["access"]["roles"][0]["id"], 3, "{me}");
     db.drop_db().await?;
     Ok(())
 }

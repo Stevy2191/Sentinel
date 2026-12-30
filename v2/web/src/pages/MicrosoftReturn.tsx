@@ -77,6 +77,9 @@ function TestResult({ test }: { test: MicrosoftTest }) {
         <Row name="Second step">
           {test.second_step ? <Good>Microsoft asked for one, so Sentinel does not</Good> : <Bad>Microsoft did not say it asked for one, so Sentinel asks for its own. Add the optional claim “amr” at Microsoft if it does ask.</Bad>}
         </Row>
+        {test.windows_known !== null && (
+          <Row name="Active Directory">{test.windows_known ? <Good>Microsoft says which Windows account is yours</Good> : <Bad>Microsoft does not say which Windows account is yours, so you would get a second account here. Add the optional claim “onprem_sid” there.</Bad>}</Row>
+        )}
         <Row name="Your groups">
           {test.groups.length > 0 ? (
             <ul className="max-h-60 space-y-1 overflow-y-auto font-mono text-xs">

@@ -502,7 +502,7 @@ pub async fn media(
     Ok(sqlx::query_as!(
         Media,
         r#"SELECT m.id, m.user_id, coalesce(nullif(u.display_name, ''), u.username) AS "user!",
-                  u.disabled AS user_disabled,
+                  (u.disabled OR u.directory_out IS NOT NULL) AS "user_disabled!",
                   coalesce(u.preferences ->> 'time_zone',
                            (SELECT value #>> '{}' FROM folder_settings WHERE folder_id = 1 AND key = 'time_zone'),
                            'UTC') AS "time_zone!",

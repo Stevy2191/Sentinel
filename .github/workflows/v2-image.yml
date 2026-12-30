@@ -2,8 +2,9 @@ name: v2 (image)
 
 # Builds the Sentinel 2 server image (v2/Dockerfile) and checks that it
 # starts with deploy/compose.yaml and answers its health check. On a push
-# to main the tested image is then published to GitHub Packages as
-# ghcr.io/stevy2191/sentinel:edge (and :sha-<commit>).
+# to main the image is then published to GitHub Packages as
+# ghcr.io/stevy2191/sentinel:edge (and :sha-<commit>), but only when all tests
+# of that commit passed, those of v2.yml and v2-agent.yml too.
 on:
   pull_request:
     paths: ["v2/Dockerfile", "v2/.dockerignore", "v2/deploy/**", "v2/Cargo.lock", "v2/crates/sentinel-agent/**", "v2/scripts/*-agent.*", ".github/workflows/v2-image.yml"]
@@ -26,6 +27,8 @@ jobs:
   image:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    outputs:
+      digest: ${{ steps.candidate.outputs.digest }}
     steps:
       - uses: actions/checkout@v4
       - name: Number of this release of the agent
@@ -184,7 +187,9 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Publish
+      # No install takes this one: the job "publish" makes it "edge".
+      - name: Put the image in the registry, as a candidate
+        id: candidate
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: docker/build-push-action@v6
         env:
@@ -193,9 +198,7 @@ jobs:
         with:
           context: v2
           push: true
-          tags: |
-            ghcr.io/stevy2191/sentinel:edge
-            ghcr.io/stevy2191/sentinel:sha-${{ github.sha }}
+          tags: ghcr.io/stevy2191/sentinel:candidate
           labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
           # By these every Sentinel sees whether there is a newer one (updates.rs).
           annotations: |
@@ -229,3 +232,42 @@ jobs:
       - name: Install, update and remove the agent
         shell: powershell
         run: .\windows\try-agent.ps1 windows
+
+  # What installs run. Nothing is built here: the candidate gets its names.
+  publish:
+    needs: [image, windows]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    permissions:
+      actions: read
+      contents: read
+      packages: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      IMAGE: ghcr.io/stevy2191/sentinel
+    steps:
+      - uses: actions/checkout@v4
+      - name: Wait for the other tests of this commit
+        run: ./v2/scripts/wait-for-tests.sh "$GITHUB_SHA"
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # A job that is run again later must not take installs back to an old one.
+      - name: Is what is published older?
+        run: |
+          now="$(docker buildx imagetools inspect --raw "$IMAGE:edge" | jq -r '.annotations["org.opencontainers.image.revision"]')"
+          is="$(gh api "repos/$GH_REPO/compare/$now...$GITHUB_SHA" --jq .status)"
+          echo "Published is $now; this commit is $is."
+          case "$is" in
+            ahead | identical) ;;
+            *) echo "::error::Not published: a newer one is out already."; exit 1 ;;
+          esac
+      - name: Publish
+        env:
+          DIGEST: ${{ needs.image.outputs.digest }}
+        run: docker buildx imagetools create -t "$IMAGE:edge" -t "$IMAGE:sha-$GITHUB_SHA" "$IMAGE@$DIGEST"

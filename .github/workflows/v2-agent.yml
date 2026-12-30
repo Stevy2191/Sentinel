@@ -23,7 +23,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: v2-agent-${{ github.ref }}
+  # On main each commit is tested to the end: its image waits for that.
+  group: v2-agent-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: true
 
 jobs:

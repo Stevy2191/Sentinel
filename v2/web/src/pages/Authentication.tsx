@@ -2,13 +2,18 @@ import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { MIN_PASSWORD } from '../auth/password'
 import { can, useMe } from '../auth/session'
-import { SettingCheck, SettingSelect } from '../settings/fields'
+import { SettingCheck, SettingSelect, SettingText } from '../settings/fields'
+import { DIRECTORY_SETTINGS, type DirectoryGroup } from '../settings/directory-data'
+import { DirectoryCard, DirectoryTestDialog } from '../settings/Directory'
+import { DirectoryGroupDialog } from '../settings/DirectoryGroupDialog'
 import { MicrosoftCard, MicrosoftGroupDialog, type MicrosoftGroup } from '../settings/Microsoft'
 import { SettingsPage } from '../settings/SettingsPage'
 import { Card } from '../ui'
 
 const IDLE = 'security.session_idle_minutes'
 const BREACHED = 'security.breached_password_check_online'
+const NETWORKS = 'security.local_networks'
+const NOTICE = 'security.admin_sign_in_notice'
 const MICROSOFT = ['microsoft.tenant_id', 'microsoft.client_id', 'microsoft.client_secret']
 const TIMES = [
   [15, '15 minutes'],
@@ -27,15 +32,23 @@ export function Authentication() {
   const me = useMe()
   const people = can(me, 'users.manage')
   const [group, setGroup] = useState<MicrosoftGroup | null | undefined>()
+  const [directoryGroup, setDirectoryGroup] = useState<DirectoryGroup | null | undefined>()
+  const [testing, setTesting] = useState(false)
   return (
     <>
-      <SettingsPage title="Authentication" detail="How people sign in." keys={[IDLE, BREACHED, ...MICROSOFT]}>
+      <SettingsPage title="Authentication" detail="How people sign in." keys={[IDLE, BREACHED, NETWORKS, NOTICE, ...DIRECTORY_SETTINGS, ...MICROSOFT]}>
         {(form) => {
           const idle = String(form.setting(IDLE)?.value)
           const times: Array<{ value: string; label: string }> = TIMES.map(([m, label]) => ({ value: String(m), label }))
           if (!times.some((t) => t.value === idle)) times.push({ value: idle, label: `${idle} minutes` })
           return (
             <div className="grid items-start gap-4 xl:grid-cols-2">
+              {me.access.admin && (
+                <div className="space-y-4">
+                  <DirectoryCard form={form} onGroup={setDirectoryGroup} onTest={() => setTesting(true)} />
+                  <MicrosoftCard form={form} onGroup={setGroup} />
+                </div>
+              )}
               <div className="space-y-4">
                 <Card
                   title="Local accounts"
@@ -52,18 +65,17 @@ export function Authentication() {
                     <Fact name="Lockout">10 wrong passwords in a row, then 15 minutes</Fact>
                     <Fact name="Forgotten">A link by email, or a new password from whoever manages users</Fact>
                   </Facts>
-                  <div className="mt-4 border-t border-line pt-4">
+                  <div className="mt-4 space-y-4 border-t border-line pt-4">
                     <SettingCheck
                       form={form}
                       of={BREACHED}
                       label="Check new passwords online"
                       help="Asks Have I Been Pwned, which only sees the first 5 characters of a hash, never the password. Turn it off on a server without internet; a list you loaded is still used."
                     />
+                    <SettingCheck form={form} of={NOTICE} label="Tell the other administrators when one signs in" help="By email, for administrators with a local account." />
+                    <SettingText form={form} of={NETWORKS} label="Sign in only from these networks" placeholder="Everywhere" />
                   </div>
                 </Card>
-                {me.access.admin && <MicrosoftCard form={form} onGroup={setGroup} />}
-              </div>
-              <div className="space-y-4">
                 <Card title="Second step" detail="Always on, for everyone">
                   <Facts>
                     <Fact name="Ways">Authenticator app or passkey</Fact>
@@ -80,6 +92,8 @@ export function Authentication() {
           )
         }}
       </SettingsPage>
+      {directoryGroup !== undefined && <DirectoryGroupDialog group={directoryGroup} onClose={() => setDirectoryGroup(undefined)} />}
+      {testing && <DirectoryTestDialog onClose={() => setTesting(false)} />}
       {group !== undefined && <MicrosoftGroupDialog group={group} onClose={() => setGroup(undefined)} />}
     </>
   )

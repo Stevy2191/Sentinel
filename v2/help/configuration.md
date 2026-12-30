@@ -100,6 +100,11 @@ Some have no variable:
   `backup.s3_url`, `backup.s3_region`, `backup.s3_bucket`, `backup.s3_folder`,
   `backup.s3_key_id` and `backup.s3_secret` (stored encrypted), on the
   [Backups](backups.md#keep-copies-somewhere-else) page.
+- `directory.enabled`, `directory.servers`, `directory.account`,
+  `directory.password` (stored encrypted) and `directory.ca`, in **Admin >
+  Authentication**. See [Sign in with Active Directory](active-directory.md).
+- `security.local_networks` and `security.admin_sign_in_notice`, there too. See
+  [Local accounts](local-accounts.md#where-they-may-sign-in-from).
 - `microsoft.enabled`, `microsoft.tenant_id`, `microsoft.client_id`,
   `microsoft.client_secret` (stored encrypted) and
   `microsoft.always_second_step`, in **Admin > Authentication**. See

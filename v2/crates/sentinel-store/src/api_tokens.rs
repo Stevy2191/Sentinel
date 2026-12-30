@@ -164,7 +164,11 @@ pub async fn find(conn: &mut PgConnection, token_hash: &[u8; 32]) -> Result<Opti
              AND NOT u.disabled
              -- Nobody tells Sentinel when someone leaves the organization:
              -- without a sign-in, their tokens stop too.
-             AND (u.source <> 'entra' OR u.last_sign_in_at > now() - interval '30 days')"#,
+             AND (u.source <> 'entra' OR u.last_sign_in_at > now() - interval '30 days')
+             -- Active Directory is asked every 15 minutes, unless it does
+             -- not answer or is turned off here.
+             AND (u.source <> 'ad' OR (u.directory_out IS NULL
+                                       AND u.directory_seen_at > now() - interval '24 hours'))"#,
         token_hash.as_slice()
     )
     .fetch_optional(&mut *conn)

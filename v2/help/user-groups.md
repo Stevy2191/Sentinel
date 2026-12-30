@@ -9,6 +9,8 @@ Open **Users and roles**, then **User groups**.
 - Someone can be in several groups.
 - A group gives **no permissions**. What people may do comes from their
   [roles](users-and-roles.md).
+- Groups in [Active Directory](active-directory.md) can put their people in a user
+  group, and take them out again. People you added yourself stay.
 - People whose account is turned off stay in the group, but nothing is
   sent to them.
 

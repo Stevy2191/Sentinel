@@ -103,9 +103,10 @@ Choose **+ Person**, then one of two ways:
 Pick their roles, and leave **Every site** or choose the sites and
 folders they are limited to.
 
-People who [sign in with Microsoft](sign-in-with-microsoft.md) are not
-added here. They appear at their first sign-in, and their roles and sites
-come from their Microsoft groups.
+People from [Active Directory](active-directory.md) or who
+[sign in with Microsoft](sign-in-with-microsoft.md) are not added here. They
+appear by themselves, and their roles and sites come from their groups there.
+**No access** means that Active Directory does not let them in now; **Edit** says why.
 
 ## When someone cannot sign in
 

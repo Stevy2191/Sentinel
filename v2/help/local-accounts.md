@@ -2,12 +2,14 @@
 
 Local accounts are a normal way to sign in to Sentinel, for homelabs and
 for teams without Active Directory. They keep working when the directory
-is down. [Sign in with Microsoft](sign-in-with-microsoft.md) is optional
-and can be set up later; Active Directory comes in a later version.
+is down. [Active Directory](active-directory.md) and
+[Sign in with Microsoft](sign-in-with-microsoft.md) are optional and can be
+set up later.
 
-**Admin > Authentication** shows the rules below in short, and has the two
-things you can choose: whether new passwords are checked online, and how
-long people stay signed in without doing anything (see
+**Admin > Authentication** shows the rules below in short, and has what you
+can choose: whether new passwords are checked online, where local accounts
+may sign in from, whether administrators hear of each other's sign-ins, and
+how long people stay signed in without doing anything (see
 [Signing in](signing-in.md)).
 
 ## Password rules
@@ -61,6 +63,28 @@ To unlock an account early, an administrator gives it a new password in
 **Admin > Users and roles** (see [Users, roles and sites](users-and-roles.md)).
 If no administrator can sign in, use [the sentinel command](command-line.md)
 on the server.
+
+## Where they may sign in from
+
+**Sign in only from these networks** takes addresses and networks, such as
+`192.0.2.0/24, 198.51.100.7`. Empty means everywhere. It counts for local accounts
+only, with a password or a passkey. People who are signed in stay signed in.
+
+Sentinel refuses a list without the address you are at now. Behind a reverse proxy,
+set `SENTINEL_TRUSTED_PROXIES` first, or everyone seems to come from the proxy (see
+[Running behind a reverse proxy](reverse-proxy.md)).
+
+**Locked out by it?** On the server, empty the list and try again:
+
+```
+docker compose exec db psql -U sentinel -d sentinel -c "DELETE FROM settings WHERE key = 'security.local_networks'"
+```
+
+## When an administrator signs in
+
+The other administrators with a local account get an email with the name, the time and
+the address, so that nobody uses one unseen. It needs the mail settings. Turn it off
+with **Tell the other administrators when one signs in**.
 
 ## Changing a password
 

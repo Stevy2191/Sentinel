@@ -76,6 +76,7 @@ const OBJECTS: Record<string, string> = {
   config_rule: 'configuration rule',
   redundancy_group: 'redundancy group',
   microsoft_group: 'Microsoft group',
+  directory_group: 'Active Directory group',
 }
 
 const words = (s: string) => OBJECTS[s] ?? s.replaceAll('_', ' ')
@@ -87,6 +88,7 @@ const ACTIONS: Record<string, string> = {
   'auth.mfa': 'Second step passed',
   'auth.passkey_sign_in': 'Signed in with a passkey',
   'auth.microsoft': 'Signed in with Microsoft',
+  'auth.directory_out': 'Lost access',
   'auth.sign_out': 'Signed out',
   'auth.sign_out_everywhere': 'Signed out everywhere',
   'auth.sign_out_others': 'Signed out other devices',

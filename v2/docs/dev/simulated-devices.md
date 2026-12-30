@@ -81,6 +81,11 @@ cargo run -p sentinel-simdevice -- serve 127.0.0.1:1161 crates/sentinel-simdevic
 Each file gets the next address (127.0.0.1, 127.0.0.2, ...), community
 `public`.
 
+## Active Directory
+
+`sentinel_simdevice::directory` is a pretend one over LDAPS: see
+[active-directory.md](active-directory.md#trying-it).
+
 ## Over SSH
 
 `sentinel_simdevice::ssh` is a command line to sign in to, with made-up

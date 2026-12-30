@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT t.id AS token_id, t.name AS token_name, t.scope,\n                  (t.last_used_at IS NULL OR t.last_used_at < now() - interval '1 minute') AS \"stale!\",\n                  u.id, u.username, u.display_name, u.email, u.source,\n                  u.must_change_password, u.disabled, u.token_version, u.second_step_required\n           FROM api_tokens t JOIN users u ON u.id = t.user_id\n           WHERE t.token_hash = $1 AND t.revoked_at IS NULL AND t.expires_at > now()\n             AND NOT u.disabled\n             -- Nobody tells Sentinel when someone leaves the organization:\n             -- without a sign-in, their tokens stop too.\n             AND (u.source <> 'entra' OR u.last_sign_in_at > now() - interval '30 days')",
+  "query": "SELECT t.id AS token_id, t.name AS token_name, t.scope,\n                  (t.last_used_at IS NULL OR t.last_used_at < now() - interval '1 minute') AS \"stale!\",\n                  u.id, u.username, u.display_name, u.email, u.source,\n                  u.must_change_password, u.disabled, u.token_version, u.second_step_required\n           FROM api_tokens t JOIN users u ON u.id = t.user_id\n           WHERE t.token_hash = $1 AND t.revoked_at IS NULL AND t.expires_at > now()\n             AND NOT u.disabled\n             -- Nobody tells Sentinel when someone leaves the organization:\n             -- without a sign-in, their tokens stop too.\n             AND (u.source <> 'entra' OR u.last_sign_in_at > now() - interval '30 days')\n             -- Active Directory is asked every 15 minutes, unless it does\n             -- not answer or is turned off here.\n             AND (u.source <> 'ad' OR (u.directory_out IS NULL\n                                       AND u.directory_seen_at > now() - interval '24 hours'))",
   "describe": {
     "columns": [
       {
@@ -163,5 +163,5 @@
       false
     ]
   },
-  "hash": "d04833650af9d00bd5927bc64f3464b4b49222ec365ce21a1d3adb46653329e9"
+  "hash": "d8fe91afff0a315e15651b3f16ccf994402a394ca5974c310ffbdf752fd29fac"
 }

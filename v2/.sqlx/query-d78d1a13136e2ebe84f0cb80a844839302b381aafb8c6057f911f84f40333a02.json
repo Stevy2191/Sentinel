@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE users SET directory_seen_at = now(), directory_out = NULL, directory_sid = $2,\n                          username = $3, display_name = $4,\n                          email = (SELECT $5::text WHERE NOT EXISTS (\n                              SELECT 1 FROM users o WHERE lower(o.email) = lower($5) AND o.id <> $1))\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d78d1a13136e2ebe84f0cb80a844839302b381aafb8c6057f911f84f40333a02"
+}

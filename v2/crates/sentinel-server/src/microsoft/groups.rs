@@ -4,6 +4,7 @@
 //! up to date at every sign-in, and at once when a group changes here.
 
 use sentinel_store::audit::{self, Actor, ActorKind, AuditEvent, Change, ChangeAction, Origin, Outcome};
+use sentinel_store::directory;
 use sentinel_store::microsoft::{self as db, Group};
 use sentinel_store::roles;
 use sentinel_store::users::{self, USERNAME_TAKEN, User};
@@ -138,7 +139,7 @@ async fn bring_up_to_date(
 
 /// The sign-in name for a name at Microsoft: what Sentinel does not take
 /// (guests have `#`) becomes a dot.
-fn sentinel_name(username: &str) -> Option<String> {
+pub(crate) fn sentinel_name(username: &str) -> Option<String> {
     let name: String = username
         .chars()
         .map(|c| {
@@ -263,7 +264,12 @@ impl Microsoft {
     /// first time. Every outcome is audited.
     pub async fn admit(&self, person: &Person, origin: &Origin) -> Result<Admitted, MicrosoftError> {
         let mut tx = self.store.pool().begin().await?;
+        directory::lock(&mut tx).await?;
         db::lock(&mut tx).await?;
+        if let Some(admitted) = in_directory(&mut tx, person, origin).await? {
+            tx.commit().await?;
+            return admitted;
+        }
         let all = db::groups(&mut tx).await?;
         let mine: Vec<i64> = all.iter().filter(|g| person.is_in(g)).map(|g| g.id).collect();
         let known = db::find_user(&mut tx, &person.external_id).await?;
@@ -324,6 +330,7 @@ impl Microsoft {
             }
         };
         db::refresh_user(&mut tx, user, &person.name, person.email.as_deref()).await?;
+        db::set_sid(&mut tx, user, person.windows_sid.as_deref()).await?;
         db::set_memberships(&mut tx, user, &mine).await?;
         if known.is_none() {
             actor.id = Some(user);
@@ -360,6 +367,69 @@ impl Microsoft {
         tx.commit().await?;
         Ok(admitted)
     }
+}
+
+/// Someone who is also in Active Directory comes in to that account, with
+/// what the directory gives, whatever their groups at Microsoft are. `None`:
+/// they are not.
+async fn in_directory(
+    tx: &mut PgConnection,
+    person: &Person,
+    origin: &Origin,
+) -> Result<Option<Result<Admitted, MicrosoftError>>, MicrosoftError> {
+    let by_sid = match &person.windows_sid {
+        Some(sid) => directory::account(tx, directory::By::Sid(sid)).await?,
+        None => None,
+    };
+    let known = match by_sid {
+        Some(a) => Some(a),
+        None => directory::account(tx, directory::By::Microsoft(&person.external_id)).await?,
+    };
+    let Some(known) = known else { return Ok(None) };
+    let system = Actor::system("Microsoft");
+    // An account from before both were known to be one person.
+    let guid = uuid::Uuid::parse_str(&known.guid).map_err(|e| MicrosoftError::Internal(e.to_string()))?;
+    if let (Some(old), Some(sid)) = (db::find_user(tx, &person.external_id).await?, &person.windows_sid) {
+        db::set_sid(tx, old, Some(sid)).await?;
+    }
+    let id = match &person.windows_sid {
+        Some(sid) => crate::directory::account_of(tx, guid, sid, &system, origin)
+            .await?
+            .unwrap_or(known.id),
+        None => known.id,
+    };
+    directory::set_microsoft_id(tx, id, &person.external_id).await?;
+    let account = users::get(tx, id)
+        .await?
+        .ok_or_else(|| MicrosoftError::Internal("the account is gone".to_owned()))?;
+    let actor = Actor::user(id, &account.username);
+    if known.out.is_some() || !known.fresh {
+        let (reason, why) = if known.out.is_some() {
+            (
+                "directory_out",
+                "Your Windows account has no access to Sentinel. Ask an administrator to add you.",
+            )
+        } else {
+            (
+                "directory_unavailable",
+                "Active Directory has not answered for a day, so Sentinel cannot tell whether you \
+                 may come in. Ask an administrator.",
+            )
+        };
+        signed_in(tx, &actor, origin, Outcome::Denied, reason, person).await?;
+        return Ok(Some(Err(MicrosoftError::NoAccess(why.to_owned()))));
+    }
+    if account.disabled {
+        signed_in(tx, &actor, origin, Outcome::Denied, "disabled", person).await?;
+        return Ok(Some(Ok(Admitted::Disabled)));
+    }
+    if users::locked_for_seconds(tx, id).await?.is_some() {
+        signed_in(tx, &actor, origin, Outcome::Denied, "locked", person).await?;
+        return Ok(Some(Ok(Admitted::Locked)));
+    }
+    users::record_sign_in(tx, id).await?;
+    signed_in(tx, &actor, origin, Outcome::Success, "ok", person).await?;
+    Ok(Some(Ok(Admitted::Yes(account))))
 }
 
 impl Person {

@@ -27,6 +27,7 @@
   | Trigger evaluator | Triggers have not been evaluated for 90 seconds |
   | Database | Less than 90 % of reads come from memory: give PostgreSQL more memory (`shared_buffers`). "Down" when Sentinel cannot read it |
   | Backup | "Failing" when the last [backup](backups.md) failed or does not restore, "Late" when there was none for two days, "Off" when the nightly ones are turned off |
+  | Active Directory | Only there when it could not be asked: "Failing", with the reason and for how long. See [Active Directory](active-directory.md#keeping-up) |
 
 - **Heartbeat:** the call to an address outside that shows that this server
   is well. "Not arriving" when that address does not answer, "Held back"

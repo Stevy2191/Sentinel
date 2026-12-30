@@ -11,8 +11,14 @@ rust-version.workspace = true
 anyhow.workspace = true
 async-snmp = { workspace = true, features = ["agent"] }
 bytes = "1"
+futures-util = { workspace = true, features = ["sink"] }
+ldap3_proto = "0.9"
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }
 regex.workspace = true
 russh.workspace = true
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs", "tls12"] }
+tokio-util = { version = "0.7", features = ["codec"] }
+uuid.workspace = true
 tokio = { workspace = true, features = ["io-util"] }
 tracing.workspace = true
 tracing-subscriber.workspace = true

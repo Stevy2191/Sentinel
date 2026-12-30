@@ -36,7 +36,8 @@ User-facing: `v2/help/users-and-roles.md`.
   Administrators are never scoped. `folder_id` is `RESTRICT`, and
   `Folders::delete` refuses a folder in anyone's scope or an open
   invitation's (`FolderError::InScope`, 409).
-- For `entra` accounts both come from `microsoft_groups` alone
+- For `ad` accounts both come from `directory_groups` alone
+  (`active-directory.md`), and for `entra` accounts from `microsoft_groups`
   (`microsoft-sign-in.md`); setting them by hand is refused. The last
   administrator is counted among local accounts.
 - `invitations.role_ids` and `scope_folder_ids` carry access to the account

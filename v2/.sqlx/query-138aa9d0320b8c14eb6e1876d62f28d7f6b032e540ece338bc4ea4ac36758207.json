@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT m.id, m.user_id, coalesce(nullif(u.display_name, ''), u.username) AS \"user!\",\n                  u.disabled AS user_disabled,\n                  coalesce(u.preferences ->> 'time_zone',\n                           (SELECT value #>> '{}' FROM folder_settings WHERE folder_id = 1 AND key = 'time_zone'),\n                           'UTC') AS \"time_zone!\",\n                  m.channel_id, c.kind AS channel_kind, c.name AS channel, c.enabled AS channel_enabled,\n                  m.address, coalesce(m.address, CASE WHEN c.kind = 'email' THEN u.email END) AS send_to,\n                  m.min_severity, m.time_period_id, t.name AS time_period, m.enabled,\n                  in_time_period(m.time_period_id, to_timestamp($2::BIGINT)) AS \"in_hours!\"\n           FROM user_media m\n           JOIN users u ON u.id = m.user_id\n           JOIN alert_channels c ON c.id = m.channel_id\n           JOIN time_periods t ON t.id = m.time_period_id\n           WHERE $1::BIGINT IS NULL OR m.user_id = $1\n           ORDER BY m.user_id, m.id",
+  "query": "SELECT m.id, m.user_id, coalesce(nullif(u.display_name, ''), u.username) AS \"user!\",\n                  (u.disabled OR u.directory_out IS NOT NULL) AS \"user_disabled!\",\n                  coalesce(u.preferences ->> 'time_zone',\n                           (SELECT value #>> '{}' FROM folder_settings WHERE folder_id = 1 AND key = 'time_zone'),\n                           'UTC') AS \"time_zone!\",\n                  m.channel_id, c.kind AS channel_kind, c.name AS channel, c.enabled AS channel_enabled,\n                  m.address, coalesce(m.address, CASE WHEN c.kind = 'email' THEN u.email END) AS send_to,\n                  m.min_severity, m.time_period_id, t.name AS time_period, m.enabled,\n                  in_time_period(m.time_period_id, to_timestamp($2::BIGINT)) AS \"in_hours!\"\n           FROM user_media m\n           JOIN users u ON u.id = m.user_id\n           JOIN alert_channels c ON c.id = m.channel_id\n           JOIN time_periods t ON t.id = m.time_period_id\n           WHERE $1::BIGINT IS NULL OR m.user_id = $1\n           ORDER BY m.user_id, m.id",
   "describe": {
     "columns": [
       {
@@ -33,14 +33,9 @@
       },
       {
         "ordinal": 3,
-        "name": "user_disabled",
+        "name": "user_disabled!",
         "type_info": "Bool",
-        "origin": {
-          "Table": {
-            "table": "users",
-            "name": "disabled"
-          }
-        }
+        "origin": "Expression"
       },
       {
         "ordinal": 4,
@@ -170,7 +165,7 @@
       false,
       false,
       null,
-      false,
+      null,
       null,
       false,
       false,
@@ -185,5 +180,5 @@
       null
     ]
   },
-  "hash": "5fe9f89204c56e0f62e639d8ea212d108c115a75c9ae911036c81348315b5cdf"
+  "hash": "138aa9d0320b8c14eb6e1876d62f28d7f6b032e540ece338bc4ea4ac36758207"
 }

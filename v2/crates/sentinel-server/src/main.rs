@@ -193,6 +193,7 @@ async fn main() -> anyhow::Result<()> {
         sentinel_server::updates::spawn(settings.clone(), outbound);
         sentinel_server::health::spawn_sampler(store.clone(), s.clone(), push.ingest.clone());
     }
+    sentinel_server::directory::sync::spawn(accounts.directory().clone());
     sentinel_server::versions::spawn(store.clone());
     let desk = backups::desk::Desk::new(backups.clone(), Arc::new(config.clone()));
     if config.checks {

@@ -11,7 +11,7 @@ import { PlannedMark } from '../downtime/PlannedMark'
 import { ErrorState } from '../feedback/ErrorState'
 import { FormError } from '../feedback/FormError'
 import { Loading } from '../feedback/Loading'
-import { useHost, useProblems, type Host } from '../host/host'
+import { useHost, useHostStatus, useProblems, type Host } from '../host/host'
 import { OnOffDialog } from '../host/OnOffDialog'
 import { OpenProblems, ProblemTable } from '../host/Problems'
 import { StateChanges } from '../host/StateChanges'
@@ -37,7 +37,8 @@ export function ServiceDetail() {
   const { id = '' } = useParams()
   const service = useService(/^\d+$/.test(id) ? Number(id) : 0)
   const host = useHost(service.data?.host_id ?? 0, !!service.data)
-  useCrumb(service.data?.name, host.data && { label: host.data.name, to: `/hosts/${host.data.id}` })
+  const outside = useHostStatus(service.data?.host_id ?? 0).data?.outside
+  useCrumb(service.data?.name, host.data && { label: host.data.name, to: `/hosts/${host.data.id}` }, outside ? '/outside' : undefined)
   usePageTitle(service.data && host.data ? `${service.data.name} on ${host.data.name}` : 'Service')
   if (service.data && host.data) return <Detail key={service.data.id} service={service.data} host={host.data} />
   const failed = service.isError ? service : host.isError ? host : null

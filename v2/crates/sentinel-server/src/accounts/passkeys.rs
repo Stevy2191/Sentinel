@@ -34,7 +34,7 @@ pub enum PasskeyError {
     #[error("{0}")]
     NotAvailable(String),
     /// The account belongs to a directory.
-    #[error("Sign in with Microsoft first. Your passkey is only a second step here.")]
+    #[error("Sign in with your password or with Microsoft first. Your passkey is only a second step here.")]
     NotLocal,
     /// The browser's answer did not verify, or the challenge expired.
     #[error("The passkey could not be verified. Try again.")]
@@ -524,6 +524,22 @@ impl Accounts {
             )
             .await?;
             return Ok(PasswordSignIn::Disabled);
+        }
+        if !self
+            .local_may_come_from(origin.ip)
+            .await
+            .map_err(AccountError::from)?
+        {
+            audit_passkey(
+                &mut conn,
+                &actor,
+                origin,
+                Outcome::Denied,
+                "auth.passkey_sign_in",
+                "network",
+            )
+            .await?;
+            return Ok(PasswordSignIn::Refused(super::NOT_FROM_HERE));
         }
         let changed = key.update_credential(&result).unwrap_or(false);
         let updated = if changed { Some(to_json(&key)?) } else { None };

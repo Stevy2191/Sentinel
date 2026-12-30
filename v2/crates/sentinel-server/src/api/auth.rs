@@ -61,6 +61,7 @@ pub fn routes() -> Router<AppState> {
         .merge(super::profile::routes())
         .merge(super::links::routes())
         .merge(super::microsoft::routes())
+        .merge(super::directory::routes())
 }
 
 fn token_hash(token: &str) -> [u8; 32] {
@@ -577,6 +578,10 @@ pub(super) async fn start_session(
     )
     .await
     .map_err(ApiError::internal)?;
+    drop(conn);
+    if stage == Stage::Full {
+        state.accounts.tell_of_sign_in(user, client.ip);
+    }
     set_cookie(client.https, &token)
 }
 
@@ -653,6 +658,7 @@ pub(super) async fn limited_sign_in(
         }
         Ok(PasswordSignIn::Failed | PasswordSignIn::Locked(_)) => Err(ApiError::InvalidCredentials),
         Ok(PasswordSignIn::Disabled) => Err(ApiError::AccountDisabled),
+        Ok(PasswordSignIn::Refused(why)) => Err(ApiError::SignInRefused(why.to_owned())),
         Err(e) => {
             // The server's trouble, not a wrong guess.
             if e.status().is_server_error() {
@@ -691,7 +697,8 @@ pub(super) async fn next_step(state: &AppState, user: i64) -> Result<(NextStep, 
     responses(
         (status = 200, description = "Password right; a cookie for the second step, or for the session, is set", body = SignInView),
         (status = 401, description = "Wrong user name or password, or locked (`invalid_credentials`)", body = super::ErrorBody),
-        (status = 403, description = "The account is disabled (`account_disabled`)", body = super::ErrorBody),
+        (status = 403, description = "The account is disabled (`account_disabled`) or cannot be used in Active Directory (`sign_in_refused`)", body = super::ErrorBody),
+        (status = 503, description = "Active Directory does not answer, and no local account has this name", body = super::ErrorBody),
         (status = 429, description = "Too many failed sign-ins from this address (`rate_limited`, with `Retry-After`)", body = super::ErrorBody),
     )
 )]
@@ -707,7 +714,10 @@ pub async fn sign_in(
             .accounts
             .check_password(&body.username, &body.password, &origin)
             .await
-            .map_err(ApiError::internal)
+            .map_err(|e| match e {
+                AccountError::DirectoryDown => ApiError::Unavailable(e.to_string()),
+                e => ApiError::internal(e),
+            })
     })
     .await?;
     let (mut next, second_steps) = next_step(&state, user.id).await?;
@@ -918,6 +928,10 @@ pub async fn change_password(
     let origin = session.origin();
     let field =
         |name: &str, msg: String| ApiError::Validation([(name.to_owned(), msg)].into_iter().collect());
+    // Their password is not Sentinel's to change, nor to ask for here.
+    if session.user.source != "local" {
+        return Err(field("new_password", AccountError::NotLocal.to_string()));
+    }
     match state
         .accounts
         .check_password(&session.user.username, &body.current_password, &origin)
@@ -931,6 +945,7 @@ pub async fn change_password(
                 "Too many wrong passwords. Wait 15 minutes and try again.".to_owned(),
             ));
         }
+        PasswordSignIn::Refused(why) => return Err(field("current_password", why.to_owned())),
         PasswordSignIn::Failed | PasswordSignIn::Disabled => {
             return Err(field(
                 "current_password",

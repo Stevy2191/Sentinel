@@ -139,6 +139,7 @@ every host.
 | `on_call_rotations`, `on_call_covers` | Who of a user group is on duty ([on-call.md](on-call.md)) | Ask through `on_call_turns(rotation, from, to)` |
 | `users` | Accounts | Raising `token_version` ends all of a user's sessions. There is no `is_admin`: an administrator has role 1. `preferences` is JSON checked by `accounts/preferences.rs`; only the web UI reads it |
 | `microsoft_groups`, `microsoft_group_roles`, `microsoft_group_folders`, `microsoft_group_members` | What each Entra group gives, and who was in it at their last sign-in | See [microsoft-sign-in.md](microsoft-sign-in.md) |
+| `directory_groups`, `directory_group_roles`, `directory_group_folders`, `directory_group_members`, `directory_sync` | What each group of Active Directory gives, who is in it, and how the last sync went | See [active-directory.md](active-directory.md) |
 | `password_history` | Last five password hashes | |
 | `breached_passwords` | Optional offline list | Loaded by an admin |
 | `sessions` | Signed-in browsers | Only the token's SHA-256 is stored |

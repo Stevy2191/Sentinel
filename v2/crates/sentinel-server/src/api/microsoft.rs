@@ -123,6 +123,9 @@ pub struct MicrosoftTest {
     pub matched: Vec<String>,
     /// Microsoft said it asked for a second step (the `amr` claim).
     pub second_step: bool,
+    /// Microsoft said who they are in Active Directory (the `onprem_sid`
+    /// claim). `null` while Sentinel does not use Active Directory.
+    pub windows_known: Option<bool>,
 }
 
 /// A group in Entra and what its members get.
@@ -417,6 +420,13 @@ async fn finish_test(
         too_many_groups: person.too_many_groups,
         matched: matched.into_iter().map(|g| g.name).collect(),
         second_step: person.second_step,
+        windows_known: state
+            .accounts
+            .directory()
+            .is_on()
+            .await
+            .map_err(ApiError::internal)?
+            .then_some(person.windows_sid.is_some()),
     }))
     .into_response())
 }

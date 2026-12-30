@@ -9,8 +9,9 @@ async function activate(page: Page) {
   const dialog = page.getByRole('dialog')
   await expect(dialog.getByRole('heading', { name: 'Review changes' })).toBeVisible()
   // Another test may change something in between; then it asks to look again.
+  // Or it only takes longer, and the dialog closes after the first wait.
   await expect(async () => {
-    await dialog.getByRole('button', { name: 'Activate' }).click({ timeout: 2_000 })
+    if (await dialog.isVisible()) await dialog.getByRole('button', { name: 'Activate' }).click({ timeout: 2_000 })
     await expect(dialog).toBeHidden({ timeout: 2_000 })
   }).toPass({ timeout: 15_000 })
 }

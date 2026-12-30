@@ -52,7 +52,7 @@ For small IT teams and homelabs alike.
    did it (owner, 2026-12-29).
 6. **Local accounts are first-class.** Never assume a Windows domain. First-run
    setup creates a local admin; Active Directory and Microsoft sign-in are
-   optional and set up in Configure > Integrations.
+   optional and set up in Admin > Authentication.
 7. **No work network details in the repo.** It is public. Use example names:
    HQ, Annex, `core-sw-01`, `ahv-01`, `10.20.x.x`, `example.org`. Security
    problems are reported privately (see `SECURITY.md`), never in issues.
@@ -70,7 +70,8 @@ For small IT teams and homelabs alike.
 - Sentinel 2 is on **`main`**, in the `v2/` folder (owner, 2026-12-28; until
   then on the branch `v2`, which takes no more changes).
 - Feature work: branch from `main`, open a PR into `main`. CI must be green.
-  Every merge is published as the `edge` image that installs run.
+  Every merge whose tests pass on `main` is published as the `edge` image that installs
+  run (see "Publishing" in `docs/dev/deploy.md`).
 - Sentinel 1 (Go) was removed on 2026-12-28 (owner). Pages, Help and the README
   say "Sentinel", without a 2. "v1" in the plans means that first Sentinel. Its
   agent is still on some servers, so the installers of ours move it aside.
@@ -112,10 +113,11 @@ Never run npm as root. Simulated SNMP devices: `docs/dev/simulated-devices.md`.
 | `help/` | Help articles (Markdown) for administrators and users; list each one in `help/index.json` or the web build fails |
 | `crates/sentinel-snmp` | Asks network devices over SNMP; the only crate that does, and it never writes (see `docs/dev/snmp.md`) |
 | `crates/sentinel-ssh` | Signs in to network devices over SSH and types a fixed list of commands that read; the only crate that does (see `docs/dev/config-backup.md`) |
+| `crates/sentinel-directory` | Asks Active Directory over LDAPS who someone is, their groups and whether a password is right; the only crate that does, and it never writes (see `docs/dev/active-directory.md`) |
 | `crates/sentinel-configs` | Configurations of devices as text: what changes by itself, comparing, hiding secrets, rules (pure; see `docs/dev/config-backup.md`) |
 | `crates/sentinel-profiles` | Device profiles: the YAML format, which one a device gets, and those that ship (pure; see `docs/dev/device-profiles.md`) |
 | `crates/sentinel-map` | The network map: from devices and links to a drawing in which nothing overlaps (pure; see `docs/dev/network-map.md`) |
-| `crates/sentinel-simdevice` | Simulated devices for tests (SNMP, and a command line over SSH), and the tool that records a real device without its private data (see `docs/dev/simulated-devices.md`) |
+| `crates/sentinel-simdevice` | Simulated devices for tests (SNMP, a command line over SSH, and an Active Directory), and the tool that records a real device without its private data (see `docs/dev/simulated-devices.md`) |
 | `crates/sentinel-media` | Asks media servers (Silo first) how they are; it only reads, no database (see `docs/dev/media-servers.md`) |
 | `crates/sentinel-loadtest` | Load test tool: synthetic targets, seeding, push senders, report (test servers only; see `docs/dev/load-test.md`) |
 | `crates/sentinel-offsite` | Copies of the backups on a share (SMB) or in S3 storage (see `docs/dev/backups.md`) |

@@ -273,7 +273,8 @@ pub struct Monitored {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 pub struct Component {
     /// `Scheduler`, `Result intake`, `Trigger evaluator`, `Database`,
-    /// `Backup`, and `Network map` when there is something wrong with one.
+    /// `Backup`, and `Network map` and `Active Directory` when there is
+    /// something wrong with one.
     pub part: String,
     /// `ok`, `slow`, `down` or `off`; for the backups also `failing` and
     /// `late`.
@@ -512,6 +513,20 @@ fn maps_component(faults: &[(String, String)]) -> Option<Component> {
     })
 }
 
+/// The line of Active Directory, only when it could not be asked.
+fn directory_component(s: &sentinel_store::directory::Sync) -> Option<Component> {
+    let why = s.error.as_ref()?;
+    let since = match s.failing_minutes.unwrap_or(0) {
+        m if m < 120 => format!("{m} min"),
+        m => format!("{} h", m / 60),
+    };
+    Some(Component {
+        part: "Active Directory".to_owned(),
+        state: "failing".to_owned(),
+        detail: format!("Accounts are not kept up to date for {since}. {why}"),
+    })
+}
+
 /// This Sentinel, with the build where its image says one.
 pub fn version() -> String {
     with_build(std::env::var("SENTINEL_BUILD").ok().as_deref())
@@ -545,12 +560,14 @@ pub async fn snapshot(
     let backups = sentinel_store::backups::doing(&mut conn).await.ok();
     let (hosts_n, services_n, triggers_n) = sentinel_store::health::counts(&mut conn).await?;
     let faults = sentinel_store::maps::faults(&mut conn).await?;
+    let directory = sentinel_store::directory::sync(&mut conn).await?;
     drop(conn);
     let host_id = store.setting(HOST_SETTING).await?.and_then(|v| v.as_i64());
     let heartbeat_set = store
         .setting(crate::heartbeat::SETTING)
         .await?
         .is_some_and(|v| !v.is_null());
+    let directory_on = store.setting("directory.enabled").await? == Some(Value::Bool(true));
     let now = now();
     Ok(SystemHealth {
         version: version(),
@@ -588,6 +605,7 @@ pub async fn snapshot(
         )
         .into_iter()
         .chain(maps_component(&faults))
+        .chain(directory_component(&directory).filter(|_| directory_on))
         .collect(),
         storage: Storage {
             database_bytes: db.as_ref().map_or(0, |d| d.size_bytes),
