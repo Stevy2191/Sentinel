@@ -7,6 +7,7 @@ import { HOST_STATES, SERVICE_STATES } from '../status/states'
 import { Lasted } from '../time/Lasted'
 import { cx } from '../ui'
 import { ackText, openText, servicesText, total, verdict, type Figures, type TroubledHost } from './figures'
+import { Heat, useHeat } from './HeatDraft'
 import { useActiveProblems, useOpenProblems } from './active'
 
 const TEXT = { ok: 'text-ok', warn: 'text-warn', crit: 'text-crit', unkn: 'text-unkn', brand: 'text-brand', muted: 'text-muted' }
@@ -134,6 +135,7 @@ function Panel({ name, good, parts, trouble, say, more }: PanelProps) {
   const shown = parts.filter((p) => p.n)
   const all = parts.reduce((n, p) => n + (p.n ?? 0), 0)
   const rest = trouble.total - trouble.items.length
+  const heat = useHeat()
   return (
     <div role="group" aria-label={name} className="min-w-0 rounded-lg bg-surface light-edge p-5">
       <h2 className="text-sm font-medium text-muted">{name}</h2>
@@ -143,13 +145,16 @@ function Panel({ name, good, parts, trouble, say, more }: PanelProps) {
           of {all.toLocaleString('en-US')} {good}
         </span>
       </p>
-      {/* The words below say the same. */}
+      {heat ? (
+        <Heat name={name} kind={heat} parts={parts} />
+      ) : (
       <div aria-hidden className="mt-3 flex h-2 gap-0.5 overflow-hidden rounded">
         {shown.length === 0 && <span className="flex-1 bg-raised" />}
         {shown.map((p) => (
           <span key={p.word} className={cx('min-w-1.5 rounded-sm', BAR[p.tone])} style={{ flexGrow: p.n, flexBasis: 0 }} />
         ))}
       </div>
+      )}
       <ul aria-label={`${name} by state`} className="mt-2.5 flex flex-wrap gap-x-4 gap-y-1 text-sm">
         {shown.map((p) => (
           <li key={p.word}>
