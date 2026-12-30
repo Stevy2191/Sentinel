@@ -1,4 +1,5 @@
 import { cx } from '../ui'
+import { Heat } from './HeatDraft'
 
 // DRAFT for the owner to look at, not for release: every number in here is
 // made up, for 500 hosts and 3,212 services.
@@ -73,13 +74,20 @@ function rand(seed: number) {
   }
 }
 
-export function Box({ name, kind }: { name: string; kind: string }) {
+export function Box({ name, kind, className = 'mt-4 min-h-[216px]' }: { name: string; kind: string; className?: string }) {
   return (
-    <div className="mt-4 min-h-[216px]">
+    <div className={className}>
       {kind === 'sites' && <Sites rows={SITES[name] ?? []} hosts={name === 'Hosts'} />}
       {kind === 'kinds' && <Kinds rows={KINDS[name] ?? []} good={name === 'Hosts' ? 'up' : 'OK'} />}
       {kind === 'day' && <Day name={name} />}
       {kind === 'limits' && <Limits name={name} />}
+      {kind === 'ring' && <Ring name={name} />}
+      {kind === 'number' && <Big name={name} />}
+      {kind === 'bar' && <Bar name={name} />}
+      {kind === 'names' && <Names name={name} />}
+      {kind === 'table' && <States rows={SITES[name] ?? []} hosts={name === 'Hosts'} />}
+      {kind === 'sitetiles' && <SiteTiles rows={SITES[name] ?? []} hosts={name === 'Hosts'} />}
+      {kind === 'week' && <Heat name={name} kind="week" parts={[]} />}
       {kind === 'blocks' && <Blocks name={name} rows={SITES[name] ?? []} />}
     </div>
   )
@@ -114,12 +122,12 @@ function Sites({ rows, hosts }: { rows: Row[]; hosts: boolean }) {
 
 function Kinds({ rows, good }: { rows: Row[]; good: string }) {
   return (
-    <ul className="grid grid-cols-4 gap-2">
+    <ul className="grid h-full grid-cols-2 gap-2 sm:grid-cols-4">
       {rows.map((r) => {
         const worst = r.bad?.[0]
         const edge = worst && { crit: 'bg-crit/15', warn: 'bg-warn/15', unkn: 'bg-unkn/15', brand: 'bg-raised' }[worst[0]]
         return (
-          <li key={r.name} className={cx('flex h-[92px] flex-col rounded-md px-2.5 py-2.5', edge ?? 'bg-raised/60')}>
+          <li key={r.name} className={cx('flex min-h-[92px] flex-col rounded-md px-2.5 py-2.5', edge ?? 'bg-raised/60')}>
             <span className="text-xl font-semibold leading-6 tabular-nums">{r.n.toLocaleString('en-US')}</span>
             <span className="truncate text-[13px] leading-5">{r.name}</span>
             <span className={cx('mt-auto whitespace-nowrap text-xs leading-5', worst ? INK[worst[0]] : 'text-muted')}>{worst && r.bad ? `${iconOf(worst[0], good === 'up')} ${r.bad.length > 1 ? `${r.bad.reduce((a, b) => a + b[1], 0)} not ${good}` : `${worst[1]} ${worst[2]}`}` : `All ${good}`}</span>
@@ -187,11 +195,11 @@ function Limits({ name }: { name: string }) {
   return (
     <>
       <p className="mb-2.5 text-[13px] text-muted">{name === 'Hosts' ? 'Slowest to answer' : 'Closest to a limit'}</p>
-      <ul className="grid gap-2.5 text-[13px] leading-[18px]">
+      <ul className="grid grid-cols-[minmax(0,1fr)] gap-2.5 text-[13px] leading-[18px]">
         {(NEXT[name] ?? []).map(([host, what, part, limit]) => (
           <li key={host}>
             <p className="flex gap-2">
-              <span className="font-medium">{host}</span>
+              <span className="whitespace-nowrap font-medium">{host}</span>
               <span className="truncate text-muted">{what}</span>
               <span className={cx('ml-auto whitespace-nowrap', part >= 100 ? 'text-warn' : 'text-muted')}>{part >= 100 ? `▲ over, ${limit}` : limit}</span>
             </p>
@@ -238,5 +246,175 @@ function Blocks({ name, rows }: { name: string; rows: Row[] }) {
       </div>
       <p className="mt-2.5 text-xs text-muted">Brighter means closer to a limit</p>
     </>
+  )
+}
+
+const SUM: Record<string, { ok: number; all: number; good: string; bad: Array<[Tone, number, string]> }> = {
+  Hosts: { ok: 496, all: 500, good: 'up', bad: [['crit', 1, 'down'], ['unkn', 2, 'unreachable'], ['brand', 1, 'in downtime']] },
+  Services: { ok: 3196, all: 3212, good: 'OK', bad: [['crit', 4, 'critical'], ['warn', 2, 'warning'], ['unkn', 3, 'unknown'], ['brand', 7, 'in downtime']] },
+}
+const NONE = { ok: 0, all: 0, good: '', bad: [] }
+const num = (n: number) => n.toLocaleString('en-US')
+
+function Counts({ name, stack }: { name: string; stack?: boolean }) {
+  const s = SUM[name] ?? NONE
+  return (
+    <ul className={cx('text-sm', stack ? 'grid gap-1.5' : 'flex flex-wrap gap-x-4 gap-y-1')}>
+      {s.bad.map(([t, n, w]) => (
+        <li key={t} className="whitespace-nowrap">
+          <span className={INK[t]}>{iconOf(t, name === 'Hosts')}</span> {n} <span className="text-muted">{w}</span>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+function Ring({ name }: { name: string }) {
+  const s = SUM[name] ?? NONE
+  const r = 76
+  const round = 2 * Math.PI * r
+  let at = 0
+  // Each kind of trouble gets a piece that can be seen, however few it is.
+  const parts = s.bad.map(([t, n]) => ({ t, part: 0.035 + (0.6 * n) / s.all }))
+  const rest = 1 - parts.reduce((a, p) => a + p.part, 0)
+  return (
+    <div className="flex h-full flex-col items-center justify-center gap-3.5">
+      <div className="relative">
+        <svg aria-hidden width="172" height="172" className="-rotate-90">
+          {[...parts, { t: null, part: rest }].map((p, i) => {
+            const from = at
+            at += p.part
+            const color = p.t === null ? 'rgb(var(--ok))' : p.t === 'brand' ? 'rgb(var(--brand))' : RGB[p.t]
+            return <circle key={i} cx="86" cy="86" r={r} fill="none" stroke={color} strokeWidth="13" strokeDasharray={`${p.part * round - 3} ${round}`} strokeDashoffset={-from * round} />
+          })}
+        </svg>
+        <p className="absolute inset-0 flex flex-col items-center justify-center text-sm text-muted">
+          <span className="text-[34px] font-semibold leading-9 tracking-tight text-fg tabular-nums">{num(s.ok)}</span>
+          of {num(s.all)} {s.good}
+        </p>
+      </div>
+      <p className="flex gap-3.5 text-sm">
+        {s.bad.map(([t, n, w]) => (
+          <span key={t} title={`${n} ${w}`}>
+            <span className={INK[t]}>{iconOf(t, name === 'Hosts')}</span> {n}
+          </span>
+        ))}
+      </p>
+    </div>
+  )
+}
+
+function Big({ name }: { name: string }) {
+  const s = SUM[name] ?? NONE
+  return (
+    <div className="flex h-full flex-col justify-center">
+      <p className="text-[84px] font-semibold leading-[88px] tracking-tighter tabular-nums">{num(s.ok)}</p>
+      <p className="mb-4 text-lg text-muted">
+        of {num(s.all)} {s.good}
+      </p>
+      <Counts name={name} />
+    </div>
+  )
+}
+
+function Bar({ name }: { name: string }) {
+  const s = SUM[name] ?? NONE
+  return (
+    <div className="flex h-full flex-col justify-center gap-3.5">
+      <p className="text-muted">
+        <span className="text-4xl font-semibold tracking-tight text-fg tabular-nums">{num(s.ok)}</span> of {num(s.all)} {s.good}
+      </p>
+      <div className="flex h-3 gap-0.5 overflow-hidden rounded">
+        <span className="flex-1 bg-ok" />
+        {s.bad.map(([t, n]) => (
+          <span key={t} className={FILL[t]} style={{ width: 14 + n * 5 }} />
+        ))}
+      </div>
+      <Counts name={name} />
+    </div>
+  )
+}
+
+const BADLY: Record<string, Array<[Tone, string, string, string]>> = {
+  Hosts: [
+    ['crit', 'annex-dist-01', 'down', '42 min'],
+    ['unkn', 'annex-acc-01', 'cannot be reached', '41 min'],
+    ['unkn', 'annex-fs-01', 'cannot be reached', '41 min'],
+    ['brand', 'print-hq-01', 'in downtime until 10 PM', '2 h'],
+  ],
+  Services: [
+    ['crit', 'fw-hq-01', 'VPN to Annex', '42 min'],
+    ['crit', 'annex-dist-01', 'Ping, Uplink', '42 min'],
+    ['crit', 'sql-01', 'SQL', '3 h 10 min'],
+    ['warn', 'core-sw-02', 'Ping, 148 ms', '1 h 5 min'],
+    ['warn', 'www.example.org', 'Certificate, 12 days left', '2 d'],
+    ['unkn', 'annex-fs-01', 'CPU, Storage', '41 min'],
+  ],
+}
+
+function Names({ name }: { name: string }) {
+  return (
+    <ul className="text-sm">
+      {(BADLY[name] ?? []).map(([t, host, what, since]) => (
+        <li key={host} className="flex items-baseline gap-2.5 border-b border-line/60 py-[7px] last:border-0">
+          <span className={cx('w-3 text-center', INK[t])}>{iconOf(t, name === 'Hosts')}</span>
+          <span className="font-medium">{host}</span>
+          <span className="truncate text-muted">{what}</span>
+          <span className="ml-auto whitespace-nowrap text-muted">{since}</span>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+function States({ rows, hosts }: { rows: Row[]; hosts: boolean }) {
+  const cols: Array<[Tone, string]> = hosts ? [['crit', 'Down'], ['unkn', 'Unreach.'], ['brand', 'Downtime']] : [['crit', 'Critical'], ['warn', 'Warning'], ['unkn', 'Unknown']]
+  return (
+    <table className="w-full text-[13px] leading-[18px] tabular-nums">
+      <thead>
+        <tr className="text-right text-muted">
+          <th className="pb-1.5 text-left font-normal">Site</th>
+          <th className="font-normal">{hosts ? 'Up' : 'OK'}</th>
+          {cols.map(([t, w]) => (
+            <th key={t} className="pl-3 font-normal">
+              {w}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {rows.slice(0, 8).map((r) => (
+          <tr key={r.name} className="border-t border-line/60 text-right">
+            <td className="py-[3px] text-left">{r.name}</td>
+            <td className="text-muted">{num(r.n - (r.bad ?? []).reduce((a, b) => a + b[1], 0))}</td>
+            {cols.map(([t]) => {
+              const n = r.bad?.find((b) => b[0] === t)?.[1] ?? 0
+              return (
+                <td key={t} className={n ? cx('font-semibold', INK[t]) : 'text-muted/50'}>
+                  {n}
+                </td>
+              )
+            })}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  )
+}
+
+function SiteTiles({ rows, hosts }: { rows: Row[]; hosts: boolean }) {
+  return (
+    <ul className="grid grid-cols-5 gap-2">
+      {rows.map((r) => {
+        const worst = r.bad?.find((b) => b[0] !== 'brand')
+        return (
+          <li key={r.name} className={cx('flex h-[92px] flex-col rounded-md px-2.5 py-2.5', worst ? 'bg-crit/80 text-bg' : 'bg-ok/20')}>
+            <span className="truncate text-[13px] font-medium leading-5">{r.name}</span>
+            <span className="mt-auto text-xl font-semibold leading-6 tabular-nums">{worst ? (r.bad ?? []).filter((b) => b[0] !== 'brand').reduce((a, b) => a + b[1], 0) : num(r.n)}</span>
+            <span className={cx('text-xs', !worst && 'text-muted')}>{worst ? `not ${hosts ? 'up' : 'OK'}` : hosts ? 'all up' : 'all OK'}</span>
+          </li>
+        )
+      })}
+    </ul>
   )
 }
