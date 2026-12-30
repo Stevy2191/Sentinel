@@ -24,7 +24,13 @@ checks from your network.
 
 It becomes a [host](host-page.md) with a service for each check, so
 [problems](problems.md), [alerts](alerts.md) and [downtimes](downtime.md) work as
-always. Change its checks on the page of that host. **Edit** has the rest, and **Take off
+always.
+
+**Edit** has the same lists again, with what you chose: the **parts you use**, and for
+Webex the edition and regions. A part marked **no longer on their page** was renamed or
+removed by the vendor: untick it, and choose the new one. When the status page cannot be read at that
+moment, your choices stay as they are. **Change its checks** leads to the web pages and
+addresses that Sentinel checks itself, on the page of the host. **Take off
 this page** makes it one of your own hosts again, with its checks as they are.
 
 Outside services are kept apart from your own equipment: they are not in the lists under
@@ -84,8 +90,7 @@ Government (FedRAMP). The list then has the products of
 each stands for everything in it. Search to find a smaller part, such as
 "Webex Calling: Voicemail". Under **Regions you use**, tick yours, so that trouble elsewhere
 does not count. Webex names the region only in its notices: trouble without a notice
-counts, wherever it is. To change these later, open the service's host, then the settings
-of **Vendor status**. The edition and the regions are under **Advanced** there.
+counts, wherever it is. **Edit** changes all of this later.
 
 The Sentinel server must be able to reach the status pages (HTTPS). If a proxy or
 firewall keeps it from them, the state stays Unknown.
