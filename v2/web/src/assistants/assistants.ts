@@ -1,14 +1,26 @@
 import { useQuery } from '@tanstack/react-query'
 import { api } from '../api/client'
 
+/** An assistant: nobody's account, with a key of its own. */
+export interface Assistant {
+  id: number
+  name: string
+  /** False: shut out. */
+  enabled: boolean
+  /** Else it only looks. */
+  may_propose: boolean
+  created_at: string
+  last_seen_at: string | null
+  last_seen_ip: string | null
+}
+
 /** `GET /assistants`. */
 export interface Assistants {
   enabled: boolean
-  small_actions: boolean
   /** Null until Sentinel knows its own address. */
   address: string | null
-  may_connect: boolean
   waiting: number
+  assistants: Assistant[]
 }
 
 export interface ProposalField {
@@ -59,12 +71,19 @@ export interface Activity {
   action: string
   outcome: 'success' | 'failure' | 'denied'
   app: string
+  /** The assistant, or the person who decided. */
+  by: string
   about: string
 }
 
 const KEY = ['assistants']
 export const ASSISTANTS_KEY = KEY
 const often = { refetchInterval: 10_000 }
+
+export const MAY = [
+  { value: 'look', label: 'Only look' },
+  { value: 'propose', label: 'Look, test and propose' },
+]
 
 export const useAssistants = () => useQuery({ queryKey: [...KEY, 'state'], queryFn: ({ signal }) => api<Assistants>('GET', '/assistants', undefined, signal), ...often })
 export const useProposals = () => useQuery({ queryKey: [...KEY, 'proposals'], queryFn: ({ signal }) => api<Proposal[]>('GET', '/assistants/proposals?waiting=true', undefined, signal), ...often })
@@ -104,13 +123,13 @@ const DONE: Record<string, string> = {
   'assistant.read': 'Looked',
   'assistant.test': 'Tested',
   'assistant.propose': 'Proposed',
-  'assistant.act': 'Did',
-  'assistant.approve': 'You said yes',
-  'assistant.reject': 'You said no',
+  'assistant.approve': 'said yes',
+  'assistant.reject': 'said no',
   'assistant.refused': 'Refused',
 }
 
-export function activityText(a: Pick<Activity, 'action' | 'outcome'>): string {
-  const done = DONE[a.action] ?? a.action
+export function activityText(a: Pick<Activity, 'action' | 'outcome' | 'by'>): string {
+  const word = DONE[a.action] ?? a.action
+  const done = word.startsWith('said') ? `${a.by} ${word}` : word
   return a.outcome === 'success' || a.action === 'assistant.refused' ? done : `${done}, ${a.outcome === 'denied' ? 'refused' : 'failed'}`
 }

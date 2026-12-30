@@ -443,7 +443,8 @@ pub async fn begin(
     };
     let new = NewRun {
         tool: ask.tool.key(),
-        user_id: caller.user.id,
+        // An assistant is no user.
+        user_id: (caller.user.id > 0).then_some(caller.user.id),
         user_name: &caller.user.username,
         target: typed,
         address: whom.address,

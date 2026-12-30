@@ -28,10 +28,7 @@ pub enum Class {
     /// Asks a device or an address something, and changes nothing. The assistant
     /// does it without asking.
     Test,
-    /// Undone at any time, or adds a word. Waits for a yes, unless the settings let
-    /// it go.
-    Small,
-    /// Changes how Sentinel works. Always waits for a yes.
+    /// Changes something, or adds a word. Always waits for a yes.
     Change,
     /// The assistant only explains it: it deletes, is about people or secrets, or
     /// is part of signing in.
@@ -39,7 +36,7 @@ pub enum Class {
 }
 
 /// Every class with what is in it, as `METHOD /path` below `/api/v2`.
-pub const OPERATIONS: [(Class, &[&str]); 5] = [
+pub const OPERATIONS: [(Class, &[&str]); 4] = [
     (
         Class::Look,
         &[
@@ -228,17 +225,12 @@ pub const OPERATIONS: [(Class, &[&str]); 5] = [
         ],
     ),
     (
-        Class::Small,
+        Class::Change,
         &[
             "POST /hosts/{id}/check-now",
             "POST /hosts/{id}/comments",
             "POST /outside/check-now",
             "POST /problems/actions",
-        ],
-    ),
-    (
-        Class::Change,
-        &[
             "PUT /address-use/subnet",
             "POST /alert-actions",
             "PUT /alert-actions/{id}",
@@ -364,6 +356,10 @@ pub const OPERATIONS: [(Class, &[&str]); 5] = [
             "POST /alert-channels/{id}/test",
             "DELETE /alert-templates/{event}",
             "GET /assistants",
+            "POST /assistants",
+            "PUT /assistants/{id}",
+            "DELETE /assistants/{id}",
+            "POST /assistants/{id}/key",
             "GET /assistants/activity",
             "GET /assistants/proposals",
             "POST /assistants/proposals/{id}/approve",

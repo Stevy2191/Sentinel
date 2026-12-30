@@ -214,24 +214,28 @@ impl Assistant {
     }
 }
 
-async fn assistant(person: &mut Client, scope: &str) -> Result<Assistant> {
+/// Adds an assistant: one that may propose, or that only looks. Its id too.
+async fn added(person: &mut Client, name: &str, may_propose: bool) -> Result<(i64, Assistant)> {
     let r = person
         .send(
             "POST",
-            "/api/v2/tokens",
-            Some(json!({"name": "Claude", "scope": scope})),
+            "/api/v2/assistants",
+            Some(json!({"name": name, "may_propose": may_propose})),
         )
         .await?;
     assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
-    let token = r.body["token"].as_str().ok_or_else(|| anyhow!("no token"))?;
-    Ok(Assistant {
-        client: Client {
-            state: person.state.clone(),
-            cookie: String::new(),
-            bearer: Some(format!("Bearer {token}")),
-        },
-        id: 0,
-    })
+    let key = r.body["key"].as_str().ok_or_else(|| anyhow!("no key"))?;
+    let client = Client {
+        state: person.state.clone(),
+        cookie: String::new(),
+        bearer: Some(format!("Bearer {key}")),
+    };
+    let id = r.body["id"].as_i64().ok_or_else(|| anyhow!("no id"))?;
+    Ok((id, Assistant { client, id: 0 }))
+}
+
+async fn assistant(person: &mut Client, may_propose: bool) -> Result<Assistant> {
+    Ok(added(person, "Claude", may_propose).await?.1)
 }
 
 async fn set(c: &mut Client, key: &str, value: Value) -> Result<()> {
@@ -271,29 +275,36 @@ async fn off_until_an_administrator_turns_it_on() -> Result<()> {
     };
     let (state, _) = state(&db).await?;
     let (_, mut noc) = admin(&state).await?;
-    let mut claude = assistant(&mut noc, "read").await?;
+    let mut claude = assistant(&mut noc, false).await?;
     let r = claude.ask("ping", json!({})).await?;
     assert_eq!(r.status, StatusCode::NOT_FOUND);
     set(&mut noc, "assistants.enabled", json!(true)).await?;
     assert_eq!(claude.ask("ping", json!({})).await?.status, StatusCode::OK);
 
-    // Who: a token, and nothing else. A cookie does not count.
+    // Who: a key of an assistant, and nothing else. A cookie does not count,
+    // and neither does an API token.
     let ping = json!({"jsonrpc": "2.0", "id": 1, "method": "ping"});
     let r = noc.send("POST", "/mcp", Some(ping.clone())).await?;
     assert_eq!(r.status, StatusCode::UNAUTHORIZED);
     assert_eq!(r.headers[header::WWW_AUTHENTICATE], "Bearer");
-    claude.client.bearer = Some("Bearer sntl_wrong".to_owned());
-    let r = claude.client.send("POST", "/mcp", Some(ping)).await?;
-    assert_eq!(r.status, StatusCode::UNAUTHORIZED);
-    // A token for an assistant opens nothing else, and one that changes
-    // things by itself is not for an assistant.
-    let mut only = assistant(&mut noc, "assistant").await?;
-    assert_eq!(only.ask("ping", json!({})).await?.status, StatusCode::OK);
-    let r = only.client.send("GET", "/api/v2/hosts", None).await?;
-    assert_eq!(r.status, StatusCode::FORBIDDEN);
-    for scope in ["write", "admin"] {
-        let mut script = assistant(&mut noc, scope).await?;
-        assert_eq!(script.ask("ping", json!({})).await?.status, StatusCode::FORBIDDEN);
+    let r = noc
+        .send(
+            "POST",
+            "/api/v2/tokens",
+            Some(json!({"name": "script", "scope": "admin"})),
+        )
+        .await?;
+    let key = claude.client.bearer.clone();
+    for wrong in [r.body["token"].as_str().unwrap_or_default(), "sntlai_wrong", "x"] {
+        claude.client.bearer = Some(format!("Bearer {wrong}"));
+        let r = claude.client.send("POST", "/mcp", Some(ping.clone())).await?;
+        assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{wrong}");
+    }
+    // Its key opens nothing else.
+    claude.client.bearer = key;
+    for path in ["/api/v2/hosts", "/api/v2/assistants", "/api/v2/auth/me"] {
+        let r = claude.client.send("GET", path, None).await?;
+        assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{path}");
     }
     for method in ["GET", "DELETE"] {
         let r = noc.send(method, "/mcp", None).await?;
@@ -308,7 +319,7 @@ async fn both_generations_of_the_protocol() -> Result<()> {
         return Ok(());
     };
     let (state, mut noc, _) = ready(&db).await?;
-    let mut claude = assistant(&mut noc, "read").await?;
+    let mut claude = assistant(&mut noc, false).await?;
 
     // The older one: initialize, then a notification, then tools.
     let r = claude
@@ -445,10 +456,10 @@ async fn looks_by_itself_and_only_where_it_may() -> Result<()> {
         return Ok(());
     };
     let (_, mut noc, host) = ready(&db).await?;
-    let mut claude = assistant(&mut noc, "read").await?;
+    let mut claude = assistant(&mut noc, false).await?;
 
     let o = claude.good("overview", Value::Null).await?;
-    assert_eq!(o["you"]["sees"], "every site");
+    assert_eq!(o["you"], json!({"name": "Claude", "may": "only look"}));
     assert!(o["now"]["hosts"].is_object(), "{o}");
     let h = claude.good("host_report", json!({"host": "CORE-SW-01"})).await?;
     assert_eq!(
@@ -486,14 +497,14 @@ async fn looks_by_itself_and_only_where_it_may() -> Result<()> {
         .bad("read", json!({"path": "/hosts", "query": {"colour": 1}}))
         .await?;
     assert!(no.contains("there is no such field; it takes folder_id"), "{no}");
-    // A token that reads cannot test or propose.
+    // One that only looks cannot test or propose.
     let no = claude
         .bad(
             "run_test",
             json!({"path": "/tools/runs", "body": {"tool": "ping", "target": "10.20.0.1"}}),
         )
         .await?;
-    assert!(no.contains("permission"), "{no}");
+    assert!(no.contains("only look"), "{no}");
     let step = json!({"method": "POST", "path": format!("/hosts/{host}/comments"), "body": {"text": "x"}});
     let no = claude
         .bad(
@@ -501,7 +512,7 @@ async fn looks_by_itself_and_only_where_it_may() -> Result<()> {
             json!({"title": "a", "why": "b", "steps": [step]}),
         )
         .await?;
-    assert!(no.contains("only reads"), "{no}");
+    assert!(no.contains("only look"), "{no}");
 
     // All of it is in the audit log.
     let r = noc.send("GET", "/api/v2/assistants/activity", None).await?;
@@ -521,8 +532,8 @@ async fn every_look_works_for_an_assistant() -> Result<()> {
     let Some(db) = TestDb::migrated().await? else {
         return Ok(());
     };
-    let (state, mut noc, host) = ready(&db).await?;
-    let mut claude = assistant(&mut noc, "assistant").await?;
+    let (_, mut noc, host) = ready(&db).await?;
+    let mut claude = assistant(&mut noc, true).await?;
     let looks = sentinel_server::assistants::catalog::OPERATIONS[0].1;
     let mut tried = 0;
     let mut wrong = Vec::new();
@@ -533,14 +544,9 @@ async fn every_look_works_for_an_assistant() -> Result<()> {
         if path.contains('{') && !path.starts_with("/hosts/{id}") || path.matches('{').count() > 1 {
             continue;
         }
-        // Another person: this asks more than one may in a minute.
+        // Another one: this asks more than one may in a minute.
         if tried % 100 == 99 {
-            let id = account(&state, "second").await?;
-            sqlx::query("UPDATE user_roles SET role_id = 1 WHERE user_id = $1")
-                .bind(id)
-                .execute(state.store.pool())
-                .await?;
-            claude = assistant(&mut sign_in(&state, "second").await?, "assistant").await?;
+            claude = added(&mut noc, &format!("Second {tried}"), true).await?.1;
         }
         tried += 1;
         let path = path.replace("{id}", &host.to_string());
@@ -565,7 +571,7 @@ async fn a_change_waits_for_a_yes() -> Result<()> {
         return Ok(());
     };
     let (state, mut noc, host) = ready(&db).await?;
-    let mut claude = assistant(&mut noc, "assistant").await?;
+    let mut claude = assistant(&mut noc, true).await?;
 
     // Wrong plans are told apart before anybody has to look at them.
     let no = claude
@@ -642,22 +648,26 @@ async fn a_change_waits_for_a_yes() -> Result<()> {
         .await?;
     assert!(!sealed.contains("annex"));
 
-    // Only the person says yes: no token, and nobody else.
+    // Only an administrator says yes: not the assistant, and nobody else.
     let approve = format!("/api/v2/assistants/proposals/{id}/approve");
     assert_eq!(
         claude.client.send("POST", &approve, None).await?.status,
-        StatusCode::FORBIDDEN
+        StatusCode::UNAUTHORIZED
     );
-    let other = account(&state, "other").await?;
-    sqlx::query("UPDATE user_roles SET role_id = 1 WHERE user_id = $1")
-        .bind(other)
-        .execute(state.store.pool())
-        .await?;
+    account(&state, "other").await?;
     let mut other = sign_in(&state, "other").await?;
-    assert_eq!(
-        other.send("POST", &approve, None).await?.status,
-        StatusCode::NOT_FOUND
-    );
+    for (method, path) in [
+        ("POST", approve.as_str()),
+        ("GET", "/api/v2/assistants"),
+        ("GET", "/api/v2/assistants/proposals"),
+        ("GET", "/api/v2/assistants/activity"),
+    ] {
+        assert_eq!(
+            other.send(method, path, None).await?.status,
+            StatusCode::FORBIDDEN,
+            "{path}"
+        );
+    }
 
     let r = noc.send("POST", &approve, None).await?;
     assert_eq!(
@@ -690,11 +700,20 @@ async fn a_change_waits_for_a_yes() -> Result<()> {
         (&json!("done"), &json!(annex))
     );
 
-    // In the audit log it is the person who changed it.
+    // In the audit log, the assistant asked and the person changed it.
     let r = noc
         .send("GET", "/api/v2/audit?search=folder.create", None)
         .await?;
     assert_eq!(r.body[0]["actor"], "noc", "{}", r.body);
+    let r = noc
+        .send("GET", "/api/v2/audit?search=assistant.propose", None)
+        .await?;
+    assert_eq!(
+        (&r.body[0]["actor"], &r.body[0]["actor_kind"]),
+        (&json!("Claude"), &json!("assistant")),
+        "{}",
+        r.body
+    );
 
     // The second time the name is taken: it stops there.
     let p = claude.good("propose_changes", plan).await?;
@@ -723,7 +742,7 @@ async fn what_changed_meanwhile_is_not_overwritten_and_no_is_no() -> Result<()> 
         return Ok(());
     };
     let (_, mut noc, host) = ready(&db).await?;
-    let mut claude = assistant(&mut noc, "assistant").await?;
+    let mut claude = assistant(&mut noc, true).await?;
     let path = format!("/hosts/{host}");
     let plan = json!({"title": "New address", "why": "It moved.", "steps": [
         {"method": "PUT", "path": path, "body": {"name": "core-sw-01", "address": "10.20.0.9", "notes": "Rack 1"}}]});
@@ -779,28 +798,20 @@ async fn what_changed_meanwhile_is_not_overwritten_and_no_is_no() -> Result<()> 
 }
 
 #[tokio::test]
-async fn small_actions_go_alone_where_the_settings_say_so() -> Result<()> {
+async fn small_things_and_strange_names_wait_too() -> Result<()> {
     let Some(db) = TestDb::migrated().await? else {
         return Ok(());
     };
     let (_, mut noc, host) = ready(&db).await?;
-    let mut claude = assistant(&mut noc, "assistant").await?;
+    let mut claude = assistant(&mut noc, true).await?;
     let comment = json!({"title": "Note", "why": "For later.", "steps": [
         {"method": "POST", "path": format!("/hosts/{host}/comments"), "body": {"text": "Fan is loud."}}]});
-    let p = claude.good("propose_changes", comment.clone()).await?;
-    assert_eq!(p["state"], "waiting", "asks at first");
-    set(&mut noc, "assistants.small_actions", json!("allow")).await?;
     let p = claude.good("propose_changes", comment).await?;
-    assert_eq!(p["state"], "done", "{p}");
+    assert_eq!(p["state"], "waiting");
     let r = noc
         .send("GET", &format!("/api/v2/hosts/{host}/comments"), None)
         .await?;
-    assert!(r.body.to_string().contains("Fan is loud."), "{}", r.body);
-    // Anything more still waits.
-    let more = json!({"title": "Rename", "why": "Typo.", "steps": [
-        {"method": "POST", "path": format!("/hosts/{host}/comments"), "body": {"text": "Renamed."}},
-        {"method": "PUT", "path": format!("/hosts/{host}"), "body": {"name": "core-sw-02"}}]});
-    assert_eq!(claude.good("propose_changes", more).await?["state"], "waiting");
+    assert!(!r.body.to_string().contains("Fan is loud."), "{}", r.body);
 
     // Names that nobody gave Sentinel are not looked up without a yes.
     let ask = |target: &str| json!({"path": "/tools/runs", "body": {"tool": "dns", "target": target}});
@@ -819,77 +830,104 @@ async fn small_actions_go_alone_where_the_settings_say_so() -> Result<()> {
 }
 
 #[tokio::test]
-async fn an_assistant_sees_the_sites_of_its_person() -> Result<()> {
+async fn one_is_shut_out_at_once_and_the_others_go_on() -> Result<()> {
     let Some(db) = TestDb::migrated().await? else {
         return Ok(());
     };
     let (state, mut noc, host) = ready(&db).await?;
-    let annex = noc
-        .id(
-            "POST",
-            "/api/v2/folders",
-            json!({"parent_id": 1, "name": "Annex", "site": {}}),
-        )
+    let (id, mut claude) = added(&mut noc, "Claude", true).await?;
+    let (_, mut other) = added(&mut noc, "Other", false).await?;
+    let r = noc
+        .send("POST", "/api/v2/assistants", Some(json!({"name": "claude"})))
         .await?;
-    let id = account(&state, "tech").await?;
-    sqlx::query(
-        "UPDATE user_roles SET role_id = (SELECT id FROM roles WHERE name = 'Operator') WHERE user_id = $1",
-    )
-    .bind(id)
-    .execute(state.store.pool())
-    .await?;
-    let r = noc.send("GET", "/api/v2/roles", None).await?;
-    let role = r
-        .body
-        .as_array()
-        .into_iter()
-        .flatten()
-        .find(|r| r["grants"].to_string().contains("api.use") && r["id"] != 1)
-        .and_then(|r| r["id"].as_i64());
-    let role = match role {
-        Some(r) => r,
-        None => {
-            noc.id(
-                "POST",
-                "/api/v2/roles",
-                json!({"name": "Scripts", "grants": [
-            {"permissions": ["api.use", "inventory.edit"], "everywhere": true}]}),
-            )
-            .await?
-        }
-    };
-    sqlx::query("UPDATE user_roles SET role_id = $2 WHERE user_id = $1")
-        .bind(id)
-        .bind(role)
-        .execute(state.store.pool())
-        .await?;
-    sqlx::query("INSERT INTO user_scopes (user_id, folder_id) VALUES ($1, $2)")
-        .bind(id)
-        .bind(annex)
-        .execute(state.store.pool())
-        .await?;
-    let mut tech = sign_in(&state, "tech").await?;
-    let mut claude = assistant(&mut tech, "assistant").await?;
-    assert_eq!(claude.good("read", json!({"path": "/hosts"})).await?, json!([]));
-    assert!(
-        claude
-            .bad("host_report", json!({"host": host}))
-            .await?
-            .contains("not found")
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+    let at = format!("/api/v2/assistants/{id}");
+    let plan = json!({"title": "Rename", "why": "Typo.", "steps": [
+        {"method": "PUT", "path": format!("/hosts/{host}"), "body": {"name": "core-sw-02"}}]});
+    let ping = json!({"path": "/tools/runs", "body": {"tool": "ping", "target": "10.20.0.1"}});
+
+    // Read only from one question to the next; what waits is refused.
+    let p = claude.good("propose_changes", plan.clone()).await?;
+    let only_looks = json!({"enabled": true, "may_propose": false});
+    assert_eq!(
+        noc.send("PUT", &at, Some(only_looks)).await?.status,
+        StatusCode::NO_CONTENT
     );
-    // A plan for a host that it does not see gets nowhere, also with a yes.
-    let plan = json!({"title": "a", "why": "b", "steps": [
-        {"method": "PUT", "path": format!("/hosts/{host}"), "body": {"name": "mine"}}]});
-    let p = claude.good("propose_changes", plan).await?;
-    let r = tech.send("GET", "/api/v2/assistants/proposals", None).await?;
-    assert!(!r.body.to_string().contains("core-sw-01"), "{}", r.body);
-    let r = tech
-        .send(
-            "POST",
-            &format!("/api/v2/assistants/proposals/{}/approve", p["proposal"]),
-            None,
-        )
+    let c = claude
+        .good("check_proposal", json!({"id": p["proposal"]}))
         .await?;
-    assert_eq!(r.body["state"], "failed", "{}", r.body);
+    assert_eq!(
+        (&c[0]["state"], &c[0]["answer"]),
+        (&json!("rejected"), &json!("It only looks now."))
+    );
+    claude.good("read", json!({"path": "/hosts"})).await?;
+    for (tool, with) in [("propose_changes", plan.clone()), ("run_test", ping)] {
+        let no = claude.bad(tool, with).await?;
+        assert!(no.contains("only look"), "{no}");
+    }
+    // An assistant does not see what another proposed.
+    let no = other.bad("check_proposal", json!({"id": p["proposal"]})).await?;
+    assert!(no.contains("not found"), "{no}");
+
+    // Shut out, with what waits.
+    let both = |enabled: bool| Some(json!({"enabled": enabled, "may_propose": true}));
+    noc.send("PUT", &at, both(true)).await?;
+    let p = claude.good("propose_changes", plan).await?;
+    assert_eq!(
+        noc.send("PUT", &at, both(false)).await?.status,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        claude.ask("ping", json!({})).await?.status,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(other.ask("ping", json!({})).await?.status, StatusCode::OK);
+    let yes = format!("/api/v2/assistants/proposals/{}/approve", p["proposal"]);
+    assert_eq!(noc.send("POST", &yes, None).await?.status, StatusCode::CONFLICT);
+
+    // In again with the same key, until it gets another.
+    noc.send("PUT", &at, both(true)).await?;
+    assert_eq!(claude.ask("ping", json!({})).await?.status, StatusCode::OK);
+    let r = noc.send("POST", &format!("{at}/key"), None).await?;
+    assert_eq!(
+        claude.ask("ping", json!({})).await?.status,
+        StatusCode::UNAUTHORIZED
+    );
+    claude.client.bearer = r.body["key"].as_str().map(|k| format!("Bearer {k}"));
+    assert_eq!(claude.ask("ping", json!({})).await?.status, StatusCode::OK);
+    let r = noc.send("GET", "/api/v2/assistants", None).await?;
+    let first = &r.body["assistants"][0];
+    assert_eq!(
+        (&first["name"], &first["last_seen_ip"]),
+        (&json!("Claude"), &json!("10.20.1.50"))
+    );
+
+    // One that nobody used for 90 days is shut out by itself.
+    sqlx::query("UPDATE assistants SET last_seen_at = now() - interval '91 days', enabled_at = now() - interval '91 days' WHERE id = $1")
+        .bind(id)
+        .execute(state.store.pool())
+        .await?;
+    let mut conn = state.store.pool().acquire().await?;
+    sentinel_store::assistants::purge(&mut conn).await?;
+    drop(conn);
+    assert_eq!(
+        claude.ask("ping", json!({})).await?.status,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(other.ask("ping", json!({})).await?.status, StatusCode::OK);
+
+    // Gone; what it proposed stays.
+    assert_eq!(
+        noc.send("DELETE", &at, None).await?.status,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(noc.send("DELETE", &at, None).await?.status, StatusCode::NOT_FOUND);
+    let r = noc.send("GET", "/api/v2/assistants/proposals", None).await?;
+    assert_eq!(r.body.as_array().map(Vec::len), Some(2));
+    assert_eq!(r.body[0]["app"], "Claude");
+    let r = noc
+        .send("GET", "/api/v2/audit?search=assistant.shut_out", None)
+        .await?;
+    assert_eq!(r.body[0]["actor"], "noc", "{}", r.body);
     Ok(())
 }

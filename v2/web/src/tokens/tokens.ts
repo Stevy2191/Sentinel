@@ -13,12 +13,11 @@ export interface Token {
   active: boolean
 }
 
-export type TokenScope = 'read' | 'write' | 'assistant' | 'admin'
+export type TokenScope = 'read' | 'write' | 'admin'
 
 export const SCOPES: Array<{ key: TokenScope; name: string; about: string }> = [
   { key: 'read', name: 'Read', about: 'See what you can see. No changes.' },
   { key: 'write', name: 'Read and change', about: 'What you can do, except users, server settings and the audit log.' },
-  { key: 'assistant', name: 'AI assistant', about: 'For Claude and other assistants. Looks, tests and proposes; changes wait for your yes.' },
   { key: 'admin', name: 'Everything', about: 'All you can do. Pick this only when a script needs it.' },
 ]
 

@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE assistants SET enabled = false\n         WHERE enabled AND greatest(last_seen_at, enabled_at) < now() - interval '90 days'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "74532f7552a9ee94411332afa0eed84093cc592b2e99c70282461ccf16b4c32f"
+}

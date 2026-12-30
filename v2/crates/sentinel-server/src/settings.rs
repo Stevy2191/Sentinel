@@ -132,10 +132,6 @@ fn storm_messages() -> Value {
     Value::from(20)
 }
 
-fn ask() -> Value {
-    json!("ask")
-}
-
 fn openstreetmap() -> Value {
     json!("openstreetmap")
 }
@@ -261,13 +257,6 @@ pub static REGISTRY: &[SettingDef] = &[
         env: None,
         kind: Kind::Bool,
         default: no,
-        secret: false,
-    },
-    SettingDef {
-        key: "assistants.small_actions",
-        env: None,
-        kind: Kind::Choice(&["ask", "allow"]),
-        default: ask,
         secret: false,
     },
     SettingDef {

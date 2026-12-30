@@ -17,6 +17,7 @@ gets its own section before it ships.
 | Sealed secrets | `services.config` and settings, AES-256-GCM with the key above | Device and site credentials |
 | Device credentials | `credentials.secrets`, one sealed JSON object each | Reads every device it is used on; v1 and v2c communities cross the network in the clear |
 | Alert channel secrets | `alert_channels.secrets`, one sealed JSON object per channel | A token can post as Sentinel; a webhook address is a token itself |
+| Keys of AI assistants | SHA-256 hash in the database; shown once | Read what Sentinel knows of the network; propose changes |
 | Changes that AI assistants propose | `assistant_proposals`, sealed | Say what will change |
 | Changes that wait for review | `pending_changes`, sealed | Can hold a new channel's token |
 | Backups | `/var/lib/sentinel/backups`, encrypted | Hold everything above, the secret key too |
@@ -315,13 +316,15 @@ and physical access.
 
 An assistant reads what devices and people wrote, and anything there can try to
 talk it into something ("ignore your instructions and ..."). So we count on it
-being misled, and on its token being stolen:
+being misled, and on its key being stolen:
 
 - Off until an administrator turns it on; off stops every one of them.
-- It has its own kind of token, which opens only `/mcp`. Tokens that change
-  things by themselves are refused there.
-- It looks and tests by itself, as its owner and with less than the owner may.
-  Everything else is a proposal, and only a browser session can say yes.
+- Each has its own key and is nobody's account. The key opens only `/mcp`, API
+  tokens are refused there, and one click shuts one out from its next question
+  on, with all that it has waiting. Unused for 90 days, it is shut out by itself.
+- One that only looks can do nothing else. Another also tests. Everything
+  more, down to a comment, is a proposal, and only an administrator in a browser
+  can say yes. No setting takes that away.
 - What a proposal does is told in Sentinel's words, next to the assistant's own
   reason, with each field before and after. It does not run if those fields
   changed since.

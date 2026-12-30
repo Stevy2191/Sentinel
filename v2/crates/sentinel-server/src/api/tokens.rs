@@ -168,7 +168,7 @@ pub async fn revoke(
         Via::Token { id: own, .. } if *own != id => {
             return Err(ApiError::NotFound(TokenError::NotFound.to_string()));
         }
-        Via::Token { .. } => (caller.user.id, false),
+        Via::Token { .. } | Via::Assistant { .. } => (caller.user.id, false),
         Via::Session { .. } => (caller.user.id, caller.access.admin),
     };
     ApiTokens::new(state.store)

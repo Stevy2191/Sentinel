@@ -1,0 +1,59 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, name, may_propose,\n                  (last_seen_at IS NULL OR last_seen_at < now() - interval '1 minute') AS \"stale!\"\n           FROM assistants WHERE key_hash = $1 AND enabled",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "assistants",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "assistants",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "may_propose",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "assistants",
+            "name": "may_propose"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "stale!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bytea"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "bd69a575332f63c0b92b4187ac1f680a3811f7bb0cbf9eebb4178fd93436ee85"
+}

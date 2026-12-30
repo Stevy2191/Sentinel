@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, user_id, app, title, why, steps, answer, outcome,\n                  CASE WHEN state = 'waiting' AND expires_at <= now() THEN 'expired' ELSE state END AS \"state!\",\n                  extract(epoch FROM created_at)::bigint AS \"created_at!\",\n                  extract(epoch FROM expires_at)::bigint AS \"expires_at!\",\n                  extract(epoch FROM decided_at)::bigint AS decided_at\n           FROM assistant_proposals\n           WHERE user_id = $1 AND (NOT $2 OR (state = 'waiting' AND expires_at > now()))\n           ORDER BY id DESC LIMIT $3",
+  "query": "SELECT id, assistant_id, app, title, why, steps, answer, outcome,\n                  CASE WHEN state = 'waiting' AND expires_at <= now() THEN 'expired' ELSE state END AS \"state!\",\n                  extract(epoch FROM created_at)::bigint AS \"created_at!\",\n                  extract(epoch FROM expires_at)::bigint AS \"expires_at!\",\n                  extract(epoch FROM decided_at)::bigint AS decided_at\n           FROM assistant_proposals WHERE ($1::bigint IS NULL OR assistant_id = $1) AND id = $2",
   "describe": {
     "columns": [
       {
@@ -16,12 +16,12 @@
       },
       {
         "ordinal": 1,
-        "name": "user_id",
+        "name": "assistant_id",
         "type_info": "Int8",
         "origin": {
           "Table": {
             "table": "assistant_proposals",
-            "name": "user_id"
+            "name": "assistant_id"
           }
         }
       },
@@ -119,13 +119,12 @@
     "parameters": {
       "Left": [
         "Int8",
-        "Bool",
         "Int8"
       ]
     },
     "nullable": [
       false,
-      false,
+      true,
       false,
       false,
       false,
@@ -138,5 +137,5 @@
       null
     ]
   },
-  "hash": "547aff06f313129a614698654bdd1a9960ae829713766ff8e0f17fe8cdc49edc"
+  "hash": "f465878b01b5ae1f0c5e28c5f70edf59fdb640170266bbc783e7cbfa126444dd"
 }

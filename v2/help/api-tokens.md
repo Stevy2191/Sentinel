@@ -33,7 +33,6 @@ only looks: such a token reads, and changes nothing.
 | --- | --- |
 | **Read** (`read`, default) | Read what you can read. No changes of any kind |
 | **Read and change** (`write`) | Do what you can do, except managing users, changing server settings, reading the audit log, and seeing secrets in configurations or who watches what on media servers |
-| **AI assistant** (`assistant`) | Connect an [AI assistant](ai-assistants.md), and nothing else: it looks, tests and proposes changes that wait for your yes |
 | **Everything** (`admin`) | Do everything you can do |
 
 A token **never does more than you can do now**. It works only in the

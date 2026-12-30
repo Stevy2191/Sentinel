@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api/client'
-import { useMe } from '../auth/session'
 import { PageHeader } from '../app/PageHeader'
-import { activityText, ASSISTANTS_KEY, useActivity, useAssistants, useProposals, type Assistants as State, type Proposal } from '../assistants/assistants'
+import { activityText, ASSISTANTS_KEY, useActivity, useAssistants, useProposals, type Proposal } from '../assistants/assistants'
+import { AssistantList } from '../assistants/AssistantList'
 import { Connect } from '../assistants/Connect'
 import { ProposalCard } from '../assistants/ProposalCard'
 import { ErrorState } from '../feedback/ErrorState'
@@ -17,7 +17,6 @@ import { copyText } from '../ui/copy'
 /** Claude and other AI assistants: what they may do, and what waits for a yes. */
 export function Assistants() {
   const state = useAssistants()
-  const admin = useMe().access.admin
   const client = useQueryClient()
   const [connecting, setConnecting] = useState(false)
   const change = useMutation({
@@ -35,12 +34,10 @@ export function Assistants() {
         detail={<Chip kind={s.enabled ? 'ok' : 'plain'}>{s.enabled ? 'On' : 'Off'}</Chip>}
         actions={
           <>
-            {admin && (
-              <Button variant={s.enabled ? 'secondary' : 'primary'} busy={change.isPending} onClick={() => change.mutate({ 'assistants.enabled': !s.enabled })}>
-                {s.enabled ? 'Turn off' : 'Turn on'}
-              </Button>
-            )}
-            {s.enabled && s.may_connect && (
+            <Button variant={s.enabled ? 'secondary' : 'primary'} busy={change.isPending} onClick={() => change.mutate({ 'assistants.enabled': !s.enabled })}>
+              {s.enabled ? 'Turn off' : 'Turn on'}
+            </Button>
+            {s.enabled && (
               <Button variant="primary" onClick={() => setConnecting(true)}>
                 + Connect
               </Button>
@@ -50,8 +47,9 @@ export function Assistants() {
       />
       <FormError error={change.error} />
       {s.enabled && <Waiting />}
+      {s.enabled && <AssistantList assistants={s.assistants} address={address} />}
       <div className="grid gap-5 lg:grid-cols-2">
-        <MayDo state={s} onSmall={admin ? (allow) => change.mutate({ 'assistants.small_actions': allow ? 'allow' : 'ask' }) : undefined} />
+        <MayDo />
         <Activity address={s.enabled ? address : null} />
       </div>
       {connecting && <Connect address={address} onClose={() => setConnecting(false)} />}
@@ -89,45 +87,37 @@ function Waiting() {
   )
 }
 
-const ALWAYS = [
-  ['Look', 'Hosts, problems, graphs, maps, settings', 'By itself'],
-  ['Test', 'Ping, traceroute, ports, one SNMP value', 'By itself'],
+const MAY_DO = [
+  ['Look', 'Hosts, problems, graphs, maps, settings', 'Yes', 'Yes'],
+  ['Test', 'Ping, traceroute, ports, one SNMP value', 'No', 'Yes'],
+  ['Change', 'Hosts, checks, thresholds, tags, alerts, comments', 'No', 'After your yes'],
+  ['Delete, accounts, passwords, backups', 'It explains how', 'No', 'No'],
 ] as const
-const NEVER = ['Only you', 'Deleting, accounts, passwords and keys, backups', 'It explains how'] as const
 
-function MayDo({ state, onSmall }: { state: State; onSmall?: (allow: boolean) => void }) {
-  const row = (what: string, such: string, how: React.ReactNode) => (
-    <tr key={what} className="border-t border-line/60 align-top">
-      <th scope="row" className="py-2.5 pr-3 text-left font-medium">
-        {what}
-        <span className="block text-xs font-normal text-muted">{such}</span>
-      </th>
-      <td className="w-44 py-2.5">{how}</td>
-    </tr>
-  )
-  const small = state.small_actions
+function MayDo() {
   return (
     <Card title="What it may do">
       <table className="w-full text-sm">
+        <thead className="text-left text-xs text-muted">
+          <tr>
+            <th className="py-2 pr-3">
+              <span className="sr-only">What</span>
+            </th>
+            <th className="py-2 pr-3 font-medium">Only look</th>
+            <th className="py-2 font-medium">Look, test and propose</th>
+          </tr>
+        </thead>
         <tbody>
-          {ALWAYS.map(([a, b, c]) => row(a, b, c))}
-          {row(
-            'Small actions',
-            'Acknowledge, comment, check now',
-            onSmall ? (
-              <select
-                aria-label="Small actions"
-                className="w-full rounded-md border border-line bg-bg px-2 py-1"
-                value={small ? 'allow' : 'ask'}
-                onChange={(e) => onSmall(e.target.value === 'allow')}
-              >
-                <option value="ask">Asks you first</option>
-                <option value="allow">By itself</option>
-              </select>
-            ) : small ? 'By itself' : 'Asks you first',
-          )}
-          {row('Changes', 'Add hosts and checks, thresholds, tags, alerts', 'Asks you first')}
-          {row(...NEVER)}
+          {MAY_DO.map(([what, such, look, propose]) => (
+            <tr key={what} className="border-t border-line/60 align-top">
+              <th scope="row" className="py-2.5 pr-3 text-left font-medium">
+                {what}
+                <span className="block text-xs font-normal text-muted">{such}</span>
+              </th>
+              <td className="py-2.5 pr-3">{look}</td>
+              <td className="py-2.5">{propose}</td>
+            </tr>
+          ))}
         </tbody>
       </table>
     </Card>

@@ -544,7 +544,7 @@ pub struct AppState {
         problems::list_comments,
         problems::add_comment,
         problems::remove_comment,
-        assistants::read,
+        assistants::read, assistants::add, assistants::change, assistants::new_key, assistants::remove,
         assistants::list,
         assistants::approve,
         assistants::reject,

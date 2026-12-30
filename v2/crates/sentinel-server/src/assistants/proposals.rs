@@ -18,7 +18,7 @@ use utoipa::ToSchema;
 use super::catalog::Class;
 use super::dispatch::{Answer, Ask, ask, fill, fill_path};
 use super::spec::{Operation, SPEC, Spec, reference};
-use super::{app, note, small_actions_allowed};
+use super::{assistant, note};
 use crate::access::Access;
 use crate::api::auth::Caller;
 use crate::api::request::{current_request_id, with_id};
@@ -167,12 +167,8 @@ struct Kept {
 pub struct Proposed {
     /// Its id.
     pub id: i64,
-    /// Its state now.
-    pub state: String,
     /// What the assistant should look at again.
     pub notes: Vec<String>,
-    /// How each step went, when it did not have to wait.
-    pub outcome: Vec<StepOutcome>,
 }
 
 /// Why something could not be proposed.
@@ -197,7 +193,7 @@ fn internal(e: impl std::fmt::Display) -> ApiError {
 /// What a proposal may be made of. A network tool is a test, but not every
 /// target is one that an assistant may pick alone (`tools::asks_a_stranger`).
 fn may_propose(op: &Operation) -> bool {
-    matches!(op.class, Class::Small | Class::Change) || op.key == super::tools::NETWORK_TOOL
+    op.class == Class::Change || op.key == super::tools::NETWORK_TOOL
 }
 
 /// Text to show, without what could make it look like something else.
@@ -510,21 +506,16 @@ async fn work_out(
     }
 }
 
-/// The person that an assistant works for, with all that an assistant of
-/// theirs could see: the same at the proposal and at the yes, whatever token
-/// was used.
-pub(super) async fn person(state: &AppState, caller: &Caller) -> Result<Caller, ApiError> {
-    let access = Access::load(&state.store, caller.user.id)
-        .await
-        .map_err(internal)?;
-    Ok(Caller {
-        access: access.for_assistant(),
+/// What an assistant can see, whoever asks: the same at the proposal and at
+/// the yes.
+fn as_assistant(caller: &Caller) -> Caller {
+    Caller {
+        access: Access::assistant(),
         ..caller.clone()
-    })
+    }
 }
 
-/// Checks a plan and keeps it until the person decides. Small actions run at
-/// once where the settings let them.
+/// Checks a plan and keeps it until an administrator decides.
 pub async fn propose(
     state: &AppState,
     caller: &Caller,
@@ -533,6 +524,9 @@ pub async fn propose(
     mut steps: Vec<Step>,
 ) -> Result<Proposed, Refused> {
     let (title, why) = (plain(title).replace('\n', " "), plain(why));
+    let Some((assistant_id, true)) = assistant(caller) else {
+        return Err(Refused::Wrong(vec!["you only look".to_owned()]));
+    };
     let mut wrong = Vec::new();
     if !(1..=200).contains(&title.chars().count()) {
         wrong.push("title: 1 to 200 characters".to_owned());
@@ -543,7 +537,7 @@ pub async fn propose(
     if !(1..=MAX_STEPS).contains(&steps.len()) {
         wrong.push(format!("steps: 1 to {MAX_STEPS} of them"));
     }
-    let who = person(state, caller).await?;
+    let who = as_assistant(caller);
     let mut ops = Vec::new();
     let mut nows = Vec::new();
     for (i, step) in steps.iter_mut().enumerate() {
@@ -573,7 +567,7 @@ pub async fn propose(
                             of.extend(wrong_check(now.as_ref().map(|n| &n["kind"]), params));
                         }
                     }
-                    Class::Small | Class::Change | Class::Explain => of.push(
+                    Class::Change | Class::Explain => of.push(
                         "only a person does this, in the web app: explain how, with read_help".to_owned(),
                     ),
                     Class::Look => of.push("this changes nothing: use read".to_owned()),
@@ -588,7 +582,6 @@ pub async fn propose(
         return Err(Refused::Wrong(wrong));
     }
 
-    let small = ops.iter().all(|op| op.class == Class::Small);
     let mut kept = Vec::new();
     let mut notes = Vec::new();
     for (i, ((step, op), now)) in steps.into_iter().zip(ops).zip(nows).enumerate() {
@@ -605,27 +598,29 @@ pub async fn propose(
         kept.push(k);
     }
     let requests: Vec<&str> = kept.iter().map(|k| k.view.request.as_str()).collect();
-    let detail = json!({ "app": app(caller), "title": title, "requests": requests });
+    let detail = json!({ "app": caller.user.username, "title": title, "requests": requests });
     let sealed = state
         .settings
         .keys()
         .seal_str(CONTEXT, &serde_json::to_string(&kept).map_err(internal)?)
         .map_err(internal)?;
     let mut tx = state.store.pool().begin().await.map_err(internal)?;
-    let waiting = store::lock_waiting(&mut tx, caller.user.id)
+    let Some(waiting) = store::lock_waiting(&mut tx, assistant_id)
         .await
-        .map_err(internal)?;
+        .map_err(internal)?
+    else {
+        return Err(Refused::Wrong(vec!["you may not propose any more".to_owned()]));
+    };
     if waiting >= MAX_WAITING {
         return Err(Refused::Wrong(vec![format!(
-            "{MAX_WAITING} proposals wait already; the person has to decide those first"
+            "{MAX_WAITING} proposals wait already; an administrator has to decide those first"
         )]));
     }
-    let app: String = app(caller).chars().take(100).collect();
     let id = store::insert(
         &mut tx,
         &NewProposal {
-            user_id: caller.user.id,
-            app: &app,
+            assistant_id,
+            app: &caller.user.username,
             title: &title,
             why: &why,
             steps: &sealed,
@@ -644,38 +639,20 @@ pub async fn propose(
     )
     .await?;
 
-    let mut out = Proposed {
-        id,
-        state: "waiting".to_owned(),
-        notes,
-        outcome: Vec::new(),
-    };
-    if small && small_actions_allowed(&state.settings).await.map_err(internal)? {
-        // As the assistant: it may do no more than its token.
-        (out.state, out.outcome) = carry_out(state, caller, "assistant.act", id, &title, kept).await?;
-    }
-    Ok(out)
+    Ok(Proposed { id, notes })
 }
 
 /// Takes a proposal that waits and does it. Goes on when whoever asked stops
 /// listening.
-async fn carry_out(
-    state: &AppState,
-    caller: &Caller,
-    action: &'static str,
-    id: i64,
-    title: &str,
-    kept: Vec<Kept>,
-) -> Result<(String, Vec<StepOutcome>), ApiError> {
+async fn carry_out(state: &AppState, caller: &Caller, p: &Proposal, kept: Vec<Kept>) -> Result<(), ApiError> {
+    let id = p.id;
     let mut conn = state.store.pool().acquire().await.map_err(internal)?;
-    if !store::start(&mut conn, caller.user.id, id)
-        .await
-        .map_err(internal)?
-    {
+    if !store::start(&mut conn, id).await.map_err(internal)? {
         return Err(decided_already());
     }
     drop(conn);
-    let (state, caller, title) = (state.clone(), caller.clone(), title.to_owned());
+    let (state, caller) = (state.clone(), caller.clone());
+    let (app, title) = (p.app.clone(), p.title.clone());
     let work = async move {
         let outcome = run(&state, &caller, &kept).await;
         let ok = outcome.len() == kept.len() && outcome.iter().all(|o| o.ok);
@@ -693,18 +670,17 @@ async fn carry_out(
         note(
             &state,
             &caller,
-            action,
+            "assistant.approve",
             if ok { Outcome::Success } else { Outcome::Failure },
             Some(id),
             json!({
-                "app": app(&caller),
+                "app": app,
                 "title": title,
                 "requests": kept.iter().map(|k| k.view.request.as_str()).collect::<Vec<_>>(),
                 "done": done,
             }),
         )
-        .await?;
-        Ok((if ok { "done" } else { "failed" }.to_owned(), outcome))
+        .await
     };
     tokio::spawn(with_id(current_request_id(), work))
         .await
@@ -818,7 +794,16 @@ fn view(state: &AppState, p: Proposal) -> Result<ProposalView, ApiError> {
     })
 }
 
-/// A person's proposals, newest first.
+/// An assistant sees its own, and an administrator those of all.
+fn whose(caller: &Caller) -> Result<Option<i64>, ApiError> {
+    match assistant(caller) {
+        Some((id, _)) => Ok(Some(id)),
+        None if caller.access.admin => Ok(None),
+        None => Err(ApiError::Forbidden),
+    }
+}
+
+/// Proposals, newest first.
 pub async fn list(
     state: &AppState,
     caller: &Caller,
@@ -826,7 +811,7 @@ pub async fn list(
     limit: i64,
 ) -> Result<Vec<ProposalView>, ApiError> {
     let mut conn = state.store.pool().acquire().await.map_err(internal)?;
-    store::list(&mut conn, caller.user.id, waiting, limit)
+    store::list(&mut conn, whose(caller)?, waiting, limit)
         .await
         .map_err(internal)?
         .into_iter()
@@ -841,7 +826,7 @@ pub async fn get(state: &AppState, caller: &Caller, id: i64) -> Result<ProposalV
 
 async fn stored(state: &AppState, caller: &Caller, id: i64) -> Result<Proposal, ApiError> {
     let mut conn = state.store.pool().acquire().await.map_err(internal)?;
-    store::get(&mut conn, caller.user.id, id)
+    store::get(&mut conn, whose(caller)?, id)
         .await
         .map_err(internal)?
         .ok_or_else(not_found)
@@ -849,14 +834,14 @@ async fn stored(state: &AppState, caller: &Caller, id: i64) -> Result<Proposal, 
 
 /// Yes: does it, as the person who says so.
 pub async fn approve(state: &AppState, caller: &Caller, id: i64) -> Result<ProposalView, ApiError> {
-    caller.require_person()?;
+    super::access::require(caller)?;
     let p = stored(state, caller, id).await?;
     if p.state != "waiting" {
         return Err(decided_already());
     }
     let kept = open(state, &p)?;
     // The person said yes to what they saw.
-    let who = person(state, caller).await?;
+    let who = as_assistant(caller);
     for (i, k) in kept.iter().enumerate() {
         let Some(was) = &k.before else { continue };
         let now = match SPEC.find(&k.step.method, &k.step.path) {
@@ -871,7 +856,7 @@ pub async fn approve(state: &AppState, caller: &Caller, id: i64) -> Result<Propo
             )));
         }
     }
-    carry_out(state, caller, "assistant.approve", id, &p.title, kept).await?;
+    carry_out(state, caller, &p, kept).await?;
     get(state, caller, id).await
 }
 
@@ -882,7 +867,7 @@ pub async fn reject(
     id: i64,
     answer: Option<&str>,
 ) -> Result<ProposalView, ApiError> {
-    caller.require_person()?;
+    super::access::require(caller)?;
     let answer = answer.map(plain).filter(|a| !a.is_empty());
     if answer.as_ref().is_some_and(|a| a.chars().count() > 1000) {
         return Err(crate::api::auth::field_error(
@@ -892,7 +877,7 @@ pub async fn reject(
     }
     let p = stored(state, caller, id).await?;
     let mut conn = state.store.pool().acquire().await.map_err(internal)?;
-    if !store::reject(&mut conn, caller.user.id, id, answer.as_deref())
+    if !store::reject(&mut conn, id, answer.as_deref())
         .await
         .map_err(internal)?
     {

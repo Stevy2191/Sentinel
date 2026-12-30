@@ -6,7 +6,7 @@ import { useChannels } from '../alerts/media'
 import { TestChannel } from '../alerts/TestChannel'
 import { PageHeader } from '../app/PageHeader'
 import { useAssistants } from '../assistants/assistants'
-import { can, useMe } from '../auth/session'
+import { useMe } from '../auth/session'
 import { ErrorState } from '../feedback/ErrorState'
 import { deskState, useDesk } from '../tickets/desk'
 import { buttonClass } from '../ui'
@@ -70,7 +70,7 @@ export function Integrations() {
         </section>
       )}
       <ServiceDesk />
-      {can(me, 'api.use') && <Assistants />}
+      {me.access.admin && <Assistants />}
       <WebhooksSection />
     </div>
   )

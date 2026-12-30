@@ -17,8 +17,7 @@ use super::catalog::Class;
 use super::dispatch::{Answer, Ask, ask};
 use super::proposals::{self, Refused, Step};
 use super::spec::{Operation, SPEC};
-use super::{app, help, may_ask, note, small_actions_allowed};
-use crate::access::PERMISSIONS;
+use super::{assistant, help, may_ask, note};
 use crate::api::AppState;
 use crate::api::auth::Caller;
 
@@ -314,7 +313,7 @@ struct Article {
 impl Assistant<'_> {
     /// Uses a tool; `None` when there is none with this name.
     pub async fn call(&self, name: &str, with: Value) -> Option<Said> {
-        if !may_ask(self.state, self.caller.user.id) {
+        if !assistant(self.caller).is_some_and(|(id, _)| may_ask(self.state, id)) {
             return Some(Said::no("Too many questions in a minute. Wait a little."));
         }
         let with = if with.is_null() { json!({}) } else { with };
@@ -362,7 +361,7 @@ impl Assistant<'_> {
     /// Writes down what it asked. Sentinel does not answer what it cannot
     /// write down.
     async fn note(&self, action: &str, outcome: Outcome, request: &str) -> Result<(), Said> {
-        let mut detail = json!({ "app": app(self.caller), "request": request });
+        let mut detail = json!({ "app": self.caller.user.username, "request": request });
         if let Some(program) = self.program {
             detail["program"] = json!(program);
         }
@@ -388,6 +387,22 @@ impl Assistant<'_> {
             .collect()
     }
 
+    fn more_than_looks(&self) -> bool {
+        assistant(self.caller).is_some_and(|(_, may_propose)| may_propose)
+    }
+
+    /// Refuses what one that only looks may not do, and writes that down.
+    async fn needs_more(&self, request: &str) -> Result<(), Said> {
+        if self.more_than_looks() {
+            return Ok(());
+        }
+        self.note("assistant.refused", Outcome::Denied, request).await?;
+        Err(Said::no(
+            "You only look here. An administrator can let you test and propose, in Sentinel on the page AI \
+             assistants.",
+        ))
+    }
+
     async fn overview(&self) -> Result<Said, Said> {
         self.note("assistant.read", Outcome::Success, "overview").await?;
         let mut out = self
@@ -409,22 +424,14 @@ impl Assistant<'_> {
         if open.ok() {
             out.insert("open_problems".to_owned(), open.body);
         }
-        let small = small_actions_allowed(&self.state.settings).await.unwrap_or(false);
-        let may: Vec<&str> = PERMISSIONS
-            .iter()
-            .filter(|(p, _)| self.caller.access.can(*p))
-            .map(|(_, i)| i.description)
-            .collect();
         out.insert(
             "you".to_owned(),
             json!({
-                "work_for": self.caller.user.display_name,
-                "sees": if self.caller.access.scope.is_all() { "every site" } else { "some sites only" },
-                "with_this_token": may,
-                "small_actions": if small {
-                    "acknowledge, comment and check now go without a yes, through propose_changes"
+                "name": self.caller.user.username,
+                "may": if self.more_than_looks() {
+                    "look, test, and propose changes that wait for a yes"
                 } else {
-                    "acknowledge, comment and check now need a yes too"
+                    "only look"
                 },
             }),
         );
@@ -578,6 +585,7 @@ impl Assistant<'_> {
     }
 
     async fn test(&self, a: Test) -> Result<Said, Said> {
+        self.needs_more(&format!("POST {}", a.path)).await?;
         let op = self.of_class("POST", &a.path, Class::Test).await?;
         let step = Step {
             method: "POST".to_owned(),
@@ -642,11 +650,7 @@ impl Assistant<'_> {
     }
 
     async fn propose(&self, a: Plan) -> Result<Said, Said> {
-        if self.caller.access.grants.is_empty() {
-            return Err(Said::no(
-                "This token only reads. To propose changes, the person connects you again in Sentinel, on the page AI assistants.",
-            ));
-        }
+        self.needs_more("propose_changes").await?;
         let done = proposals::propose(self.state, self.caller, &a.title, &a.why, a.steps).await;
         let p = match done {
             Ok(p) => p,
@@ -661,23 +665,16 @@ impl Assistant<'_> {
                 return Err(Said::no("Something went wrong on the server."));
             }
         };
-        let next = if p.state == "waiting" {
-            let base = crate::alerts::text_setting(&self.state.settings, "general.external_url")
-                .await
-                .unwrap_or_default();
-            format!(
-                "It waits. Ask the person to look at it and to say yes or no in Sentinel: {base}{PAGE}. Then use \
-                 check_proposal."
-            )
-        } else {
-            "Small actions go without a yes here.".to_owned()
-        };
-        let mut out = json!({ "proposal": p.id, "state": p.state, "next": next });
+        let base = crate::alerts::text_setting(&self.state.settings, "general.external_url")
+            .await
+            .unwrap_or_default();
+        let next = format!(
+            "It waits. Ask the person to look at it and to say yes or no in Sentinel: {base}{PAGE}. Then use \
+             check_proposal."
+        );
+        let mut out = json!({ "proposal": p.id, "state": "waiting", "next": next });
         if !p.notes.is_empty() {
             out["look_again"] = json!(p.notes);
-        }
-        if !p.outcome.is_empty() {
-            out["steps"] = json!(p.outcome);
         }
         Ok(Said::ok(out.to_string()))
     }
@@ -727,7 +724,7 @@ fn how(op: &Operation) -> &'static str {
     match op.class {
         Class::Look => "use read",
         Class::Test => "use run_test",
-        Class::Small | Class::Change => "use propose_changes",
+        Class::Change => "use propose_changes",
         Class::Explain => "only a person does this, in the web app; explain how with read_help",
     }
 }

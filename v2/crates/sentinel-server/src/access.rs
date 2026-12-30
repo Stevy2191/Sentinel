@@ -249,10 +249,6 @@ pub enum TokenScope {
     /// What the owner can do, except managing users and settings and
     /// reading the audit log.
     Write,
-    /// For an AI assistant: only `/mcp`, where changes wait for the owner's
-    /// yes. The rest of the API refuses it, so that whoever finds it in the
-    /// settings of the assistant cannot go around that.
-    Assistant,
     /// Everything the owner can do (changing accounts, secrets and
     /// settings still needs a signed-in person).
     Admin,
@@ -264,7 +260,6 @@ impl TokenScope {
         match self {
             Self::Read => "read",
             Self::Write => "write",
-            Self::Assistant => "assistant",
             Self::Admin => "admin",
         }
     }
@@ -274,7 +269,6 @@ impl TokenScope {
         match key {
             "read" => Some(Self::Read),
             "write" => Some(Self::Write),
-            "assistant" => Some(Self::Assistant),
             "admin" => Some(Self::Admin),
             _ => None,
         }
@@ -290,7 +284,7 @@ const ADMIN_ONLY: [Permission; 5] = [
     Permission::AuditView,
 ];
 
-/// Permissions an AI assistant never has, whoever it works for.
+/// Permissions an AI assistant never has.
 const NOT_FOR_ASSISTANTS: [Permission; 4] = [
     Permission::ConfigsView,
     Permission::MediaView,
@@ -525,23 +519,21 @@ impl Access {
                 }
                 self.grants.retain(|g| !g.permissions.is_empty());
             }
-            TokenScope::Assistant => return self.for_assistant(),
             TokenScope::Admin => {}
         }
         self
     }
 
-    /// What an AI assistant may do with this access: never more, and
-    /// nothing with people, secrets or who watches what
-    /// (`v2/docs/dev/ai-assistants.md`).
-    #[must_use]
-    pub fn for_assistant(mut self) -> Self {
-        self.admin = false;
-        for g in &mut self.grants {
+    /// An AI assistant: sees every site, and nothing of people, secrets or
+    /// who watches what. What it may do by itself is decided for each
+    /// operation (`crate::assistants::catalog`).
+    pub fn assistant() -> Self {
+        let mut access = Self::system();
+        access.admin = false;
+        for g in &mut access.grants {
             g.permissions.retain(|p| !NOT_FOR_ASSISTANTS.contains(p));
         }
-        self.grants.retain(|g| !g.permissions.is_empty());
-        self
+        access
     }
 
     /// The keys of the permissions held anywhere, in registry order.

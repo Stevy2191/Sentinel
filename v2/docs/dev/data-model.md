@@ -48,6 +48,7 @@ clean them up. `crate::services` does both in one transaction. Never write
 | `folders` | The folder tree. A site is a folder with `is_site` | Root is id 1, "All hosts", the only one with no parent. Names are unique among siblings |
 | `folder_settings` | Inherited settings set on a folder: key and JSON value | One row per folder and key |
 | `hosts` | One row per monitored thing: name, addresses, `check_mode`, notes, `state` (`enabled`, `disabled`, `paused`) | `state` is what people chose, not UP or DOWN. Names are unique in any case |
+| `assistants` | AI assistants, their hashed keys and what each may do | [ai-assistants.md](ai-assistants.md) |
 | `assistant_proposals` | Changes that AI assistants propose, the steps sealed | [ai-assistants.md](ai-assistants.md) |
 | `pending_changes` | Changes that wait to be activated, sealed; forgotten once decided | [pending-changes.md](pending-changes.md) |
 | `config_versions` | Earlier versions of the configuration, one document each | [config-versions.md](config-versions.md) |

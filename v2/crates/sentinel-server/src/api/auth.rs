@@ -10,7 +10,7 @@
 use axum::extract::{FromRef, FromRequestParts, State};
 use axum::http::header::{AUTHORIZATION, COOKIE, SET_COOKIE, USER_AGENT};
 use axum::http::request::Parts;
-use axum::http::{HeaderMap, HeaderValue, Method};
+use axum::http::{HeaderMap, HeaderValue};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -296,6 +296,15 @@ pub enum Via {
         /// Its scope.
         scope: TokenScope,
     },
+    /// An AI assistant, on `/mcp`.
+    Assistant {
+        /// Its id.
+        id: i64,
+        /// Its name.
+        name: String,
+        /// It may test and propose changes; else it only looks.
+        may_propose: bool,
+    },
 }
 
 /// A signed-in user (a session as [`CurrentUser`], or an API token) with
@@ -395,7 +404,7 @@ impl Caller {
     pub fn require_person(&self) -> Result<(), ApiError> {
         match self.via {
             Via::Session { .. } => Ok(()),
-            Via::Token { .. } => Err(ApiError::Forbidden),
+            Via::Token { .. } | Via::Assistant { .. } => Err(ApiError::Forbidden),
         }
     }
 
@@ -407,6 +416,11 @@ impl Caller {
                 kind: ActorKind::ApiToken,
                 id: Some(*id),
                 name: format!("{} (token {name})", self.user.username),
+            },
+            Via::Assistant { id, name, .. } => Actor {
+                kind: ActorKind::Assistant,
+                id: Some(*id),
+                name: name.clone(),
             },
         }
     }
@@ -422,37 +436,36 @@ impl Caller {
 #[derive(Debug, Clone)]
 pub(crate) struct ActAs(pub(crate) Caller);
 
-/// Who an AI assistant works for, from its API token. What it may do is
-/// narrowed here, once, for everything it asks.
+/// The AI assistant that asks, from its key. It is nobody's account: the
+/// "user" is a stand-in with its name and no id.
 pub(super) async fn assistant(
     state: &AppState,
     headers: &HeaderMap,
     client: ClientInfo,
 ) -> Result<Caller, ApiError> {
-    let token = bearer_token(headers)?.ok_or(ApiError::Unauthorized)?;
-    // Every question is a POST, also from a token that only reads: what it
-    // may do is asked for each operation.
-    let found = super::tokens::authenticate(state, token, &Method::GET, &client).await?;
-    // One that changes things by itself is not for an assistant: with it, the
-    // assistant could go around the yes.
-    if !matches!(found.scope, TokenScope::Read | TokenScope::Assistant) {
-        return Err(ApiError::Forbidden);
-    }
-    let access = Access::load(&state.store, found.user.id)
-        .await
-        .map_err(ApiError::internal)?;
-    if !access.may_have_tokens() {
-        return Err(ApiError::Forbidden);
-    }
+    let key = bearer_token(headers)?.ok_or(ApiError::Unauthorized)?;
+    let (id, name, may_propose) = crate::assistants::access::find(state, key, client.ip)
+        .await?
+        .ok_or(ApiError::Unauthorized)?;
     Ok(Caller {
-        user: found.user,
-        via: Via::Token {
-            id: found.id,
-            name: found.name,
-            scope: found.scope,
+        user: User {
+            id: 0,
+            username: name.clone(),
+            display_name: name.clone(),
+            email: None,
+            source: "assistant".to_owned(),
+            must_change_password: false,
+            disabled: false,
+            token_version: 0,
+            second_step_required: false,
+        },
+        via: Via::Assistant {
+            id,
+            name,
+            may_propose,
         },
         client,
-        access: access.limit_to(found.scope).for_assistant(),
+        access: Access::assistant(),
         review: false,
     })
 }
@@ -495,9 +508,6 @@ where
         if let Some(token) = bearer_token(&parts.headers)? {
             let found =
                 super::tokens::authenticate(&app, token, &parts.method, &client(&parts.extensions)).await?;
-            if found.scope == TokenScope::Assistant {
-                return Err(ApiError::Forbidden);
-            }
             let access = Access::load(&app.store, found.user.id)
                 .await
                 .map_err(ApiError::internal)?;

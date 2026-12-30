@@ -23,7 +23,7 @@ test('values read as words', () => {
 })
 
 test('what an assistant did, and how it went', () => {
-  expect(activityText({ action: 'assistant.read', outcome: 'success' })).toBe('Looked')
-  expect(activityText({ action: 'assistant.approve', outcome: 'failure' })).toBe('You said yes, failed')
-  expect(activityText({ action: 'assistant.refused', outcome: 'denied' })).toBe('Refused')
+  expect(activityText({ action: 'assistant.read', outcome: 'success', by: 'Claude' })).toBe('Looked')
+  expect(activityText({ action: 'assistant.approve', outcome: 'failure', by: 'alex' })).toBe('alex said yes, failed')
+  expect(activityText({ action: 'assistant.refused', outcome: 'denied', by: 'Claude' })).toBe('Refused')
 })

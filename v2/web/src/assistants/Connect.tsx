@@ -5,35 +5,34 @@ import { fieldError } from '../api/field-error'
 import { FormError } from '../feedback/FormError'
 import { ShownOnce } from '../feedback/ShownOnce'
 import { Button, Modal, Select, TextInput } from '../ui'
+import { ASSISTANTS_KEY, MAY } from './assistants'
 
-const MAY = [
-  { value: 'assistant', label: 'Look, test and propose' },
-  { value: 'read', label: 'Only look' },
-]
+/** How an assistant connects with its new key. */
+export function ConnectCommand({ name, address, secret, onClose }: { name: string; address: string; secret: string; onClose: () => void }) {
+  return (
+    <ShownOnce title={`Connect ${name}`} label="Command" secret={`claude mcp add --transport http sentinel ${address} --header "Authorization: Bearer ${secret}"`} onClose={onClose}>
+      For Claude Code: run this on your computer. Other apps ask for the address and the header by themselves.
+    </ShownOnce>
+  )
+}
 
-/** Makes the token that an assistant signs in with, and shows how. */
+/** Adds an assistant with its own key, and shows how it connects. */
 export function Connect({ address, onClose }: { address: string; onClose: () => void }) {
   const client = useQueryClient()
   const [name, setName] = useState('Claude')
-  const [scope, setScope] = useState('assistant')
+  const [may, setMay] = useState('look')
   const make = useMutation({
-    mutationFn: () => api<{ token: string }>('POST', '/tokens', { name, scope, expires_in_days: 90 }),
-    onSuccess: () => client.invalidateQueries({ queryKey: ['tokens'] }),
+    mutationFn: () => api<{ key: string }>('POST', '/assistants', { name, may_propose: may === 'propose' }),
+    onSuccess: () => client.invalidateQueries({ queryKey: ASSISTANTS_KEY }),
     gcTime: 0,
   })
-  if (make.data) {
-    return (
-      <ShownOnce title={`Connect ${name}`} label="Command" secret={`claude mcp add --transport http sentinel ${address} --header "Authorization: Bearer ${make.data.token}"`} onClose={onClose}>
-        For Claude Code: run this on your computer. Other apps ask for the address and the header by themselves. It works for 90 days.
-      </ShownOnce>
-    )
-  }
+  if (make.data) return <ConnectCommand name={name} address={address} secret={make.data.key} onClose={onClose} />
   return (
     <Modal
       open
       onClose={onClose}
       title="Connect an assistant"
-      description="It works as you, and never sees more than you do."
+      description="It gets its own key, not your account."
       footer={
         <>
           <Button onClick={onClose}>Cancel</Button>
@@ -52,7 +51,7 @@ export function Connect({ address, onClose }: { address: string; onClose: () => 
         }}
       >
         <TextInput label="Name" required maxLength={64} value={name} onChange={(e) => setName(e.target.value)} error={fieldError(make.error, 'name')} />
-        <Select label="It may" value={scope} onChange={(e) => setScope(e.target.value)} options={MAY} />
+        <Select label="It may" value={may} onChange={(e) => setMay(e.target.value)} options={MAY} />
         <FormError error={make.error} shown={['name']} />
       </form>
     </Modal>
