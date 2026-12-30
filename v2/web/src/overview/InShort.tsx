@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { quietLine } from '../feedback/fun'
 import { SiteFilter } from '../list/Filters'
 import { useFun } from '../prefs/prefs'
@@ -7,7 +7,8 @@ import { HOST_STATES, SERVICE_STATES } from '../status/states'
 import { Lasted } from '../time/Lasted'
 import { cx } from '../ui'
 import { ackText, openText, servicesText, total, verdict, type Figures, type TroubledHost } from './figures'
-import { Heat, useHeat } from './HeatDraft'
+import { Box } from './BoxDraft'
+import { Heat } from './HeatDraft'
 import { useActiveProblems, useOpenProblems } from './active'
 
 const TEXT = { ok: 'text-ok', warn: 'text-warn', crit: 'text-crit', unkn: 'text-unkn', brand: 'text-brand', muted: 'text-muted' }
@@ -135,7 +136,9 @@ function Panel({ name, good, parts, trouble, say, more }: PanelProps) {
   const shown = parts.filter((p) => p.n)
   const all = parts.reduce((n, p) => n + (p.n ?? 0), 0)
   const rest = trouble.total - trouble.items.length
-  const heat = useHeat()
+  const [params] = useSearchParams()
+  const heat = params.get('heat')
+  const box = params.get('box')
   return (
     <div role="group" aria-label={name} className="min-w-0 rounded-lg bg-surface light-edge p-5">
       <h2 className="text-sm font-medium text-muted">{name}</h2>
@@ -145,7 +148,9 @@ function Panel({ name, good, parts, trouble, say, more }: PanelProps) {
           of {all.toLocaleString('en-US')} {good}
         </span>
       </p>
-      {heat ? (
+      {box ? (
+        <Box name={name} kind={box} />
+      ) : heat ? (
         <Heat name={name} kind={heat} parts={parts} />
       ) : (
       <div aria-hidden className="mt-3 flex h-2 gap-0.5 overflow-hidden rounded">

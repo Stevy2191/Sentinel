@@ -1,4 +1,3 @@
-import { useSearchParams } from 'react-router'
 import { cx } from '../ui'
 
 // DRAFT for the owner to look at, not for release: the shades and the history
@@ -17,11 +16,6 @@ function rand(seed: number) {
 export interface HeatPart {
   n: number | undefined
   tone: string
-}
-
-/** 'limit': one square each. 'blue': the same in blue. 'week': one square an hour. */
-export function useHeat(): string | null {
-  return useSearchParams()[0].get('heat')
 }
 
 export function Heat({ name, kind, parts }: { name: string; kind: string; parts: HeatPart[] }) {
