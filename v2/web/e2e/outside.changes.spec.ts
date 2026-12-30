@@ -109,5 +109,49 @@ test('Webex: one edition, whole products and regions', async ({ page }) => {
   expect((await sent).postDataJSON()).toMatchObject({
     feed: { parts: ['Webex Calling', 'Webex App: Sign in'], edition: 'commercial', regions: ['N. America (West)'] },
   })
-  await expect(page.getByRole('row').filter({ hasText: 'Webex' })).toContainText('Not known yet')
+  const row = page.getByRole('row').filter({ hasText: 'Webex' })
+  await expect(row).toContainText('Not known yet')
+
+  // The same lists later, with what was chosen.
+  const edit = page.getByRole('dialog', { name: 'Webex' })
+  await row.getByRole('button', { name: 'Edit Webex' }).click()
+  await expect(edit.getByText('Parts you use (2)')).toBeVisible()
+  await expect(edit.getByRole('checkbox', { name: 'Webex App: Sign in' })).toBeChecked()
+  await expect(edit.getByRole('checkbox', { name: 'N. America (West)' })).toBeChecked()
+  await expect(edit.getByLabel('Edition')).toHaveValue('commercial')
+  await edit.getByRole('checkbox', { name: 'Webex Meetings', exact: true }).check()
+  await edit.getByRole('checkbox', { name: 'Webex App: Sign in' }).uncheck()
+  await edit.getByRole('checkbox', { name: 'Canada' }).check()
+  await edit.getByLabel('What needs it here').fill('Phones and meetings')
+  await shot(page, 'outside-edit')
+  await edit.getByRole('button', { name: 'Save' }).click()
+  await expect(edit).toBeHidden()
+  await expect(row).toContainText('Phones and meetings')
+
+  // A part that the vendor took off its page can be taken away.
+  products.splice(products.indexOf('Webex Meetings'), 1)
+  await row.getByRole('button', { name: 'Edit Webex' }).click()
+  const gone = edit.getByRole('checkbox', { name: 'Webex Meetings (no longer on their page)' })
+  await expect(gone).toBeChecked()
+  await expect(edit.getByRole('checkbox', { name: 'Canada' })).toBeChecked()
+  await shot(page, 'outside-edit-gone')
+  await gone.uncheck()
+  await edit.getByRole('button', { name: 'Save' }).click()
+  await expect(edit).toBeHidden()
+
+  // A page that cannot be read changes nothing.
+  await page.route('**/api/v2/outside/look', (r) => r.fulfill({ status: 422, json: { error: { code: 'invalid', message: 'Some fields need attention.', fields: { link: 'The page takes too long to answer.' } } } }))
+  await row.getByRole('button', { name: 'Edit Webex' }).click()
+  await expect(edit.getByRole('alert')).toContainText('The page takes too long to answer. The parts you use stay as they are.')
+  await shot(page, 'outside-edit-unread')
+  await edit.getByLabel('What needs it here').fill('Phones')
+  await edit.getByRole('button', { name: 'Save' }).click()
+  await expect(edit).toBeHidden()
+  await row.getByRole('link', { name: 'Webex', exact: true }).click()
+  await page.getByRole('link', { name: 'Vendor status' }).first().click()
+  await expect(page.getByRole('heading', { name: 'Vendor status', level: 1 })).toBeVisible()
+  const check = (await (await page.request.get(`/api/v2${new URL(page.url()).pathname}`)).json()) as { params: unknown }
+  expect(check.params).toEqual({ url: 'https://status.webex.com/index.json', parts: ['Webex Calling'], edition: 'commercial', regions: ['N. America (West)', 'Canada'] })
+  // It belongs to the outside services, in the menu too.
+  await expect(page.getByRole('navigation', { name: 'Pages', exact: true }).locator('[aria-current=page]')).toHaveText(/^Outside services/)
 })

@@ -7,6 +7,8 @@ test('shows a service: result, graph, thresholds and past', async ({ page }) => 
   await page.getByRole('link', { name: 'Ping', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Ping', level: 1 })).toBeVisible()
   await expect(page.getByRole('navigation', { name: 'Where you are' })).toHaveText('Monitor / Hosts / core-sw-02 / Ping')
+  // One item of the menu, the one that the line above names.
+  await expect(page.getByRole('navigation', { name: 'Pages', exact: true }).locator('[aria-current=page]')).toHaveText('Hosts')
   await expect(page.getByRole('region', { name: 'Open problems' })).toContainText('Round trip 148 ms')
   await expect(page.getByRole('region', { name: 'Last result' })).toContainText('5 of 5 replies, jitter 22 ms.')
   await expect(page.getByRole('img', { name: /^Round trip: / })).toBeVisible()

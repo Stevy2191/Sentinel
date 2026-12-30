@@ -1,4 +1,4 @@
-import { Link, useLocation } from 'react-router'
+import { Link } from 'react-router'
 import { mayOpen, useMe } from '../auth/session'
 import { OpenBadge } from '../problems/OpenCounts'
 import { usePrefs } from '../prefs/prefs'
@@ -10,15 +10,15 @@ import { menuItemClass } from './menu-item'
 import { menuPageOf, NAV_GROUPS, PAGES } from './pages'
 
 /** Every page, by group. All groups start open; the list scrolls on its own.
- * Folding a group is remembered. `under`: the page to mark, when the address
- * does not say it. */
+ * Folding a group is remembered. `under`: the page to mark, when it is not
+ * the usual one. */
 export function Sidebar({ under, onNavigate }: { under?: string; onNavigate?: () => void }) {
   const me = useMe()
   const { prefs, update } = usePrefs()
-  const { pathname } = useLocation()
   const poke = usePokes()
   const top = menuPageOf(useCurrentPage())
-  const marked = (path: string) => (under ? path === under : path === '/' ? pathname === '/' : path === top?.path || pathname.startsWith(`${path}/`))
+  // One item, also when the address starts like another one's.
+  const marked = (path: string) => path === (under ?? top?.path)
 
   const here = top?.group
 

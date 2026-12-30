@@ -67,7 +67,12 @@ fine when every open notice about it names other regions, and counts when none e
 The feed's "Webex Teams" is "Webex App" on the page, so Sentinel says that too.
 
 A chosen part that is gone from the feed gives `UNKNOWN` too: the vendor renamed it, and a
-person has to choose again.
+person has to choose again. **Edit** still lists it (`notListed()` in `outside.ts`, which
+follows `chosen()`), so that it can be taken away.
+
+**Edit** reads the feed anew and saves the choices as the settings of the vendor check, over
+`PUT /services/{id}`, before the notes. So the rules for them, the audit log and earlier versions
+are those of any service. Untouched, the check is not sent.
 
 `check::look` tries the link itself, then the usual places on the same host, then what
 the page names in its head. Only a person who may change hosts can make the server do that,

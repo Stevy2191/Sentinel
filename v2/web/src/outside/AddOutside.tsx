@@ -4,9 +4,10 @@ import { fieldError } from '../api/field-error'
 import { FormError } from '../feedback/FormError'
 import { folderPath, useFolders } from '../inventory/queries'
 import { StateBadge } from '../status/StateBadge'
-import { Button, Checkbox, Field, Modal, Select, TextInput } from '../ui'
+import { Button, Field, Modal, Select, TextInput } from '../ui'
 import { useToast } from '../ui/toast-context'
-import { badgeState, plain, useAddOutside, useKnown, useLook, type Edition, type FoundFeed, type Known } from './outside'
+import { FeedChoices } from './FeedChoices'
+import { NOTHING_CHOSEN, badgeState, plain, useAddOutside, useKnown, useLook, type Counts, type FoundFeed, type Known } from './outside'
 
 const OTHER = 'other'
 
@@ -20,20 +21,14 @@ export function AddOutside({ onClose }: { onClose: () => void }) {
   const id = useId()
   const [choice, setChoice] = useState('')
   const [draft, setDraft] = useState({ name: '', link: '', checks: '', affects: '', folder: '1' })
-  const [parts, setParts] = useState<string[]>([])
-  const [words, setWords] = useState('')
-  const [edition, setEdition] = useState<Edition>('commercial')
-  const [regions, setRegions] = useState<string[]>([])
+  const [counts, setCounts] = useState<Counts>(NOTHING_CHOSEN)
   const set = (change: Partial<typeof draft>) => setDraft((d) => ({ ...d, ...change }))
   const from = known.data?.find((k) => k.name === choice)
   const found = look.data
   const choose = (name: string) => {
     const k = known.data?.find((x) => x.name === name)
     setChoice(name)
-    setParts([])
-    setWords('')
-    setEdition('commercial')
-    setRegions([])
+    setCounts(NOTHING_CHOSEN)
     look.reset()
     add.reset()
     set({ name: k?.name ?? '', link: '', checks: (k?.checks ?? []).join('\n') })
@@ -41,14 +36,13 @@ export function AddOutside({ onClose }: { onClose: () => void }) {
   }
   const feed = found?.url ?? from?.feed
   const editions = found?.parts.some((p) => p.edition) ?? false
-  const only = found?.parts.length ? parts : words.split(',').map((w) => w.trim()).filter(Boolean)
   const save = () =>
     add.mutate(
       {
         name: draft.name.trim(),
         folder_id: Number(draft.folder),
         checks: draft.checks.split('\n').map((c) => c.trim()).filter(Boolean),
-        feed: feed ? { url: feed, parts: only, edition: editions ? edition : null, regions } : null,
+        feed: feed ? { url: feed, ...counts, edition: editions ? counts.edition : null } : null,
         affects: draft.affects,
         page: from?.page ?? (found ? pageOf(draft.link) : ''),
       },
@@ -103,6 +97,7 @@ export function AddOutside({ onClose }: { onClose: () => void }) {
                     value={draft.link}
                     onChange={(e) => {
                       set({ link: e.target.value })
+                      setCounts(NOTHING_CHOSEN)
                       look.reset()
                     }}
                     onKeyDown={(e) => {
@@ -118,31 +113,7 @@ export function AddOutside({ onClose }: { onClose: () => void }) {
               </div>
             )}
             <Says from={from} look={look} found={found} />
-            {editions && (
-              <Select
-                label="Edition"
-                value={edition}
-                onChange={(e) => {
-                  setEdition(e.target.value as Edition)
-                  setParts([])
-                }}
-                options={[{ value: 'commercial', label: 'Commercial' }, { value: 'government', label: 'Government (FedRAMP)' }]}
-              />
-            )}
-            {found && found.parts.length > 1 && <Parts key={edition} all={found.parts.filter((p) => !editions || !p.edition || p.edition === edition)} picked={parts} onChange={setParts} />}
-            {found && found.regions.length > 0 && (
-              <fieldset className="space-y-2">
-                <legend className="text-sm font-medium">Regions you use{regions.length === 0 ? ' (all count)' : ` (${regions.length})`}</legend>
-                <div className="grid gap-1.5 sm:grid-cols-2">
-                  {found.regions.map((r) => (
-                    <Checkbox key={r} label={r} checked={regions.includes(r)} onChange={(e) => setRegions(e.target.checked ? [...regions, r] : regions.filter((x) => x !== r))} />
-                  ))}
-                </div>
-              </fieldset>
-            )}
-            {found?.parts.length === 0 && (
-              <TextInput label="Only notices with these words" placeholder="All notices" value={words} onChange={(e) => setWords(e.target.value)} help="Such as a region or a product, with commas between them." />
-            )}
+            {found && <FeedChoices key={`${choice} ${found.url}`} found={found} value={counts} onChange={setCounts} />}
             <TextInput label="Name" required maxLength={128} value={draft.name} onChange={(e) => set({ name: e.target.value })} error={fieldError(wrong, 'name') ?? taken} />
             <Field label="What Sentinel checks itself" help="One on each line: a web page to load, or an address or DNS name to ping." error={fieldError(wrong, 'checks') ?? fieldError(wrong, 'dns_name')}>
               {({ id: box, describedBy, invalid }) => (
@@ -195,28 +166,5 @@ function Says({ from, look, found }: { from?: Known; look: ReturnType<typeof use
         </p>
       )}
     </>
-  )
-}
-
-/** The parts that count. */
-function Parts({ all, picked, onChange }: { all: FoundFeed['parts']; picked: string[]; onChange: (p: string[]) => void }) {
-  const [text, setText] = useState('')
-  const search = text.trim().toLowerCase()
-  // Whole products first; what is in them only when someone looks for it.
-  const products = all.some((p) => p.product)
-  const shown = all.filter((p) => picked.includes(p.name) || (search ? p.name.toLowerCase().includes(search) : !products || p.product))
-  const names = [...new Set(shown.map((p) => p.name))]
-  return (
-    <fieldset className="space-y-2">
-      <legend className="text-sm font-medium">Parts you use{picked.length === 0 ? ' (all count)' : ` (${picked.length})`}</legend>
-      {(all.length > 8 || products) && <input type="search" aria-label="Find a part" placeholder="Find a part" value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && e.preventDefault()} className="h-9 w-full rounded-md border border-line bg-bg px-3 text-sm" />}
-      <div className="max-h-40 space-y-1.5 overflow-y-auto rounded-md border border-line px-3 py-2">
-        {names.length === 0 && <p className="text-sm text-muted">Nothing found.</p>}
-        {names.map((n) => (
-          <Checkbox key={n} label={n} checked={picked.includes(n)} onChange={(e) => onChange(e.target.checked ? [...picked, n] : picked.filter((x) => x !== n))} />
-        ))}
-      </div>
-      {products && <p className="text-xs text-muted">Each one counts with all that is in it. Search to choose only a part of one.</p>}
-    </fieldset>
   )
 }
