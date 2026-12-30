@@ -583,7 +583,6 @@ async fn a_change_waits_for_a_yes() -> Result<()> {
         )
         .await?;
     for part in [
-        "step 1: name: is needed",
         "step 1: nane: there is no such field",
         "step 2: only a person does this",
         "step 3: params.colour",

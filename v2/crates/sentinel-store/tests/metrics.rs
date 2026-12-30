@@ -227,6 +227,10 @@ const NO_RETENTION: &[(&str, &str)] = &[
         "a year (config_versions::purge), but the newest 50 stay",
     ),
     (
+        "assistant_proposals",
+        "retention::apply: 1 year after they are decided",
+    ),
+    (
         "pending_changes",
         "a year after they are decided (pending_changes::purge)",
     ),
