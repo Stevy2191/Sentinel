@@ -13,7 +13,7 @@ const LOOKS: Record<string, { icon: string; word: string; tone: Tone }> = {
 export function SeverityBadge({ severity }: { severity: string }) {
   const look = LOOKS[severity] ?? { icon: '?', word: severity, tone: 'muted' as const }
   return (
-    <span className={cx('inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold', TONES[look.tone])}>
+    <span className={cx('inline-flex items-center gap-1.5 whitespace-nowrap rounded px-2 py-0.5 text-[13px] font-medium', TONES[look.tone])}>
       <span aria-hidden>{look.icon}</span>
       {look.word}
     </span>

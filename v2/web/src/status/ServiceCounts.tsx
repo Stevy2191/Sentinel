@@ -11,7 +11,7 @@ export function ServiceCounts({ of }: { of: Counts }) {
   return (
     <span className="inline-flex items-center gap-1.5 text-muted">
       {bad.map((s) => (
-        <span key={s} className={cx('whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold', TONES[SERVICE_STATES[s].tone])}>
+        <span key={s} className={cx('whitespace-nowrap rounded px-1.5 py-0.5 text-[13px] font-medium', TONES[SERVICE_STATES[s].tone])}>
           {of[s]} {SERVICE_STATES[s].word}
         </span>
       ))}

@@ -79,7 +79,7 @@ export function AvailabilityCard({ of, hosts }: { of: Figures['availability']; h
               type="button"
               aria-pressed={b.key === key}
               onClick={() => setChosen(b.key)}
-              className={cx('h-8 rounded-md px-3 text-sm', b.key === key ? 'bg-primary text-on-primary' : 'border border-line bg-raised hover:bg-raised/70')}
+              className={cx('h-8 rounded-md px-3 text-sm', b.key === key ? 'bg-raised font-medium text-fg' : 'text-muted hover:bg-raised hover:text-fg')}
             >
               {b.label}
             </button>

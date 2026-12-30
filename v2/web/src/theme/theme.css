@@ -8,21 +8,21 @@
 :root,
 [data-theme='dark'] {
   color-scheme: dark;
-  --bg: 2 6 23;          /* slate-950 */
-  --surface: 15 23 42;   /* slate-900 */
-  --raised: 30 41 59;    /* slate-800 */
-  --line: 51 65 85;      /* slate-700 */
-  --fg: 226 232 240;     /* slate-200 */
-  --muted: 148 163 184;  /* slate-400 */
-  --brand: 96 165 250;   /* blue-400 */
-  --ok: 52 211 153;      /* emerald-400 */
-  --warn: 251 191 36;    /* amber-400 */
-  --crit: 248 113 113;   /* red-400 */
-  --info: 34 211 238;    /* cyan-400 */
-  --unkn: 192 132 252;   /* purple-400: unknown, unreachable */
-  --primary: 37 99 235;  /* blue-600: main buttons */
-  --on-primary: 255 255 255;
-  --nav-active: 30 58 138; /* blue-900 */
+  --bg: 15 17 19;
+  --surface: 23 26 29;
+  --raised: 34 38 42;
+  --line: 49 54 59;
+  --fg: 242 244 245;
+  --muted: 160 168 175;
+  --brand: 111 208 230;
+  --ok: 87 199 148;
+  --warn: 255 194 77;
+  --crit: 255 112 92;
+  --info: 111 208 230;
+  --unkn: 196 178 247;
+  --primary: 111 208 230;
+  --on-primary: 10 26 31;
+  --nav-active: 34 38 42;
   /* Lines of a graph, in this order; checked for color blindness. */
   --s1: 51 140 237;
   --s2: 231 102 36;
@@ -32,26 +32,26 @@
   --s6: 10 172 35;
   --s7: 152 135 239;
   --s8: 235 98 99;
-  --scroll: 71 85 105;     /* slate-600: scrollbars */
+  --scroll: 78 85 91;     /* slate-600: scrollbars */
 }
 
 [data-theme='light'] {
   color-scheme: light;
-  --bg: 248 250 252;     /* slate-50 */
+  --bg: 246 247 248;
   --surface: 255 255 255;
-  --raised: 241 245 249; /* slate-100 */
-  --line: 203 213 225;   /* slate-300 */
-  --fg: 15 23 42;        /* slate-900 */
-  --muted: 71 85 105;    /* slate-600 */
-  --brand: 37 99 235;    /* blue-600, readable on white */
-  --ok: 5 150 105;       /* emerald-600 */
-  --warn: 180 83 9;      /* amber-700 */
-  --crit: 220 38 38;     /* red-600 */
-  --info: 8 145 178;     /* cyan-600 */
-  --unkn: 126 34 206;    /* purple-700 */
-  --primary: 37 99 235;  /* blue-600 */
+  --raised: 236 239 241;
+  --line: 215 220 224;
+  --fg: 18 21 24;
+  --muted: 84 93 101;
+  --brand: 11 114 140;
+  --ok: 24 121 82;
+  --warn: 148 96 0;
+  --crit: 204 42 20;
+  --info: 11 114 140;
+  --unkn: 106 76 175;
+  --primary: 11 114 140;
   --on-primary: 255 255 255;
-  --nav-active: 191 219 254; /* blue-200 */
+  --nav-active: 230 234 237;
   /* Lines of a graph, in this order; checked for color blindness. */
   --s1: 37 125 224;
   --s2: 244 114 48;
@@ -61,7 +61,7 @@
   --s6: 0 138 23;
   --s7: 106 76 226;
   --s8: 236 70 71;
-  --scroll: 148 163 184;     /* slate-400 */
+  --scroll: 168 176 183;     /* slate-400 */
 }
 
 @layer base {
@@ -107,3 +107,22 @@
   table.stack > tbody > tr > td[data-h]:not(.hidden) { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); gap: 0.75rem; justify-items: start; }
   table.stack > tbody > tr > td[data-h]::before { content: attr(data-h); color: rgb(var(--muted)); }
 }
+
+/* Checkboxes in the theme's own colors. */
+@layer base {
+  input[type='checkbox'] {
+    appearance: none; flex: none; border: 1.5px solid rgb(var(--muted) / .6); border-radius: 4px; background: transparent center / 12px no-repeat;
+  }
+  input[type='checkbox']:checked {
+    border-color: rgb(var(--brand)); background-color: rgb(var(--brand));
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 6.3l2.7 2.7L10 3.2' fill='none' stroke='%230a1a1f' stroke-width='2'/%3E%3C/svg%3E");
+  }
+}
+[data-theme='light'] input[type='checkbox']:checked { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 6.3l2.7 2.7L10 3.2' fill='none' stroke='white' stroke-width='2'/%3E%3C/svg%3E"); }
+/* Names are the thing you read: plain text that turns blue under the mouse. */
+main a.text-brand.font-medium, main a.text-brand.font-semibold { color: rgb(var(--fg)); }
+main a.text-brand.font-medium:hover, main a.text-brand.font-semibold:hover { color: rgb(var(--brand)); }
+main td .font-mono { font-family: inherit; font-size: inherit; font-variant-numeric: tabular-nums; }
+
+.quiet { padding-inline: 0; font-weight: 500; }
+[data-theme='light'] .light-edge { box-shadow: 0 0 0 1px rgb(var(--line)); }

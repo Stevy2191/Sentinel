@@ -135,16 +135,16 @@ function Panel({ name, good, parts, trouble, say, more }: PanelProps) {
   const all = parts.reduce((n, p) => n + (p.n ?? 0), 0)
   const rest = trouble.total - trouble.items.length
   return (
-    <div role="group" aria-label={name} className="min-w-0 rounded-xl border border-line bg-surface p-4">
+    <div role="group" aria-label={name} className="min-w-0 rounded-lg bg-surface light-edge p-5">
       <h2 className="text-sm font-medium text-muted">{name}</h2>
       <p className="tabular-nums">
-        <span className="text-4xl font-semibold leading-tight">{(parts[0]?.n ?? 0).toLocaleString('en-US')}</span>{' '}
+        <span className="text-4xl font-semibold leading-tight tracking-tight">{(parts[0]?.n ?? 0).toLocaleString('en-US')}</span>{' '}
         <span className="text-muted">
           of {all.toLocaleString('en-US')} {good}
         </span>
       </p>
       {/* The words below say the same. */}
-      <div aria-hidden className="mt-2 flex h-3 gap-0.5 overflow-hidden rounded">
+      <div aria-hidden className="mt-3 flex h-2 gap-0.5 overflow-hidden rounded">
         {shown.length === 0 && <span className="flex-1 bg-raised" />}
         {shown.map((p) => (
           <span key={p.word} className={cx('min-w-1.5 rounded-sm', BAR[p.tone])} style={{ flexGrow: p.n, flexBasis: 0 }} />
@@ -153,8 +153,8 @@ function Panel({ name, good, parts, trouble, say, more }: PanelProps) {
       <ul aria-label={`${name} by state`} className="mt-2.5 flex flex-wrap gap-x-4 gap-y-1 text-sm">
         {shown.map((p) => (
           <li key={p.word}>
-            <Link to={p.to} className={cx('whitespace-nowrap tabular-nums hover:underline', TEXT[p.tone])}>
-              <span aria-hidden>{p.icon} </span>
+            <Link to={p.to} className="whitespace-nowrap tabular-nums text-muted hover:underline">
+              <span aria-hidden className={TEXT[p.tone]}>{p.icon} </span>
               {(p.n ?? 0).toLocaleString('en-US')} {p.word}
             </Link>
           </li>
@@ -190,7 +190,7 @@ function Trouble({ of: t, text }: { of: TroubledHost; text: string }) {
         <Link to={`/hosts/${t.host.id}`} className="min-w-0 break-words font-medium text-brand hover:underline">
           {t.host.name}
         </Link>
-        <span>{text}</span>
+        <span className="text-muted">{text}</span>
         {ack && <span className="whitespace-nowrap rounded-full border border-line px-2 text-xs leading-5 text-muted">{ack}</span>}
       </p>
       {t.since && (

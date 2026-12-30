@@ -84,7 +84,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
   // footer says so.
   if (error && !rows) {
     return (
-      <div className="rounded-lg border md:h-full border-line bg-surface">
+      <div className="rounded-lg md:h-full bg-surface light-edge">
         <ErrorState error={error} what="the list" onRetry={onRetry} full />
       </div>
     )
@@ -94,7 +94,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
   // Not while it loads: a footer that comes and goes moves the list.
   const quiet = compact && !error && !acting && pages === 1 && page === 1
   return (
-    <div className={narrow ? undefined : 'flex h-full min-h-0 flex-col rounded-lg border border-line bg-surface'}>
+    <div className={narrow ? undefined : 'flex h-full min-h-0 flex-col rounded-lg bg-surface light-edge'}>
       <div aria-busy={!rows || stale || undefined} className={cx('transition-opacity', !narrow && 'min-h-0 flex-1 overflow-auto', stale && 'opacity-60')}>
         {narrow ? <Cards {...props} columns={shown} /> : <Rows {...props} columns={shown} />}
         {rows?.length === 0 && empty}
@@ -167,7 +167,7 @@ function Rows<T>({ columns, rows, rowKey, label, sort, onSort, groupOf, selectio
   })
   return (
     <table className="w-full border-collapse text-sm" aria-label={label}>
-      <thead className="sticky top-0 z-10 bg-raised">
+      <thead className="sticky top-0 z-10 bg-surface">
         <tr>
           {selection && (
             <th scope="col" className="w-10 border-b border-line pl-4">
@@ -193,9 +193,9 @@ function Rows<T>({ columns, rows, rowKey, label, sort, onSort, groupOf, selectio
                 className={cx('whitespace-nowrap border-b border-line px-3 xl:px-4 text-left font-medium text-muted', compact ? 'py-2' : 'py-2.5', c.className)}
               >
                 {c.sortable ? (
-                  <button type="button" onClick={() => onSort(c.key)} className="inline-flex items-center gap-1 hover:text-fg">
+                  <button type="button" onClick={() => onSort(c.key)} className="inline-flex items-center group gap-1 hover:text-fg">
                     {c.header}
-                    <span aria-hidden className={active ? 'text-brand' : 'opacity-30'}>
+                    <span aria-hidden className={active ? 'text-fg' : 'opacity-0 group-hover:opacity-50'}>
                       {active && sort.dir === 'desc' ? '▼' : '▲'}
                     </span>
                   </button>

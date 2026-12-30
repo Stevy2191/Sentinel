@@ -15,23 +15,23 @@ export interface StateLook {
 }
 
 export const HOST_STATES = {
-  down: { icon: '▼', word: 'DOWN', name: 'Down', tone: 'crit' },
-  unreachable: { icon: '?', word: 'UNREACH', name: 'Unreachable', tone: 'unkn' },
-  pending: { icon: '…', word: 'PENDING', name: 'Pending: not checked yet', tone: 'muted' },
-  up: { icon: '✓', word: 'UP', name: 'Up', tone: 'ok' },
-  none: { icon: '–', word: 'NO CHECK', name: 'No host check', tone: 'muted' },
-  paused: { icon: '⏸', word: 'PAUSED', name: 'Paused', tone: 'muted' },
-  disabled: { icon: '⊘', word: 'DISABLED', name: 'Disabled', tone: 'muted' },
+  down: { icon: '▼', word: 'Down', name: 'Down', tone: 'crit' },
+  unreachable: { icon: '?', word: 'Unreachable', name: 'Unreachable', tone: 'unkn' },
+  pending: { icon: '…', word: 'Pending', name: 'Pending: not checked yet', tone: 'muted' },
+  up: { icon: '✓', word: 'Up', name: 'Up', tone: 'ok' },
+  none: { icon: '–', word: 'No check', name: 'No host check', tone: 'muted' },
+  paused: { icon: '⏸', word: 'Paused', name: 'Paused', tone: 'muted' },
+  disabled: { icon: '⊘', word: 'Disabled', name: 'Disabled', tone: 'muted' },
 } satisfies Record<string, StateLook>
 
 export const SERVICE_STATES = {
-  critical: { icon: '✕', word: 'CRIT', name: 'Critical', tone: 'crit' },
-  warning: { icon: '▲', word: 'WARN', name: 'Warning', tone: 'warn' },
-  unknown: { icon: '?', word: 'UNKN', name: 'Unknown', tone: 'unkn' },
-  pending: { icon: '…', word: 'PENDING', name: 'Pending: not checked yet', tone: 'muted' },
+  critical: { icon: '✕', word: 'critical', name: 'Critical', tone: 'crit' },
+  warning: { icon: '▲', word: 'warning', name: 'Warning', tone: 'warn' },
+  unknown: { icon: '?', word: 'unknown', name: 'Unknown', tone: 'unkn' },
+  pending: { icon: '…', word: 'Pending', name: 'Pending: not checked yet', tone: 'muted' },
   ok: { icon: '✓', word: 'OK', name: 'OK', tone: 'ok' },
-  paused: { icon: '⏸', word: 'PAUSED', name: 'Paused', tone: 'muted' },
-  disabled: { icon: '⊘', word: 'DISABLED', name: 'Disabled', tone: 'muted' },
+  paused: { icon: '⏸', word: 'Paused', name: 'Paused', tone: 'muted' },
+  disabled: { icon: '⊘', word: 'Disabled', name: 'Disabled', tone: 'muted' },
 } satisfies Record<string, StateLook>
 
 export type HostState = keyof typeof HOST_STATES
@@ -49,13 +49,13 @@ export function hostLook(state: HostState, services?: ServiceCounts): StateLook 
   const worst = (['critical', 'warning', 'unknown'] as const).find((s) => services[s] > 0)
   if (!worst) return HOST_STATES.up
   const { name, tone } = SERVICE_STATES[worst]
-  return { icon: worst === 'unknown' ? '?' : '▲', word: 'UP', name: `Up, with services that are ${name.toLowerCase()}`, tone }
+  return { icon: worst === 'unknown' ? '?' : '▲', word: 'Up', name: `Up, with services that are ${name.toLowerCase()}`, tone }
 }
 
 export const TONES: Record<Tone, string> = {
-  ok: 'bg-ok/15 text-ok',
+  ok: 'quiet text-ok',
   warn: 'bg-warn/15 text-warn',
   crit: 'bg-crit/20 text-crit',
   unkn: 'bg-unkn/20 text-unkn',
-  muted: 'bg-raised text-muted',
+  muted: 'quiet text-muted',
 }

@@ -55,7 +55,7 @@ export function ActiveProblems({ site }: { site: string }) {
           <ScrollBox label="Active problems">
             <ul className="border-t border-line/60 text-sm">
               {page.items.map((p) => (
-                <li key={p.id} className={cx('flex items-center gap-3 max-md:flex-wrap border-b border-l-4 border-b-line/60 py-2.5 pl-3 pr-1', EDGE[p.severity] ?? 'border-l-line')}>
+                <li key={p.id} className={cx('flex items-center gap-3 max-md:flex-wrap border-b border-line/60 last:border-b-0 py-3', EDGE[''])}>
                   <div className="min-w-0 flex-1 max-md:basis-full">
                     <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
                       <SeverityBadge severity={p.severity} />

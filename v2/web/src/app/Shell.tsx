@@ -54,7 +54,7 @@ export function Shell() {
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50 focus:rounded focus:bg-primary focus:px-3 focus:py-2 focus:text-on-primary">
         Skip to the page
       </a>
-      <aside className="hidden w-60 shrink-0 border-r border-line lg:block">
+      <aside className="hidden w-60 shrink-0 lg:block">
         <Sidebar under={crumb?.under} />
       </aside>
       <dialog
