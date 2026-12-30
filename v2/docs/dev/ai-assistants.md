@@ -7,7 +7,7 @@ User-facing: `v2/help/ai-assistants.md`.
 Code in `crates/sentinel-server/src/`: `api/mcp.rs` (the protocol),
 `assistants/` (everything an assistant can do), `api/assistants.rs` (what the
 page asks). The rest: `crates/sentinel-store/src/assistants.rs`,
-`migrations/0195_assistants.sql`, `web/src/pages/Assistants.tsx`,
+`migrations/0195_assistants.sql` and `0196_assistant_sign_in.sql`, `web/src/pages/Assistants.tsx`,
 `web/src/assistants/`. Tests: `tests/assistants.rs`,
 `web/e2e/assistants.changes.spec.ts`.
 
@@ -40,6 +40,31 @@ credentials) and a stand-in user with id 0. **A handler that saves
 audit log it is an actor of its own kind, `assistant`.
 
 One that only looks gets the class `Look` and nothing else.
+
+## Apps that sign in
+
+Claude on the web and on the phone, and ChatGPT, take no key: they do OAuth 2.1
+(`api/oauth.rs`, `assistants/sign_in.rs`, page `ConnectAssistant.tsx`, tables
+`assistant_codes` and `assistant_tokens`). The 401 of `/mcp` says where to
+start. The app gets an assistant of its own (`key_hash` is null), not the
+account of the administrator who says yes.
+
+- **Registering saves nothing.** The id of an app is what it said about itself
+  with our signature, so strangers cannot fill the database. An id that is an
+  address (client ID metadata document) is not opened, since a stranger could
+  then make Sentinel open any address; it only counts for the host that it
+  names.
+- **A code goes only** to the exact addresses of Claude and ChatGPT
+  (`sign_in::Goes`), or to a program on the person's own computer. A new app
+  needs a line there.
+- A code works once, for 5 minutes, with PKCE. A token to ask with works for an
+  hour, one to refresh for 90 days and once. If it comes back later than a
+  minute after that, all tokens of the assistant are removed.
+- Shut out counts for tokens as for keys: `store::find` looks at `enabled` each
+  time.
+- `assistants.address` is for a second host name that publishes only these
+  paths. Addresses in the answers come from the settings, never from the
+  request.
 
 ## The tools are the API
 
@@ -89,10 +114,6 @@ answer, and forgotten a year later.
 ## Audit log
 
 `assistant.read`, `.test`, `.refused` and `.propose` by the assistant;
-`.approve`, `.reject`, `.add`, `.change`, `.shut_out`, `.let_in`, `.new_key` and
-`.remove` by the administrator. The changes themselves are there as
+`.approve`, `.reject`, `.add`, `.change`, `.shut_out`, `.let_in`, `.new_key`,
+`.connect` and `.remove` by the administrator, and `.signed_out` by Sentinel. The changes themselves are there as
 always, by the person.
-
-## Not here yet
-
-Signing in from claude.ai and the phone apps, which use OAuth and not a key.

@@ -286,7 +286,9 @@ pub async fn csrf_layer(State(state): State<AppState>, req: Request, next: Next)
     // What agents send is signed, and not by a browser.
     let is_agent = req.uri().path() == super::agent::PATH
         && header_str(req.headers(), &header::CONTENT_TYPE) == Some(super::agent::FRAME);
-    if has_body(&req) && !is_json(req.headers()) && !is_upload && !is_agent {
+    // OAuth sends this one as a form. It counts no cookie.
+    let is_token = req.uri().path() == super::oauth::TOKEN;
+    if has_body(&req) && !is_json(req.headers()) && !is_upload && !is_agent && !is_token {
         return ApiError::UnsupportedMediaType.into_response();
     }
     next.run(req).await

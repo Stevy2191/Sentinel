@@ -17,7 +17,7 @@ gets its own section before it ships.
 | Sealed secrets | `services.config` and settings, AES-256-GCM with the key above | Device and site credentials |
 | Device credentials | `credentials.secrets`, one sealed JSON object each | Reads every device it is used on; v1 and v2c communities cross the network in the clear |
 | Alert channel secrets | `alert_channels.secrets`, one sealed JSON object per channel | A token can post as Sentinel; a webhook address is a token itself |
-| Keys of AI assistants | SHA-256 hash in the database; shown once | Read what Sentinel knows of the network; propose changes |
+| Keys and tokens of AI assistants | SHA-256 hash in the database; shown once | Read what Sentinel knows of the network; propose changes |
 | Changes that AI assistants propose | `assistant_proposals`, sealed | Say what will change |
 | Changes that wait for review | `pending_changes`, sealed | Can hold a new channel's token |
 | Backups | `/var/lib/sentinel/backups`, encrypted | Hold everything above, the secret key too |
@@ -322,6 +322,12 @@ being misled, and on its key being stolen:
 - Each has its own key and is nobody's account. The key opens only `/mcp`, API
   tokens are refused there, and one click shuts one out from its next question
   on, with all that it has waiting. Unused for 90 days, it is shut out by itself.
+- An app that signs in (OAuth) gets such an assistant too, only after an
+  administrator says yes on Sentinel's page. The answer goes only to Claude,
+  ChatGPT or a program on that person's computer; codes and refresh tokens work
+  once, and one that comes back later signs the app out. **Accepted:** somebody
+  can send an administrator a link to that page. It says who asks and to go on
+  only if they started it, and the choice at the start is "Only look".
 - One that only looks can do nothing else. Another also tests. Everything
   more, down to a comment, is a proposal, and only an administrator in a browser
   can say yes. No setting takes that away.

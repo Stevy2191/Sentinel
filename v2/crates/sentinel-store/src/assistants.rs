@@ -198,8 +198,9 @@ pub async fn reject_all(conn: &mut PgConnection, assistant_id: i64, answer: &str
     Ok(())
 }
 
-/// Shuts out assistants that nobody used for 90 days. Closes proposals that nobody decided in time and those that a stop of
-/// Sentinel cut short, and removes what was decided more than a year ago;
+/// Shuts out assistants that nobody used for 90 days, and forgets tokens that
+/// ran out. Closes proposals that nobody decided in time and those that a
+/// stop of Sentinel cut short, and removes what was decided more than a year ago;
 /// the audit log has them.
 pub async fn purge(conn: &mut PgConnection) -> Result<(), StoreError> {
     sqlx::query!(
@@ -208,6 +209,12 @@ pub async fn purge(conn: &mut PgConnection) -> Result<(), StoreError> {
     )
     .execute(&mut *conn)
     .await?;
+    sqlx::query!("DELETE FROM assistant_codes WHERE expires_at < now()")
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query!("DELETE FROM assistant_tokens WHERE expires_at < now()")
+        .execute(&mut *conn)
+        .await?;
     sqlx::query!(
         "UPDATE assistant_proposals SET state = 'expired', decided_at = now(), steps = NULL
          WHERE state = 'waiting' AND expires_at <= now()"
@@ -278,6 +285,8 @@ pub struct Assistant {
     pub last_seen_at: Option<i64>,
     /// From where.
     pub last_seen_ip: Option<String>,
+    /// It signs in, and has no key.
+    pub signs_in: bool,
 }
 
 /// All of them, by name.
@@ -285,7 +294,8 @@ pub async fn all(conn: &mut PgConnection) -> Result<Vec<Assistant>, StoreError> 
     Ok(sqlx::query_as!(
         Assistant,
         r#"SELECT id, name, enabled, may_propose, extract(epoch FROM created_at)::bigint AS "created_at!",
-                  extract(epoch FROM last_seen_at)::bigint AS last_seen_at, host(last_seen_ip) AS last_seen_ip
+                  extract(epoch FROM last_seen_at)::bigint AS last_seen_at, host(last_seen_ip) AS last_seen_ip,
+                  key_hash IS NULL AS "signs_in!"
            FROM assistants ORDER BY lower(name)"#
     )
     .fetch_all(&mut *conn)
@@ -297,7 +307,8 @@ pub async fn lock(conn: &mut PgConnection, id: i64) -> Result<Option<Assistant>,
     Ok(sqlx::query_as!(
         Assistant,
         r#"SELECT id, name, enabled, may_propose, extract(epoch FROM created_at)::bigint AS "created_at!",
-                  extract(epoch FROM last_seen_at)::bigint AS last_seen_at, host(last_seen_ip) AS last_seen_ip
+                  extract(epoch FROM last_seen_at)::bigint AS last_seen_at, host(last_seen_ip) AS last_seen_ip,
+                  key_hash IS NULL AS "signs_in!"
            FROM assistants WHERE id = $1 FOR UPDATE"#,
         id
     )
@@ -363,7 +374,7 @@ pub async fn remove(conn: &mut PgConnection, id: i64) -> Result<(), StoreError> 
     Ok(())
 }
 
-/// The assistant with this key, unless it is shut out; saves that it was
+/// The assistant with this key or token, unless it is shut out; saves that it was
 /// here, at most once a minute.
 pub async fn find(
     conn: &mut PgConnection,
@@ -373,7 +384,9 @@ pub async fn find(
     let Some(r) = sqlx::query!(
         r#"SELECT id, name, may_propose,
                   (last_seen_at IS NULL OR last_seen_at < now() - interval '1 minute') AS "stale!"
-           FROM assistants WHERE key_hash = $1 AND enabled"#,
+           FROM assistants
+           WHERE enabled AND (key_hash = $1 OR id = (SELECT assistant_id FROM assistant_tokens
+                                                     WHERE hash = $1 AND NOT refresh AND expires_at > now()))"#,
         key_hash.as_slice()
     )
     .fetch_optional(&mut *conn)
@@ -391,4 +404,140 @@ pub async fn find(
         .await?;
     }
     Ok(Some((r.id, r.name, r.may_propose)))
+}
+
+/// Adds one that signs in. `None`: the name is taken.
+pub async fn add_signs_in(
+    conn: &mut PgConnection,
+    name: &str,
+    may_propose: bool,
+) -> Result<Option<i64>, StoreError> {
+    Ok(sqlx::query_scalar!(
+        "INSERT INTO assistants (name, may_propose) VALUES ($1, $2)
+         ON CONFLICT (lower(name)) DO NOTHING RETURNING id",
+        name,
+        may_propose
+    )
+    .fetch_optional(&mut *conn)
+    .await?)
+}
+
+/// What an app gets after a yes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Code {
+    /// The assistant.
+    pub assistant_id: i64,
+    /// Hash of the id of the app.
+    pub client_hash: Vec<u8>,
+    /// Where the app gets it.
+    pub redirect_uri: String,
+    /// The hash of what only the app knows.
+    pub challenge: String,
+}
+
+/// Keeps a code for five minutes. One that this assistant did not use is gone.
+pub async fn add_code(conn: &mut PgConnection, hash: &[u8; 32], code: &Code) -> Result<(), StoreError> {
+    sqlx::query!(
+        "DELETE FROM assistant_codes WHERE assistant_id = $1",
+        code.assistant_id
+    )
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query!(
+        "INSERT INTO assistant_codes (hash, assistant_id, client_hash, redirect_uri, challenge, expires_at)
+         VALUES ($1, $2, $3, $4, $5, now() + interval '5 minutes')",
+        hash.as_slice(),
+        code.assistant_id,
+        code.client_hash,
+        code.redirect_uri,
+        code.challenge
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+/// Takes a code: it works once, right or wrong.
+pub async fn take_code(conn: &mut PgConnection, hash: &[u8; 32]) -> Result<Option<Code>, StoreError> {
+    let row = sqlx::query!(
+        r#"DELETE FROM assistant_codes WHERE hash = $1
+           RETURNING assistant_id, client_hash, redirect_uri, challenge, expires_at > now() AS "fresh!""#,
+        hash.as_slice()
+    )
+    .fetch_optional(&mut *conn)
+    .await?;
+    Ok(row.filter(|r| r.fresh).map(|r| Code {
+        assistant_id: r.assistant_id,
+        client_hash: r.client_hash,
+        redirect_uri: r.redirect_uri,
+        challenge: r.challenge,
+    }))
+}
+
+/// Gives an assistant a token to ask with (an hour) and one to get the next
+/// ones with (90 days).
+pub async fn add_tokens(
+    conn: &mut PgConnection,
+    assistant_id: i64,
+    client_hash: &[u8],
+    access: &[u8; 32],
+    refresh: &[u8; 32],
+) -> Result<(), StoreError> {
+    sqlx::query!(
+        "INSERT INTO assistant_tokens (hash, assistant_id, client_hash, refresh, expires_at)
+         VALUES ($1, $3, $4, false, now() + interval '1 hour'),
+                ($2, $3, $4, true, now() + interval '90 days')",
+        access.as_slice(),
+        refresh.as_slice(),
+        assistant_id,
+        client_hash
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+/// Removes all tokens of an assistant.
+pub async fn remove_tokens(conn: &mut PgConnection, assistant_id: i64) -> Result<(), StoreError> {
+    sqlx::query!(
+        "DELETE FROM assistant_tokens WHERE assistant_id = $1",
+        assistant_id
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+/// A refresh token, just before it is used.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refresh {
+    /// The assistant.
+    pub assistant_id: i64,
+    /// Hash of the id of the app.
+    pub client_hash: Vec<u8>,
+    /// It was used more than a minute ago: an app that missed the answer asks
+    /// again sooner.
+    pub stale: bool,
+}
+
+/// Uses a refresh token.
+pub async fn use_refresh(conn: &mut PgConnection, hash: &[u8; 32]) -> Result<Option<Refresh>, StoreError> {
+    let row = sqlx::query_as!(
+        Refresh,
+        r#"SELECT assistant_id, client_hash,
+                  coalesce(used_at < now() - interval '1 minute', false) AS "stale!"
+           FROM assistant_tokens WHERE hash = $1 AND refresh AND expires_at > now() FOR UPDATE"#,
+        hash.as_slice()
+    )
+    .fetch_optional(&mut *conn)
+    .await?;
+    if row.is_some() {
+        sqlx::query!(
+            "UPDATE assistant_tokens SET used_at = coalesce(used_at, now()) WHERE hash = $1",
+            hash.as_slice()
+        )
+        .execute(&mut *conn)
+        .await?;
+    }
+    Ok(row)
 }

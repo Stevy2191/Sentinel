@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE assistant_tokens SET used_at = coalesce(used_at, now()) WHERE hash = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a825764f945086b13813cae5ef985e008ed10bca28e6ceed9fd31ed8015236ce"
+}

@@ -52,6 +52,7 @@ pub mod mibs;
 pub mod microsoft;
 pub mod nagios;
 pub mod net_tools;
+pub mod oauth;
 pub mod offers;
 pub mod on_call;
 pub mod outside;
@@ -545,6 +546,7 @@ pub struct AppState {
         problems::add_comment,
         problems::remove_comment,
         assistants::read, assistants::add, assistants::change, assistants::new_key, assistants::remove,
+        assistants::sign_in_check, assistants::sign_in_allow,
         assistants::list,
         assistants::approve,
         assistants::reject,
@@ -1308,6 +1310,7 @@ pub fn app(state: AppState) -> Router {
         .route("/install.ps1", get(crate::agents::install::windows))
         .nest("/api/v2", routes())
         .merge(mcp::routes())
+        .merge(oauth::routes(&state))
         .fallback(crate::web::serve)
         .layer(middleware::from_fn_with_state(
             state.clone(),

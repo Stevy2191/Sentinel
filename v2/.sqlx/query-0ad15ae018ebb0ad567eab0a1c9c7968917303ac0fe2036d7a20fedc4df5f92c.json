@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, name, enabled, may_propose, extract(epoch FROM created_at)::bigint AS \"created_at!\",\n                  extract(epoch FROM last_seen_at)::bigint AS last_seen_at, host(last_seen_ip) AS last_seen_ip\n           FROM assistants ORDER BY lower(name)",
+  "query": "SELECT id, name, enabled, may_propose, extract(epoch FROM created_at)::bigint AS \"created_at!\",\n                  extract(epoch FROM last_seen_at)::bigint AS last_seen_at, host(last_seen_ip) AS last_seen_ip,\n                  key_hash IS NULL AS \"signs_in!\"\n           FROM assistants ORDER BY lower(name)",
   "describe": {
     "columns": [
       {
@@ -64,6 +64,12 @@
         "name": "last_seen_ip",
         "type_info": "Text",
         "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "signs_in!",
+        "type_info": "Bool",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -76,8 +82,9 @@
       false,
       null,
       null,
+      null,
       null
     ]
   },
-  "hash": "0ae4367e177aaa715a945c646ee94e0508a2b63380089fa7b77ed46563595e9b"
+  "hash": "0ad15ae018ebb0ad567eab0a1c9c7968917303ac0fe2036d7a20fedc4df5f92c"
 }

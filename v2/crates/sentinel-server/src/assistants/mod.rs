@@ -4,6 +4,7 @@
 //! every change.
 //!
 //! - [`access`] is which there are and what each may do.
+//! - [`sign_in`] lets in an app that takes no key, such as Claude on the web.
 //! - [`catalog`] says for each thing the API can do whether an assistant may
 //!   do it alone, has to ask, or only explains it.
 //! - [`spec`] knows what each takes, from the API's own description.
@@ -21,6 +22,7 @@ pub mod catalog;
 pub(crate) mod dispatch;
 pub mod help;
 pub mod proposals;
+pub mod sign_in;
 pub mod spec;
 pub(crate) mod tools;
 

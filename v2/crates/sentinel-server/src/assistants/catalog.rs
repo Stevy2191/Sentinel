@@ -360,6 +360,8 @@ pub const OPERATIONS: [(Class, &[&str]); 4] = [
             "PUT /assistants/{id}",
             "DELETE /assistants/{id}",
             "POST /assistants/{id}/key",
+            "POST /assistants/sign-in",
+            "POST /assistants/sign-in/check",
             "GET /assistants/activity",
             "GET /assistants/proposals",
             "POST /assistants/proposals/{id}/approve",

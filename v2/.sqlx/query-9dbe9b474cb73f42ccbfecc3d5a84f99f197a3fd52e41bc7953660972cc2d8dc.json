@@ -1,0 +1,47 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT assistant_id, client_hash,\n                  coalesce(used_at < now() - interval '1 minute', false) AS \"stale!\"\n           FROM assistant_tokens WHERE hash = $1 AND refresh AND expires_at > now() FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "assistant_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "assistant_tokens",
+            "name": "assistant_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "client_hash",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "assistant_tokens",
+            "name": "client_hash"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "stale!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bytea"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "9dbe9b474cb73f42ccbfecc3d5a84f99f197a3fd52e41bc7953660972cc2d8dc"
+}

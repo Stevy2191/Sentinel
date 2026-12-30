@@ -64,9 +64,11 @@ export function AssistantList({ assistants, address }: { assistants: Assistant[]
               <div className="flex gap-2">
                 {a.enabled ? (
                   <>
-                    <Button size="sm" aria-label={`New key for ${a.name}`} onClick={() => renew.mutate(a)}>
-                      New key
-                    </Button>
+                    {!a.signs_in && (
+                      <Button size="sm" aria-label={`New key for ${a.name}`} onClick={() => renew.mutate(a)}>
+                        New key
+                      </Button>
+                    )}
                     <Button size="sm" variant="danger" aria-label={`Shut out ${a.name}`} onClick={() => change.mutate({ ...a, enabled: false })}>
                       Shut out
                     </Button>
@@ -91,7 +93,7 @@ export function AssistantList({ assistants, address }: { assistants: Assistant[]
       </div>
       {removing && (
         <Confirm title={`Remove ${removing.name}?`} action="Remove" busy={remove.isPending} error={remove.error} onConfirm={() => remove.mutate(removing.id)} onClose={() => setRemoving(undefined)}>
-          Its key never works again. What it did stays in the audit log.
+          It cannot come back by itself. What it did stays in the audit log.
         </Confirm>
       )}
       {renewed && renew.data && <ConnectCommand name={renewed.name} address={address} secret={renew.data.key} onClose={() => setRenewed(undefined)} />}
