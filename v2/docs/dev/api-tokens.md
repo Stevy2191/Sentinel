@@ -67,6 +67,7 @@ for 30 days (`microsoft-sign-in.md`).
 | --- | --- | --- |
 | `read` | none | false |
 | `write` | owner's minus `users.manage`, `settings.manage`, `audit.view` | false |
+| `assistant` | `Access::for_assistant()`, and only on `/mcp` ([ai-assistants.md](ai-assistants.md)); the rest of the API is 403 | false |
 | `admin` | owner's | owner's |
 
 The site scope is always the owner's. Role or scope changes, disabling the

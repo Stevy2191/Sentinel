@@ -404,6 +404,7 @@ const LOOK_SECONDS: u32 = 30;
 /// Where to look.
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
+#[schema(as = AgentLookRequest)]
 pub struct LookRequest {
     /// The whole path on the server; `*` and `?` in the last part.
     pub path: String,

@@ -13,6 +13,7 @@ pub mod address_use;
 pub mod agent;
 pub mod agents;
 pub mod alerts;
+pub mod assistants;
 pub mod audit;
 pub mod auth;
 pub mod auto_add;
@@ -44,6 +45,7 @@ pub mod latency;
 pub mod links;
 pub mod live;
 pub mod maps;
+pub mod mcp;
 pub mod media;
 pub mod mibs;
 pub mod microsoft;
@@ -533,6 +535,11 @@ pub struct AppState {
         problems::list_comments,
         problems::add_comment,
         problems::remove_comment,
+        assistants::read,
+        assistants::list,
+        assistants::approve,
+        assistants::reject,
+        assistants::activity,
         audit::list,
         audit::export,
         audit::verify,
@@ -1246,6 +1253,7 @@ pub fn routes() -> Router<AppState> {
         .nest("/parents", parents::routes())
         .nest("/backups", backups::routes())
         .nest("/audit", audit::routes())
+        .nest("/assistants", assistants::routes())
         .nest("/settings", settings::routes())
         .nest("/push", push::routes())
         .merge(agent::routes())
@@ -1281,6 +1289,7 @@ pub fn app(state: AppState) -> Router {
         .route("/install.sh", get(crate::agents::install::linux))
         .route("/install.ps1", get(crate::agents::install::windows))
         .nest("/api/v2", routes())
+        .merge(mcp::routes())
         .fallback(crate::web::serve)
         .layer(middleware::from_fn_with_state(
             state.clone(),

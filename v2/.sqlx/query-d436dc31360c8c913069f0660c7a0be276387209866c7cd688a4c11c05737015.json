@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM assistant_proposals WHERE decided_at < now() - interval '1 year'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "d436dc31360c8c913069f0660c7a0be276387209866c7cd688a4c11c05737015"
+}

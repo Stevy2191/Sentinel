@@ -31,6 +31,15 @@ pub fn current_request_id() -> Option<String> {
     REQUEST_ID.try_with(Clone::clone).ok()
 }
 
+/// Runs something as a part of the request with this id, for work that goes
+/// on in a task of its own.
+pub fn with_id<F: std::future::Future>(
+    id: Option<String>,
+    work: F,
+) -> impl std::future::Future<Output = F::Output> {
+    REQUEST_ID.scope(id.unwrap_or_else(new_id), work)
+}
+
 /// The request's id, as an extension, for handlers that want it.
 #[derive(Debug, Clone)]
 pub struct RequestId(pub String);

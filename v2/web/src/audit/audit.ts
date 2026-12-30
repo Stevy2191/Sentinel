@@ -192,6 +192,13 @@ const ACTIONS: Record<string, string> = {
   'backup.restore_started': 'Started restoring a backup',
   'backup.restore': 'Restored a backup',
   'audit.export': 'Downloaded the audit log',
+  'assistant.read': 'An AI assistant looked at',
+  'assistant.test': 'An AI assistant tested',
+  'assistant.propose': 'An AI assistant proposed',
+  'assistant.act': 'An AI assistant did',
+  'assistant.refused': 'An AI assistant was refused',
+  'assistant.approve': 'Said yes to an AI assistant:',
+  'assistant.reject': 'Said no to an AI assistant:',
   'pending_change.add': 'Left a change for review',
   'pending_change.activate': 'Activated changes',
   'pending_change.discard': 'Discarded a change',
@@ -249,6 +256,7 @@ export function objectText(e: AuditEntry): string {
     const n = Array.isArray(e.detail?.problems) ? e.detail.problems.length : 0
     return e.detail?.about ? String(e.detail.about) : `${n} problems`
   }
+  if (e.action.startsWith('assistant.')) return String(e.detail?.title ?? e.detail?.request ?? '—')
   if (e.target_id === 'built-ins') return 'Built-in tags'
   if (e.target_name) return e.target_name
   if (!e.target_type) return '—'

@@ -647,6 +647,7 @@ pub struct ChangeParams {
 
 /// A change of a device.
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(as = DeviceConfigChange)]
 pub struct ConfigChange {
     /// The version that it made.
     #[serde(flatten)]
@@ -705,6 +706,7 @@ pub async fn changes(
 
 /// A rule, and how the devices do that the caller may see.
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(as = ConfigRuleView)]
 pub struct RuleView {
     /// Id.
     pub id: i64,

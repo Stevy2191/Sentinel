@@ -38,6 +38,8 @@ const SERVER_SETTINGS: Record<string, string> = {
   'heartbeat.url': 'Heartbeat address',
   'updates.look': 'Look for updates once a day',
   'on_call.enabled': 'On-call',
+  'assistants.enabled': 'AI assistants',
+  'assistants.small_actions': 'Small actions of AI assistants',
   'hosts.retired_after_days': 'Days down until a host may be retired',
   'security.session_idle_minutes': 'Minutes until people are signed out',
   'security.breached_password_check_online': 'Look up breached passwords online',

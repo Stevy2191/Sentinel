@@ -249,6 +249,10 @@ pub enum TokenScope {
     /// What the owner can do, except managing users and settings and
     /// reading the audit log.
     Write,
+    /// For an AI assistant: only `/mcp`, where changes wait for the owner's
+    /// yes. The rest of the API refuses it, so that whoever finds it in the
+    /// settings of the assistant cannot go around that.
+    Assistant,
     /// Everything the owner can do (changing accounts, secrets and
     /// settings still needs a signed-in person).
     Admin,
@@ -260,6 +264,7 @@ impl TokenScope {
         match self {
             Self::Read => "read",
             Self::Write => "write",
+            Self::Assistant => "assistant",
             Self::Admin => "admin",
         }
     }
@@ -269,6 +274,7 @@ impl TokenScope {
         match key {
             "read" => Some(Self::Read),
             "write" => Some(Self::Write),
+            "assistant" => Some(Self::Assistant),
             "admin" => Some(Self::Admin),
             _ => None,
         }
@@ -282,6 +288,14 @@ const ADMIN_ONLY: [Permission; 5] = [
     Permission::UsersManage,
     Permission::SettingsManage,
     Permission::AuditView,
+];
+
+/// Permissions an AI assistant never has, whoever it works for.
+const NOT_FOR_ASSISTANTS: [Permission; 4] = [
+    Permission::ConfigsView,
+    Permission::MediaView,
+    Permission::UsersManage,
+    Permission::CredentialsManage,
 ];
 
 /// Where a grant applies.
@@ -511,8 +525,22 @@ impl Access {
                 }
                 self.grants.retain(|g| !g.permissions.is_empty());
             }
+            TokenScope::Assistant => return self.for_assistant(),
             TokenScope::Admin => {}
         }
+        self
+    }
+
+    /// What an AI assistant may do with this access: never more, and
+    /// nothing with people, secrets or who watches what
+    /// (`v2/docs/dev/ai-assistants.md`).
+    #[must_use]
+    pub fn for_assistant(mut self) -> Self {
+        self.admin = false;
+        for g in &mut self.grants {
+            g.permissions.retain(|p| !NOT_FOR_ASSISTANTS.contains(p));
+        }
+        self.grants.retain(|g| !g.permissions.is_empty());
         self
     }
 

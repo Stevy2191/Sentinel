@@ -42,6 +42,7 @@ pub enum Service {
 
 /// One place that fits.
 #[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
+#[schema(as = AddressFound)]
 pub struct Found {
     /// The place in full, to choose by.
     pub label: String,

@@ -10,7 +10,7 @@
 use axum::extract::{FromRef, FromRequestParts, State};
 use axum::http::header::{AUTHORIZATION, COOKIE, SET_COOKIE, USER_AGENT};
 use axum::http::request::Parts;
-use axum::http::{HeaderMap, HeaderValue};
+use axum::http::{HeaderMap, HeaderValue, Method};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -416,6 +416,46 @@ impl Caller {
     }
 }
 
+/// Makes a request count as this caller's, whatever its headers say. For
+/// requests that Sentinel makes to its own API (`crate::assistants`).
+#[derive(Debug, Clone)]
+pub(crate) struct ActAs(pub(crate) Caller);
+
+/// Who an AI assistant works for, from its API token. What it may do is
+/// narrowed here, once, for everything it asks.
+pub(super) async fn assistant(
+    state: &AppState,
+    headers: &HeaderMap,
+    client: ClientInfo,
+) -> Result<Caller, ApiError> {
+    let token = bearer_token(headers)?.ok_or(ApiError::Unauthorized)?;
+    // Every question is a POST, also from a token that only reads: what it
+    // may do is asked for each operation.
+    let found = super::tokens::authenticate(state, token, &Method::GET, &client).await?;
+    // One that changes things by itself is not for an assistant: with it, the
+    // assistant could go around the yes.
+    if !matches!(found.scope, TokenScope::Read | TokenScope::Assistant) {
+        return Err(ApiError::Forbidden);
+    }
+    let access = Access::load(&state.store, found.user.id)
+        .await
+        .map_err(ApiError::internal)?;
+    if !access.may_have_tokens() {
+        return Err(ApiError::Forbidden);
+    }
+    Ok(Caller {
+        user: found.user,
+        via: Via::Token {
+            id: found.id,
+            name: found.name,
+            scope: found.scope,
+        },
+        client,
+        access: access.limit_to(found.scope).for_assistant(),
+        review: false,
+    })
+}
+
 fn wants_review(headers: &HeaderMap) -> bool {
     headers.get("x-sentinel-review").is_some_and(|v| v == "1")
 }
@@ -444,11 +484,19 @@ where
 
     async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
         let app = AppState::from_ref(state);
+        // Sentinel itself asks, for somebody who is known already. No
+        // request from outside can carry this.
+        if let Some(ActAs(caller)) = parts.extensions.get::<ActAs>() {
+            return Ok(caller.clone());
+        }
         // A request with an Authorization header is judged by it alone,
         // never by a cookie sent alongside.
         if let Some(token) = bearer_token(&parts.headers)? {
             let found =
                 super::tokens::authenticate(&app, token, &parts.method, &client(&parts.extensions)).await?;
+            if found.scope == TokenScope::Assistant {
+                return Err(ApiError::Forbidden);
+            }
             let access = Access::load(&app.store, found.user.id)
                 .await
                 .map_err(ApiError::internal)?;
@@ -946,7 +994,7 @@ impl MfaCodeRequest {
     }
 }
 
-pub(super) fn field_error(name: &str, message: &str) -> ApiError {
+pub(crate) fn field_error(name: &str, message: &str) -> ApiError {
     ApiError::Validation([(name.to_owned(), message.to_owned())].into_iter().collect())
 }
 

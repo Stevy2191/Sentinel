@@ -86,6 +86,7 @@ pub enum CommandChoice {
 
 /// An import to look at.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[schema(as = NagiosImportRequest)]
 pub struct ImportRequest {
     /// Nagios's files: `objects.cache` alone, or the configuration files.
     pub files: Vec<ImportFile>,

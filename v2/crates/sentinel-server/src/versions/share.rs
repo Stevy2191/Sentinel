@@ -28,6 +28,7 @@ const MAX_THINGS: usize = 1_000;
 /// used is not for a file to say.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
+#[schema(as = ConfigSection)]
 pub enum Section {
     /// Time periods.
     TimePeriods,

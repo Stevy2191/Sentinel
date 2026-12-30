@@ -70,6 +70,7 @@ export const PAGES: PageDef[] = [
   { path: '/config/integrations/channels', title: 'Alert channels', parent: '/config/integrations', help: 'alert-channels', permission: 'settings.manage', load: async () => (await import('../pages/AlertChannels')).AlertChannels },
   { path: '/config/integrations/zoho-desk', title: 'Zoho Desk', parent: '/config/integrations', help: 'zoho-desk', permission: 'settings.manage', load: async () => (await import('../pages/ZohoDesk')).ZohoDesk },
   { path: '/config/integrations/webhooks', title: 'Webhooks', parent: '/config/integrations', help: 'webhooks', permission: 'settings.manage', load: async () => (await import('../pages/Webhooks')).Webhooks },
+  { path: '/config/integrations/mcp', title: 'AI assistants', parent: '/config/integrations', help: 'ai-assistants', permission: 'api.use', load: async () => (await import('../pages/Assistants')).Assistants },
   { path: '/alerting/actions', title: 'Actions', group: 'Alerting', help: 'alerts', permission: 'settings.manage', load: async () => (await import('../pages/Actions')).Actions },
   { path: '/alerting/media', title: 'Users and media', group: 'Alerting', help: 'alerts', permission: 'users.manage', load: async () => (await import('../pages/UsersMedia')).UsersMedia },
   { path: '/alerting/on-call', title: 'On-call', group: 'Alerting', help: 'on-call', permission: 'settings.manage', load: async () => (await import('../pages/OnCall')).OnCall },

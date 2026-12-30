@@ -112,7 +112,8 @@
     ["import-export", "how-to"],
     ["pending-changes", "how-to"],
     ["api", "reference"],
-    ["api-tokens", "how-to"]
+    ["api-tokens", "how-to"],
+    ["ai-assistants", "how-to"]
   ],
   "Hidden": [
     ["easter-eggs", "reference"],

@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE assistant_proposals SET state = 'expired', decided_at = now(), steps = NULL\n         WHERE state = 'waiting' AND expires_at <= now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "aaadfd632bf003cb6ce5fc7f9e6a9479ce9fa246b0c90076ac3e4b1fd2492cdd"
+}

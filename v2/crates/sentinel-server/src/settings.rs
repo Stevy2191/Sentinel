@@ -126,6 +126,10 @@ fn storm_messages() -> Value {
     Value::from(20)
 }
 
+fn ask() -> Value {
+    json!("ask")
+}
+
 fn openstreetmap() -> Value {
     json!("openstreetmap")
 }
@@ -244,6 +248,20 @@ pub static REGISTRY: &[SettingDef] = &[
         env: None,
         kind: Kind::Text(500),
         default: null,
+        secret: false,
+    },
+    SettingDef {
+        key: "assistants.enabled",
+        env: None,
+        kind: Kind::Bool,
+        default: no,
+        secret: false,
+    },
+    SettingDef {
+        key: "assistants.small_actions",
+        env: None,
+        kind: Kind::Choice(&["ask", "allow"]),
+        default: ask,
         secret: false,
     },
     SettingDef {
@@ -723,8 +741,9 @@ impl SettingDef {
     /// and sent through the mail server, so whoever sets those could
     /// collect the links; Microsoft decides who gets in as whom; backups are
     /// for administrators altogether; the targets of the network tools guard
-    /// what is next to this server; and the maps' background lets everyone's
-    /// browser load pictures from another server.
+    /// what is next to this server; the maps' background lets everyone's
+    /// browser load pictures from another server; and AI assistants open
+    /// what everybody sees to programs elsewhere.
     pub fn admin_only(&self) -> bool {
         self.key == "general.external_url"
             || self.key.starts_with("smtp.")
@@ -732,6 +751,7 @@ impl SettingDef {
             || self.key.starts_with("backup.")
             || self.key == crate::tools::targets::SETTING
             || self.key.starts_with("maps.")
+            || self.key.starts_with("assistants.")
     }
 
     fn context(&self) -> String {

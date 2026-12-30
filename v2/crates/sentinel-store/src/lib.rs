@@ -13,6 +13,7 @@ pub mod address_use;
 pub mod agents;
 pub mod alerts;
 pub mod api_tokens;
+pub mod assistants;
 pub mod audit;
 pub mod auto_add;
 pub mod backups;
