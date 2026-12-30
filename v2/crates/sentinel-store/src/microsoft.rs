@@ -181,6 +181,25 @@ pub async fn find_user(conn: &mut PgConnection, external_id: &str) -> Result<Opt
     .await?)
 }
 
+/// Remembers who an account is in Active Directory, and only this account.
+pub async fn set_sid(conn: &mut PgConnection, user: i64, sid: Option<&str>) -> Result<(), StoreError> {
+    sqlx::query!(
+        "UPDATE users SET directory_sid = NULL WHERE source = 'entra' AND directory_sid = $1 AND id <> $2",
+        sid,
+        user
+    )
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query!(
+        "UPDATE users SET directory_sid = $1 WHERE source = 'entra' AND id = $2 AND directory_sid IS DISTINCT FROM $1",
+        sid,
+        user
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
 /// Makes an account for someone from Entra. A name that is taken fails with
 /// a unique violation on [`crate::users::USERNAME_TAKEN`].
 pub async fn insert_user(

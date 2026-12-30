@@ -11,6 +11,8 @@ export interface MicrosoftTest {
   too_many_groups: boolean
   matched: string[]
   second_step: boolean
+  /** Microsoft said who they are in Active Directory; null while that is off. */
+  windows_known: boolean | null
 }
 
 export type MicrosoftResult = { result: 'signed_in' } | ({ result: 'second_step' } & SignInAnswer) | ({ result: 'test' } & MicrosoftTest)

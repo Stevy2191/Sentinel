@@ -1,4 +1,4 @@
-import { Checkbox, PasswordInput, Select, TextInput } from '../ui'
+import { Checkbox, cx, Field, PasswordInput, Select, TextInput } from '../ui'
 import type { SettingsForm } from './form'
 
 interface SettingProps {
@@ -23,6 +23,29 @@ export function SettingText({ form, of, label, help, type, placeholder }: Settin
       onChange={(e) => form.set(of, e.target.value)}
       error={form.error(of)}
     />
+  )
+}
+
+/** Text of several lines, such as a certificate. */
+export function SettingLines({ form, of, label, help, placeholder }: SettingProps & { placeholder?: string }) {
+  return (
+    <Field label={label} help={help} error={form.error(of)}>
+      {({ id, describedBy, invalid }) => (
+        <textarea
+          id={id}
+          rows={3}
+          autoComplete="off"
+          spellCheck={false}
+          aria-invalid={invalid || undefined}
+          aria-describedby={describedBy}
+          placeholder={placeholder}
+          disabled={!form.setting(of)?.editable}
+          value={String(form.value(of))}
+          onChange={(e) => form.set(of, e.target.value)}
+          className={cx('w-full resize-y rounded-md border bg-bg px-3 py-2 font-mono text-xs placeholder:text-muted/70 disabled:opacity-50', invalid ? 'border-crit' : 'border-line')}
+        />
+      )}
+    </Field>
   )
 }
 

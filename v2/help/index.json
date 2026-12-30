@@ -90,6 +90,7 @@
     ["user-groups", "how-to"],
     ["local-accounts", "reference"],
     ["two-step-sign-in", "how-to"],
+    ["active-directory", "how-to"],
     ["sign-in-with-microsoft", "how-to"],
     ["passkeys", "how-to"],
     ["invitations-and-password-reset", "how-to"]

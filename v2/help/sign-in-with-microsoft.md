@@ -36,6 +36,8 @@ registrations**:
    second step. If it is not in that list, open **Manifest** and add
    `{ "name": "amr", "essential": false }` to `idToken` under
    `optionalClaims`.
+8. Do you also use [Active Directory](active-directory.md#together-with-sign-in-with-microsoft)
+   in Sentinel? Add `onprem_sid` too, so that someone who uses both is one person.
 
 ## 2. Set it up in Sentinel
 
@@ -72,6 +74,9 @@ secret has expired.
   account.
 - If a local account already has the same user name, the sign-in is
   refused. Delete the local account, or keep using it.
+
+People who also have an account from [Active Directory](active-directory.md) get their
+roles and sites from their groups there instead.
 
 ## Second step
 

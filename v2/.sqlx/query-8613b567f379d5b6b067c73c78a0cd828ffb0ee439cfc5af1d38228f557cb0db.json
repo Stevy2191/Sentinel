@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO directory_group_roles (group_id, role_id) SELECT $1, unnest($2::BIGINT[])",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8613b567f379d5b6b067c73c78a0cd828ffb0ee439cfc5af1d38228f557cb0db"
+}

@@ -188,6 +188,9 @@ pub struct UserAccessView {
     pub second_step_required: bool,
     /// Last sign-in (RFC 3339, UTC).
     pub last_sign_in_at: Option<String>,
+    /// Why Active Directory keeps them out: `disabled`, `expired`, `gone` or
+    /// `no_group`.
+    pub directory_out: Option<String>,
 }
 
 /// An open invitation.
@@ -578,6 +581,7 @@ impl Roles {
                 mfa: u.mfa,
                 second_step_required: u.second_step_required,
                 last_sign_in_at: u.last_sign_in_at,
+                directory_out: u.directory_out,
             })
             .collect())
     }
@@ -662,11 +666,11 @@ impl Roles {
         let (ids, scope) = Self::check_grant(&mut tx, caller, input).await?;
         if users::get(&mut tx, user_id)
             .await?
-            .is_some_and(|u| u.source == "entra")
+            .is_some_and(|u| u.source != "local")
         {
             return Err(invalid(
                 "role_ids",
-                "This person's roles and sites come from their Microsoft groups. Change those in \
+                "This person's roles and sites come from their groups. Change those in \
                  Admin > Authentication.",
             ));
         }

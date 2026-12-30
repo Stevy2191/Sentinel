@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO user_group_members (group_id, user_id, from_directory)\n         SELECT DISTINCT unnest($2::BIGINT[]), $1::bigint, true ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "219d67e2f4ec021883b037be162e929b90337cd4822882348ed28d2e197dc783"
+}

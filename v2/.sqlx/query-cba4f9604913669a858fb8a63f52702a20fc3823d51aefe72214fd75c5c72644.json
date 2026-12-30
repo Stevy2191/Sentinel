@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO user_group_members (group_id, user_id, from_directory)\n         SELECT group_id, $2::bigint, from_directory FROM user_group_members WHERE user_id = $1\n         ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "cba4f9604913669a858fb8a63f52702a20fc3823d51aefe72214fd75c5c72644"
+}

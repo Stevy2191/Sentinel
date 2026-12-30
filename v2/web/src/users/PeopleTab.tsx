@@ -51,7 +51,7 @@ export function PeopleTab({ roles, onEdit, onDelete }: { roles: Role[]; onEdit: 
             {shown.map((p) => (
               <tr key={p.id} className="border-b border-line/60 last:border-0">
                 <td className="py-2.5 pl-5 pr-3">
-                  <span className="font-semibold">{p.display_name || p.username}</span> {p.disabled && <Chip kind="plain">Turned off</Chip>} {p.locked && <Chip kind="warn">Locked for now</Chip>}
+                  <span className="font-semibold">{p.display_name || p.username}</span> {p.disabled && <Chip kind="plain">Turned off</Chip>} {p.directory_out && <Chip kind="plain">No access</Chip>} {p.locked && <Chip kind="warn">Locked for now</Chip>}
                   <span className="block text-muted">{p.username}</span>
                 </td>
                 {sources && <td data-h="Source" className="px-3 py-2.5">{SOURCE[p.source]}</td>}

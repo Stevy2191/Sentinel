@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE users SET directory_sid = $1 WHERE source = 'entra' AND id = $2 AND directory_sid IS DISTINCT FROM $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d7e7d9ff23c0212ffe191dfc7e47476310ab381f22896c2f55c032e4f9435cbb"
+}

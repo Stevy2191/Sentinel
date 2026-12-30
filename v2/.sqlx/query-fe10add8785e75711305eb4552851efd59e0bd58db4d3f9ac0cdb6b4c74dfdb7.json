@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE directory_sync SET at = CASE WHEN $1::text IS NULL THEN now() ELSE at END, error = left($1, 1000),\n                failing_at = CASE WHEN $1::text IS NOT NULL THEN coalesce(failing_at, now()) END",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "fe10add8785e75711305eb4552851efd59e0bd58db4d3f9ac0cdb6b4c74dfdb7"
+}

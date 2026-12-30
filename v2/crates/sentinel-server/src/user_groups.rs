@@ -112,7 +112,7 @@ async fn one(conn: &mut PgConnection, id: i64) -> Result<UserGroupView, UserGrou
         .ok_or(UserGroupError::NotFound)
 }
 
-fn recorded(g: &UserGroupView) -> Value {
+pub(crate) fn recorded(g: &UserGroupView) -> Value {
     let members: Vec<&str> = g.members.iter().map(|m| m.name.as_str()).collect();
     json!({"name": g.name, "description": g.description, "members": members})
 }

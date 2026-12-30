@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE users SET microsoft_id = $1 WHERE id = $2 AND source = 'ad' AND microsoft_id IS DISTINCT FROM $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b5f6a31f31310946931fc315244580005a0ac731388aff695e06aacdf31d8000"
+}

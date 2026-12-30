@@ -51,6 +51,7 @@ fn actions(kind: &str) -> Option<&'static [&'static str]> {
             "role",
             "invitation",
             "microsoft_group",
+            "directory_group",
             "api_token",
         ],
         "hosts" => &[

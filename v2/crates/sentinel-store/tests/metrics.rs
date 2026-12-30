@@ -306,6 +306,11 @@ const NO_RETENTION: &[(&str, &str)] = &[
     ("microsoft_group_roles", "configuration"),
     ("microsoft_group_folders", "configuration"),
     ("microsoft_group_members", "a few per account"),
+    ("directory_groups", "configuration"),
+    ("directory_group_roles", "configuration"),
+    ("directory_group_folders", "configuration"),
+    ("directory_group_members", "a few per account"),
+    ("directory_sync", "one row"),
     ("first_run", "one row"),
     ("series", "one row per measured thing; deleted with its host"),
     (

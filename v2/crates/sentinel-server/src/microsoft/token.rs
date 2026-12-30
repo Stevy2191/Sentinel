@@ -38,6 +38,9 @@ pub struct Claims {
     /// Claims to be had elsewhere: groups, when there are too many.
     #[serde(rename = "_claim_names")]
     pub claim_names: Option<Value>,
+    /// Who they are in the organization's own Active Directory (an optional
+    /// claim that has to be added to the application).
+    pub onprem_sid: Option<String>,
     /// How they signed in.
     #[serde(default)]
     pub amr: Vec<String>,

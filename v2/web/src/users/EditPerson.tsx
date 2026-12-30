@@ -21,6 +21,14 @@ interface EditPersonProps {
   onSecondStep: () => void
 }
 
+/** Why Active Directory keeps someone out. */
+const OUT: Record<NonNullable<Person['directory_out']>, string> = {
+  disabled: 'Their account is turned off in Active Directory.',
+  expired: 'Their account has expired in Active Directory.',
+  gone: 'Their account is no longer in Active Directory.',
+  no_group: 'They are in no Active Directory group that gives access.',
+}
+
 /** Someone's details, roles and sites, and help when they cannot sign in. */
 export function EditPerson({ person, roles, onClose, onPassword, onSecondStep }: EditPersonProps) {
   const client = useQueryClient()
@@ -36,7 +44,7 @@ export function EditPerson({ person, roles, onClose, onPassword, onSecondStep }:
   const problem = accessProblem(access, roles)
   const wanted = accessBody(access, roles, folders.data ?? [])
   const newAccess =
-    person.source !== 'entra' &&
+    local &&
     (!sameIds(
       wanted.role_ids,
       person.roles.map((r) => r.id),
@@ -85,16 +93,16 @@ export function EditPerson({ person, roles, onClose, onPassword, onSecondStep }:
         onSubmit={(e) => {
           e.preventDefault()
           setTried(true)
-          if (!problem || person.source === 'entra') save.mutate()
+          if (!problem || !local) save.mutate()
         }}
       >
         <div className="grid gap-4 sm:grid-cols-2">
           <TextInput label="Full name" disabled={!local} maxLength={128} value={name} onChange={(e) => setName(e.target.value)} error={fieldError(save.error, 'display_name')} />
           <TextInput label="Email" type="email" disabled={!local} value={email} onChange={(e) => setEmail(e.target.value)} error={fieldError(save.error, 'email')} />
         </div>
-        {person.source === 'entra' ? (
+        {!local ? (
           <p className="text-sm">
-            Their roles and sites come from their Microsoft groups, under <Link to="/admin/auth" className="text-brand hover:underline">Authentication</Link>.
+            Their roles and sites come from their {person.source === 'ad' ? 'Active Directory' : 'Microsoft'} groups, under <Link to="/admin/auth" className="text-brand hover:underline">Authentication</Link>.
           </p>
         ) : (
           <AccessFields value={access} onChange={setAccess} roles={roles} problem={tried ? problem : undefined} />
@@ -113,6 +121,7 @@ export function EditPerson({ person, roles, onClose, onPassword, onSecondStep }:
             </>
           ) : (
             <>
+              {person.directory_out && <p>{OUT[person.directory_out]}</p>}
               {person.locked && <p>Too many wrong passwords or codes: locked for a few minutes. A new password ends it now.</p>}
               <div className="flex flex-wrap gap-2">
                 {local && (

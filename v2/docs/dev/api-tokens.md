@@ -54,7 +54,8 @@ until someone turns it on in a role. For everyone else:
 - They can still list and revoke their own through the API.
 
 Tokens of someone from Microsoft are refused when they have not signed in
-for 30 days (`microsoft-sign-in.md`).
+for 30 days (`microsoft-sign-in.md`), and those of someone from Active Directory
+when it did not confirm them for 24 hours (`active-directory.md`).
 
 `/auth/me` says it as `access.tokens`, so the page does not repeat the rule.
 

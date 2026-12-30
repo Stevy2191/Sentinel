@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM user_group_members WHERE group_id = $1 AND user_id <> ALL($2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9644fb10e4aa2037e161c9186aa14aa4b78b4efbd0e3459e7b87a21990e874d0"
+}

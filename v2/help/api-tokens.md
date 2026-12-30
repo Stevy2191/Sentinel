@@ -42,7 +42,9 @@ until a role gives it back. If your account is disabled, your tokens stop workin
 choose a new password, they wait until you have.
 
 If you sign in with Microsoft, your tokens also stop when you have not
-signed in for 30 days, until you do again.
+signed in for 30 days, until you do again. If your account comes from Active
+Directory, they stop when it is turned off there, and when Active Directory could not
+be asked for 24 hours.
 
 Some actions always need a person: making tokens, and changing accounts,
 roles, settings, stored passwords and alert channels, for example. Tokens are

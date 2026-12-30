@@ -42,6 +42,12 @@ pub enum Kind {
     Bool,
     /// A list of addresses, networks and DNS names ([`crate::tools::targets`]).
     Targets,
+    /// A list of addresses and networks, `192.0.2.0/24, 2001:db8::/32`.
+    Networks,
+    /// Domain controllers, `dc01.example.org, dc02.example.org`.
+    Servers,
+    /// Certificates to trust, as PEM text of several lines.
+    Certificates,
     /// One of these words (lowercase).
     Choice(&'static [&'static str]),
     /// A whole number from `min` to `max`.
@@ -317,6 +323,20 @@ pub static REGISTRY: &[SettingDef] = &[
         secret: false,
     },
     SettingDef {
+        key: crate::accounts::local::NETWORKS,
+        env: None,
+        kind: Kind::Networks,
+        default: null,
+        secret: false,
+    },
+    SettingDef {
+        key: crate::accounts::local::NOTICE,
+        env: None,
+        kind: Kind::Bool,
+        default: yes,
+        secret: false,
+    },
+    SettingDef {
         key: "security.breached_password_check_online",
         env: Some("SENTINEL_BREACHED_PASSWORD_CHECK_ONLINE"),
         kind: Kind::Bool,
@@ -419,6 +439,41 @@ pub static REGISTRY: &[SettingDef] = &[
         env: Some("SENTINEL_BACKUP_TIME"),
         kind: Kind::Time,
         default: backup_time,
+        secret: false,
+    },
+    SettingDef {
+        key: "directory.enabled",
+        env: None,
+        kind: Kind::Bool,
+        default: no,
+        secret: false,
+    },
+    SettingDef {
+        key: "directory.servers",
+        env: None,
+        kind: Kind::Servers,
+        default: null,
+        secret: false,
+    },
+    SettingDef {
+        key: "directory.account",
+        env: None,
+        kind: Kind::Text(256),
+        default: null,
+        secret: false,
+    },
+    SettingDef {
+        key: "directory.password",
+        env: None,
+        kind: Kind::Text(1024),
+        default: null,
+        secret: true,
+    },
+    SettingDef {
+        key: "directory.ca",
+        env: None,
+        kind: Kind::Certificates,
+        default: null,
         secret: false,
     },
     SettingDef {
@@ -659,6 +714,16 @@ impl SettingDef {
             }
             Kind::Targets if raw.len() > 4000 => Err("the list is longer than 4000 characters".to_owned()),
             Kind::Targets => crate::tools::targets::Targets::read(raw).map(|t| json!(t.text())),
+            Kind::Networks => crate::accounts::local::networks(raw).map(|all| {
+                let all: Vec<String> = all.iter().map(ToString::to_string).collect();
+                json!(all.join(", "))
+            }),
+            Kind::Servers => crate::directory::check_servers(raw).map(|t| json!(t)),
+            Kind::Certificates if raw.len() > 100_000 => Err("this is too long".to_owned()),
+            Kind::Certificates => match sentinel_directory::check_certificates(raw) {
+                Ok(_) => Ok(json!(raw)),
+                Err(e) => Err(e.to_string()),
+            },
             Kind::Guid => {
                 if crate::microsoft::groups::is_guid(raw) {
                     Ok(json!(raw.to_ascii_lowercase()))
@@ -711,7 +776,15 @@ impl SettingDef {
             (Kind::Port | Kind::Int { .. }, Value::Number(n)) => self.parse(&n.to_string()),
             (Kind::Bool, Value::Bool(b)) => Ok(json!(b)),
             (
-                Kind::Url | Kind::Text(_) | Kind::Guid | Kind::Time | Kind::Targets | Kind::Choice(_),
+                Kind::Url
+                | Kind::Text(_)
+                | Kind::Guid
+                | Kind::Time
+                | Kind::Targets
+                | Kind::Networks
+                | Kind::Servers
+                | Kind::Certificates
+                | Kind::Choice(_),
                 Value::String(s),
             ) => self.parse(s),
             _ => Err("has the wrong type".to_owned()),
@@ -721,14 +794,19 @@ impl SettingDef {
     /// Only an Administrator may change it, even though others may hold
     /// *Manage settings*: password reset links are built from the address
     /// and sent through the mail server, so whoever sets those could
-    /// collect the links; Microsoft decides who gets in as whom; backups are
+    /// collect the links; Microsoft and Active Directory decide who gets in
+    /// as whom; where local accounts may sign in from, and who hears of it,
+    /// guards the administrators; backups are
     /// for administrators altogether; the targets of the network tools guard
     /// what is next to this server; and the maps' background lets everyone's
     /// browser load pictures from another server.
     pub fn admin_only(&self) -> bool {
         self.key == "general.external_url"
             || self.key.starts_with("smtp.")
+            || self.key == crate::accounts::local::NETWORKS
+            || self.key == crate::accounts::local::NOTICE
             || self.key.starts_with("microsoft.")
+            || self.key.starts_with("directory.")
             || self.key.starts_with("backup.")
             || self.key == crate::tools::targets::SETTING
             || self.key.starts_with("maps.")
@@ -1083,18 +1161,30 @@ impl Settings {
                 &["backup.s3_url"],
                 "Type the secret key again for the new address.",
             ),
+            (
+                "directory.password",
+                &["directory.servers", "directory.account"],
+                "Type the password again for the new domain controllers or account.",
+            ),
         ] {
             let secret = SettingDef::find(secret).ok_or(SettingsError::Misuse(secret))?;
             if changes.iter().any(|(d, _)| d.key == secret.key) || !self.is_secret_set(secret).await? {
                 continue;
             }
             for (def, value) in changes.iter().filter(|(d, _)| places.contains(&d.key)) {
-                let harmless = if def.key == "smtp.security" {
+                let now = self.get(def).await?;
+                let harmless = if def.key == "directory.servers" {
+                    // Fewer servers, or another order.
+                    let known = crate::directory::servers(now.as_str().unwrap_or_default());
+                    crate::directory::servers(value.as_str().unwrap_or_default())
+                        .iter()
+                        .all(|s| known.contains(s))
+                } else if def.key == "smtp.security" {
                     *value != json!("none")
                 } else {
                     value.is_null()
                 };
-                if !harmless && server_of(def.key, &self.get(def).await?) != server_of(def.key, value) {
+                if !harmless && server_of(def.key, &now) != server_of(def.key, value) {
                     out.push((secret.key, why.to_owned()));
                     break;
                 }

@@ -8,6 +8,7 @@
 pub mod address_limit;
 pub mod breach;
 pub mod links;
+pub mod local;
 pub mod mfa;
 pub mod passkeys;
 pub mod password;
@@ -20,6 +21,8 @@ use sentinel_store::users::{self, EMAIL_TAKEN, NewLocalUser, USERNAME_TAKEN, Use
 use sentinel_store::{Store, StoreError};
 use serde_json::json;
 
+use crate::directory::ActiveDirectory;
+use crate::directory::sign_in::Answer;
 use crate::mail::{Email, MailError, Mailer};
 use crate::microsoft::Microsoft;
 use crate::settings::{SettingDef, Settings};
@@ -31,6 +34,10 @@ use password::{HashError, Hasher, PasswordProblem, local_problems};
 pub const LOCK_AFTER_FAILURES: i32 = 10;
 /// How long a lockout lasts.
 pub const LOCK_SECONDS: i64 = 15 * 60;
+/// For a local account outside of its networks.
+const NOT_FROM_HERE: &str = "Local accounts cannot sign in from this network.";
+/// With Active Directory, every "no" takes at least this long.
+const SLOW_NO: std::time::Duration = std::time::Duration::from_secs(1);
 /// A new password may not be any of this many recent ones (current included).
 pub const PASSWORD_HISTORY: i64 = 5;
 
@@ -67,9 +74,15 @@ pub enum AccountError {
     /// A second step is already set up; pass it instead of adding one.
     #[error("A second step is already set up for this account. Use it to sign in.")]
     SecondStepExists,
+    /// The name is nobody's here, and Active Directory cannot be asked.
+    #[error("Active Directory cannot be reached right now. Try again in a while.")]
+    DirectoryDown,
     /// Database failure.
     #[error(transparent)]
     Store(#[from] StoreError),
+    /// Reading a setting failed.
+    #[error(transparent)]
+    Settings(#[from] crate::settings::SettingsError),
     /// Hashing failure.
     #[error(transparent)]
     Hash(#[from] HashError),
@@ -92,6 +105,9 @@ pub enum PasswordSignIn {
     Locked(i64),
     /// The password is right but the account is disabled.
     Disabled,
+    /// The password is right but Active Directory, or a rule here, does not
+    /// let them in; says why.
+    Refused(&'static str),
 }
 
 /// A new local account.
@@ -126,6 +142,21 @@ pub(crate) fn valid_email(email: &str) -> bool {
             .is_some_and(|(a, b)| !a.is_empty() && !b.is_empty() && !b.contains('@'))
 }
 
+/// A sign-in nobody here belongs to. The name typed is kept only if it looks
+/// like one, so a password typed into the wrong box does not land in the log.
+fn nobody(typed: &str) -> Actor {
+    let name = typed.rsplit_once('\\').map_or(typed, |(_, n)| n);
+    Actor {
+        kind: ActorKind::User,
+        id: None,
+        name: if valid_username(name) {
+            typed.chars().filter(|c| !c.is_control()).take(128).collect()
+        } else {
+            "(not a user name)".to_owned()
+        },
+    }
+}
+
 /// The account service.
 #[derive(Debug, Clone)]
 pub struct Accounts {
@@ -136,6 +167,7 @@ pub struct Accounts {
     mailer: Mailer,
     addresses: AddressLimit,
     microsoft: Microsoft,
+    directory: ActiveDirectory,
 }
 
 impl Accounts {
@@ -148,6 +180,7 @@ impl Accounts {
     pub fn with(store: Store, settings: Settings, hasher: Hasher, breach: BreachChecker) -> Self {
         Self {
             microsoft: Microsoft::new(store.clone(), settings.clone()),
+            directory: ActiveDirectory::new(store.clone(), settings.clone()),
             store,
             settings,
             hasher,
@@ -160,6 +193,11 @@ impl Accounts {
     /// Sign in with Microsoft.
     pub fn microsoft(&self) -> &Microsoft {
         &self.microsoft
+    }
+
+    /// Sign-in with Active Directory.
+    pub fn directory(&self) -> &ActiveDirectory {
+        &self.directory
     }
 
     /// The same service with another address for Microsoft (tests).
@@ -343,6 +381,24 @@ impl Accounts {
         password: &SecretString,
         origin: &Origin,
     ) -> Result<PasswordSignIn, AccountError> {
+        let begun = tokio::time::Instant::now();
+        let answer = self.password_answer(username, password, origin).await?;
+        // Asking the directory takes longer than looking here, which would
+        // tell who has a local account.
+        if matches!(answer, PasswordSignIn::Failed | PasswordSignIn::Locked(_))
+            && self.directory_is_on().await
+        {
+            tokio::time::sleep_until(begun + SLOW_NO).await;
+        }
+        Ok(answer)
+    }
+
+    async fn password_answer(
+        &self,
+        username: &str,
+        password: &SecretString,
+        origin: &Origin,
+    ) -> Result<PasswordSignIn, AccountError> {
         let username = username.trim();
         let connect = async || self.store.pool().acquire().await.map_err(StoreError::from);
         // No connection is kept while hashing or while another is taken for
@@ -353,28 +409,13 @@ impl Accounts {
             None
         };
         let Some(record) = record.filter(|r| r.password_hash.is_some()) else {
+            if self.directory_is_on().await {
+                return self.check_with_directory(username, password, origin).await;
+            }
             self.hasher.verify_dummy(password).await?;
-            // The name typed is kept only if it looks like a user name, so a
-            // password typed into the wrong box does not land in the log.
-            let shown = if valid_username(username) {
-                username
-            } else {
-                "(not a user name)"
-            };
-            let actor = Actor {
-                kind: ActorKind::User,
-                id: None,
-                name: shown.to_owned(),
-            };
-            self.audit_password(
-                "auth.password",
-                &actor,
-                origin,
-                Outcome::Failure,
-                "unknown_user",
-                json!({}),
-            )
-            .await?;
+            let actor = nobody(username);
+            self.audit_sign_in(&actor, origin, Outcome::Failure, "unknown_user", json!({}))
+                .await?;
             return Ok(PasswordSignIn::Failed);
         };
         let user = record.user;
@@ -383,15 +424,8 @@ impl Accounts {
             // Same time as a wrong password, so a lockout does not show
             // that the name exists.
             self.hasher.verify_dummy(password).await?;
-            self.audit_password(
-                "auth.password",
-                &actor,
-                origin,
-                Outcome::Denied,
-                "locked",
-                json!({}),
-            )
-            .await?;
+            self.audit_sign_in(&actor, origin, Outcome::Denied, "locked", json!({}))
+                .await?;
             return Ok(PasswordSignIn::Locked(seconds));
         }
         let stored = record.password_hash.unwrap_or_default();
@@ -404,63 +438,152 @@ impl Accounts {
                 LOCK_SECONDS,
             )
             .await?;
-            self.audit_password(
-                "auth.password",
-                &actor,
-                origin,
-                Outcome::Failure,
-                "wrong_password",
-                json!({}),
-            )
-            .await?;
+            self.audit_sign_in(&actor, origin, Outcome::Failure, "wrong_password", json!({}))
+                .await?;
             if let Some(seconds) = count.locked_for_seconds {
-                self.store
-                    .audit(
-                        &actor,
-                        origin,
-                        &AuditEvent {
-                            action: "auth.lockout",
-                            outcome: Outcome::Success,
-                            target: Some(("user", &user.id.to_string())),
-                            detail: json!({ "failures": LOCK_AFTER_FAILURES, "seconds": seconds }),
-                        },
-                    )
+                self.audit_lockout(&actor, user.id, origin, LOCK_AFTER_FAILURES, seconds)
                     .await?;
             }
             return Ok(PasswordSignIn::Failed);
         }
         if user.disabled {
-            self.audit_password(
-                "auth.password",
-                &actor,
-                origin,
-                Outcome::Denied,
-                "disabled",
-                json!({}),
-            )
-            .await?;
+            self.audit_sign_in(&actor, origin, Outcome::Denied, "disabled", json!({}))
+                .await?;
             return Ok(PasswordSignIn::Disabled);
+        }
+        if !self.local_may_come_from(origin.ip).await? {
+            self.audit_sign_in(&actor, origin, Outcome::Denied, "network", json!({}))
+                .await?;
+            return Ok(PasswordSignIn::Refused(NOT_FROM_HERE));
         }
         if verified.needs_rehash {
             let new = self.hasher.hash(password).await?;
             users::upgrade_password_hash(&mut *connect().await?, user.id, &stored, &new).await?;
         }
         users::record_sign_in(&mut *connect().await?, user.id).await?;
-        self.audit_password(
-            "auth.password",
-            &actor,
-            origin,
-            Outcome::Success,
-            "password",
-            json!({}),
-        )
-        .await?;
+        self.audit_sign_in(&actor, origin, Outcome::Success, "password", json!({}))
+            .await?;
         Ok(PasswordSignIn::Ok(user))
     }
 
-    async fn audit_password(
+    /// Whether names that are not local go to Active Directory.
+    async fn directory_is_on(&self) -> bool {
+        self.directory.is_on().await.unwrap_or_else(|e| {
+            tracing::error!(error = %e, "reading the settings of Active Directory failed");
+            false
+        })
+    }
+
+    async fn check_with_directory(
         &self,
-        action: &str,
+        typed: &str,
+        password: &SecretString,
+        origin: &Origin,
+    ) -> Result<PasswordSignIn, AccountError> {
+        let answer = match self.directory.sign_in(typed, password).await {
+            Ok(a) => a,
+            Err(crate::directory::DirectoryError::Store(e)) => return Err(e.into()),
+            Err(e) => {
+                tracing::warn!(error = %e, "Active Directory could not check a password");
+                self.audit_sign_in(
+                    &nobody(typed),
+                    origin,
+                    Outcome::Failure,
+                    "directory_unavailable",
+                    json!({}),
+                )
+                .await?;
+                return Err(AccountError::DirectoryDown);
+            }
+        };
+        let who = |user: &User| Actor::user(user.id, &user.username);
+        let denied = async |user: &User, reason: &str| {
+            self.audit_sign_in(&who(user), origin, Outcome::Denied, reason, json!({}))
+                .await
+        };
+        match answer {
+            Answer::No { user, reason, locked } => {
+                let actor = user.as_ref().map_or_else(|| nobody(typed), who);
+                self.audit_sign_in(&actor, origin, Outcome::Failure, &reason, json!({}))
+                    .await?;
+                if let (Some(user), Some((failures, seconds))) = (user, locked) {
+                    self.audit_lockout(&actor, user.id, origin, failures, seconds)
+                        .await?;
+                }
+                Ok(PasswordSignIn::Failed)
+            }
+            Answer::Tell { user, reason, text } => {
+                denied(&user, reason).await?;
+                Ok(PasswordSignIn::Refused(text))
+            }
+            Answer::Yes(user) if user.disabled => {
+                denied(&user, "disabled").await?;
+                Ok(PasswordSignIn::Disabled)
+            }
+            Answer::Yes(user) => {
+                if self.must_use_microsoft(user.id).await? {
+                    denied(&user, "use_microsoft").await?;
+                    return Ok(PasswordSignIn::Refused(
+                        "Sign in with Microsoft, as you did before. To use your password here too, set up an \
+                         authenticator app or passkey in your profile first.",
+                    ));
+                }
+                let mut conn = self.store.pool().acquire().await.map_err(StoreError::from)?;
+                users::record_sign_in(&mut conn, user.id).await?;
+                drop(conn);
+                self.audit_sign_in(
+                    &who(&user),
+                    origin,
+                    Outcome::Success,
+                    "password",
+                    json!({ "method": "directory" }),
+                )
+                .await?;
+                Ok(PasswordSignIn::Ok(user))
+            }
+        }
+    }
+
+    /// Someone who signs in with Microsoft has their second step there. A
+    /// password alone must not be enough to set up another one here.
+    async fn must_use_microsoft(&self, user: i64) -> Result<bool, AccountError> {
+        let mut conn = self.store.pool().acquire().await.map_err(StoreError::from)?;
+        let known_there = sentinel_store::directory::microsoft_id(&mut conn, user)
+            .await?
+            .is_some();
+        drop(conn);
+        if !known_there {
+            return Ok(false);
+        }
+        let mine = self.mfa_status(user).await?;
+        Ok(!mine.authenticator && mine.passkeys == 0 && self.microsoft.is_on().await.unwrap_or(true))
+    }
+
+    async fn audit_lockout(
+        &self,
+        actor: &Actor,
+        user: i64,
+        origin: &Origin,
+        failures: i32,
+        seconds: i64,
+    ) -> Result<(), StoreError> {
+        self.store
+            .audit(
+                actor,
+                origin,
+                &AuditEvent {
+                    action: "auth.lockout",
+                    outcome: Outcome::Success,
+                    target: Some(("user", &user.to_string())),
+                    detail: json!({ "failures": failures, "seconds": seconds }),
+                },
+            )
+            .await?;
+        Ok(())
+    }
+
+    async fn audit_sign_in(
+        &self,
         actor: &Actor,
         origin: &Origin,
         outcome: Outcome,
@@ -468,19 +591,13 @@ impl Accounts {
         mut detail: serde_json::Value,
     ) -> Result<(), StoreError> {
         detail["reason"] = json!(reason);
-        if action == "auth.mfa" {
-            detail["method"] = json!("password");
-            if outcome == Outcome::Success {
-                detail["reason"] = json!("ok");
-            }
-        }
         let target = actor.id.map(|id| id.to_string());
         self.store
             .audit(
                 actor,
                 origin,
                 &AuditEvent {
-                    action,
+                    action: "auth.password",
                     outcome,
                     target: target.as_deref().map(|id| ("user", id)),
                     detail,

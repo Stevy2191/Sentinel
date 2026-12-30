@@ -231,6 +231,7 @@ pub async fn delete(conn: &mut PgConnection, id: i64) -> Result<bool, StoreError
         "DELETE FROM roles WHERE id = $1 AND built_in IS NULL
            AND NOT EXISTS (SELECT 1 FROM user_roles WHERE role_id = $1)
            AND NOT EXISTS (SELECT 1 FROM microsoft_group_roles WHERE role_id = $1)
+           AND NOT EXISTS (SELECT 1 FROM directory_group_roles WHERE role_id = $1)
            AND NOT EXISTS (SELECT 1 FROM invitations WHERE $1 = ANY(role_ids) AND accepted_at IS NULL
                            AND revoked_at IS NULL AND expires_at > now())",
         id
@@ -408,6 +409,26 @@ pub async fn other_admins(conn: &mut PgConnection, except: i64) -> Result<i64, S
     Ok(n)
 }
 
+/// An administrator who can sign in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Admin {
+    /// Id.
+    pub id: i64,
+    /// Email.
+    pub email: Option<String>,
+}
+
+/// Every administrator who can sign in.
+pub async fn admins(conn: &mut PgConnection) -> Result<Vec<Admin>, StoreError> {
+    Ok(sqlx::query_as!(
+        Admin,
+        "SELECT u.id, u.email FROM users u JOIN user_roles r ON r.user_id = u.id AND r.role_id = 1
+         WHERE NOT u.disabled AND u.directory_out IS NULL ORDER BY u.id"
+    )
+    .fetch_all(&mut *conn)
+    .await?)
+}
+
 /// Locks every administrator row, so two demotions cannot both pass the
 /// last-admin check.
 pub async fn lock_admins(conn: &mut PgConnection) -> Result<(), StoreError> {
@@ -417,12 +438,13 @@ pub async fn lock_admins(conn: &mut PgConnection) -> Result<(), StoreError> {
     Ok(())
 }
 
-/// Whether a folder is in the scope of a user, a Microsoft group or an open
-/// invitation.
+/// Whether a folder is in the scope of a user, a group from a directory or an
+/// open invitation.
 pub async fn folder_scoped(conn: &mut PgConnection, folder_id: i64) -> Result<bool, StoreError> {
     let found = sqlx::query_scalar!(
         r#"SELECT EXISTS (SELECT 1 FROM user_scopes WHERE folder_id = $1)
                OR EXISTS (SELECT 1 FROM microsoft_group_folders WHERE folder_id = $1)
+               OR EXISTS (SELECT 1 FROM directory_group_folders WHERE folder_id = $1)
                OR EXISTS (SELECT 1 FROM invitations WHERE $1 = ANY(scope_folder_ids)
                           AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at > now())
            AS "found!""#,
@@ -460,6 +482,8 @@ pub struct UserRow {
     pub second_step_required: bool,
     /// Last sign-in (RFC 3339, UTC).
     pub last_sign_in_at: Option<String>,
+    /// Why Active Directory keeps them out.
+    pub directory_out: Option<String>,
 }
 
 /// Every account, by user name.
@@ -475,7 +499,8 @@ pub async fn users(conn: &mut PgConnection) -> Result<Vec<UserRow>, StoreError> 
                   (EXISTS (SELECT 1 FROM mfa_totp t WHERE t.user_id = u.id AND t.confirmed_at IS NOT NULL)
                    OR EXISTS (SELECT 1 FROM passkeys p WHERE p.user_id = u.id)) AS "mfa!",
                   u.second_step_required,
-                  to_char(u.last_sign_in_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS last_sign_in_at
+                  to_char(u.last_sign_in_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS last_sign_in_at,
+                  u.directory_out
            FROM users u ORDER BY lower(u.username)"#
     )
     .fetch_all(&mut *conn)

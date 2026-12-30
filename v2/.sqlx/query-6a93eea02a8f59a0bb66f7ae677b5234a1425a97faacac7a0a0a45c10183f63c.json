@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT u.id, u.username, u.display_name, u.email, u.source, u.disabled,\n                  coalesce(u.locked_until > now(), false) AS \"locked!\",\n                  coalesce((SELECT array_agg(r.role_id ORDER BY r.role_id) FROM user_roles r\n                            WHERE r.user_id = u.id), '{}') AS \"roles!\",\n                  coalesce((SELECT array_agg(s.folder_id ORDER BY s.folder_id) FROM user_scopes s\n                            WHERE s.user_id = u.id), '{}') AS \"scope!\",\n                  (EXISTS (SELECT 1 FROM mfa_totp t WHERE t.user_id = u.id AND t.confirmed_at IS NOT NULL)\n                   OR EXISTS (SELECT 1 FROM passkeys p WHERE p.user_id = u.id)) AS \"mfa!\",\n                  u.second_step_required,\n                  to_char(u.last_sign_in_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS last_sign_in_at\n           FROM users u ORDER BY lower(u.username)",
+  "query": "SELECT u.id, u.username, u.display_name, u.email, u.source, u.disabled,\n                  coalesce(u.locked_until > now(), false) AS \"locked!\",\n                  coalesce((SELECT array_agg(r.role_id ORDER BY r.role_id) FROM user_roles r\n                            WHERE r.user_id = u.id), '{}') AS \"roles!\",\n                  coalesce((SELECT array_agg(s.folder_id ORDER BY s.folder_id) FROM user_scopes s\n                            WHERE s.user_id = u.id), '{}') AS \"scope!\",\n                  (EXISTS (SELECT 1 FROM mfa_totp t WHERE t.user_id = u.id AND t.confirmed_at IS NOT NULL)\n                   OR EXISTS (SELECT 1 FROM passkeys p WHERE p.user_id = u.id)) AS \"mfa!\",\n                  u.second_step_required,\n                  to_char(u.last_sign_in_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS last_sign_in_at,\n                  u.directory_out\n           FROM users u ORDER BY lower(u.username)",
   "describe": {
     "columns": [
       {
@@ -109,6 +109,17 @@
         "name": "last_sign_in_at",
         "type_info": "Text",
         "origin": "Expression"
+      },
+      {
+        "ordinal": 12,
+        "name": "directory_out",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "directory_out"
+          }
+        }
       }
     ],
     "parameters": {
@@ -126,8 +137,9 @@
       null,
       null,
       false,
-      null
+      null,
+      true
     ]
   },
-  "hash": "5806f241e7bbbd179295abeb42b5646de791f482a9dae0f6185b3278150b156a"
+  "hash": "6a93eea02a8f59a0bb66f7ae677b5234a1425a97faacac7a0a0a45c10183f63c"
 }

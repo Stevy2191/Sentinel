@@ -43,6 +43,8 @@ set them (the "nOAuth" mistake). So:
 - A user name that already exists refuses the sign-in (`name_taken`).
 - An email that another account has is left empty.
 - A local account is never turned into a Microsoft one.
+- Someone who also comes from Active Directory is one account, found by the SID in the claim
+  `onprem_sid` ([active-directory.md](active-directory.md#one-person-in-both)).
 
 ## Who gets in
 
