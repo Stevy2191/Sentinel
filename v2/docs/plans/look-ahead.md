@@ -67,7 +67,7 @@ written.
 | NetPath and Outside services "from each site" | 4 | Something at each site that can check: the agent (5) | From the server in 4; from the sites in 5 |
 | Network tools from an agent | 4 | The agent (5) | From the server in 4, the agent in 5 |
 | Status page editor | 5 | Business services (8) | 8 |
-| Outage heatmap, share link for a dashboard | 5 | Dashboards (8) | 8; the link for a problem can stay in 5 |
+| Outage heatmap, share link for a dashboard | 5 | Dashboards (8). People's own Overview pages were moved up and built in December 2026 (`docs/dev/overview-pages.md`); they are what dashboards can grow from | 8; the link for a problem can stay in 5 |
 | Business services and SLA in the incident report | 5 | Business services and SLA (8) | The report in 5 without those two lines; added in 8 |
 | Alert when a trap arrives, chosen in Custom SNMP checks | 3 | Trap receiver and event rules (7) | The list in 3, the choice in 7 |
 

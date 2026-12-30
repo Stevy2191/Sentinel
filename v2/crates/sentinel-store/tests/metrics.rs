@@ -328,6 +328,7 @@ const NO_RETENTION: &[(&str, &str)] = &[
     ("users", "accounts"),
     ("password_history", "last 5 per account"),
     ("saved_views", "at most 50 per account and page"),
+    ("overview_pages", "at most 20 per account"),
     ("mfa_totp", "one per account"),
     ("mfa_recovery_codes", "ten per account"),
     ("passkeys", "a few per account"),

@@ -19,12 +19,6 @@ interface TrendProps {
 /** How many problems were open, one bar for each hour, 6 hours or day, with
  * a dot where people were told. */
 export function Trend({ steps, hours, onHours }: TrendProps) {
-  const zone = useTimeZone()
-  const when = (at: string) => formatTime(new Date(at), zone, hours === 24 ? 'clock' : hours === 168 ? 'short' : 'monthday')
-  const ticks = yTicks(0, Math.max(4, ...steps.map((s) => total(s.problems)))).filter(Number.isInteger)
-  const top = ticks.at(-1) ?? 1
-  const shown = LAYERS.filter((l) => steps.some((s) => layer(s, l.of) > 0))
-  const told = steps.some((s) => s.alerts > 0)
   return (
     <Card
       title="Open problems"
@@ -47,6 +41,21 @@ export function Trend({ steps, hours, onHours }: TrendProps) {
         </div>
       }
     >
+      <TrendChart steps={steps} hours={hours} />
+    </Card>
+  )
+}
+
+/** The chart alone; it fills a flex column. */
+export function TrendChart({ steps, hours }: Omit<TrendProps, 'onHours'>) {
+  const zone = useTimeZone()
+  const when = (at: string) => formatTime(new Date(at), zone, hours === 24 ? 'clock' : hours === 168 ? 'short' : 'monthday')
+  const ticks = yTicks(0, Math.max(4, ...steps.map((s) => total(s.problems)))).filter(Number.isInteger)
+  const top = ticks.at(-1) ?? 1
+  const shown = LAYERS.filter((l) => steps.some((s) => layer(s, l.of) > 0))
+  const told = steps.some((s) => s.alerts > 0)
+  return (
+    <>
       <div className="relative ml-8 mt-4 min-h-28 grow">
         {ticks.map((t) => (
           <div key={t} aria-hidden className="absolute inset-x-0 border-t border-line/50" style={{ bottom: `${(100 * t) / top}%` }}>
@@ -90,6 +99,6 @@ export function Trend({ steps, hours, onHours }: TrendProps) {
           )}
         </p>
       )}
-    </Card>
+    </>
   )
 }

@@ -41,7 +41,8 @@ export function Board({ wall }: { wall?: boolean }) {
   )
 }
 
-function SiteRow({ site }: { site: Site }) {
+/** How one site is, by category. */
+export function SiteRow({ site }: { site: Site }) {
   const state = look(worst(site.cells))
   return (
     <li className="flex items-center gap-3 border-b border-line/60 py-3">

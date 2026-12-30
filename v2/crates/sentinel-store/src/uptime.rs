@@ -9,7 +9,7 @@ use crate::StoreError;
 // The services that tell whether a host without a check of its own (a website,
 // say) is up. A certificate or a domain name that runs out soon, or a high
 // value over SNMP, is trouble, but nothing is down.
-const TELLS_UP: &str = "('http', 'tcp', 'dns', 'icmp', 'push')";
+pub(crate) const TELLS_UP: &str = "('http', 'tcp', 'dns', 'icmp', 'push')";
 
 /// How long a multirange is, in seconds.
 pub(crate) fn seconds(spans: &str) -> String {

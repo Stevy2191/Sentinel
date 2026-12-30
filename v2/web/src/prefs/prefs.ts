@@ -15,6 +15,8 @@ export interface Prefs {
   closedGroups: string[]
   /** The Getting started card, until it is hidden. */
   gettingStarted: boolean
+  /** The Overview page they chose, or null for Sentinel's. */
+  overviewPage: number | null
 }
 
 export interface PrefsApi {
@@ -46,6 +48,7 @@ export function fromStored(stored: StoredPrefs, server: ServerLook): Prefs {
     fun: stored.fun ?? server.fun,
     closedGroups: stored.closed_groups ?? [],
     gettingStarted: stored.getting_started ?? true,
+    overviewPage: stored.overview_page ?? null,
   }
 }
 
@@ -59,5 +62,6 @@ export function toStored(change: Partial<Prefs>): Partial<StoredPrefs> {
   if (change.fun !== undefined) out.fun = change.fun
   if (change.closedGroups !== undefined) out.closed_groups = change.closedGroups.length > 0 ? change.closedGroups : null
   if (change.gettingStarted !== undefined) out.getting_started = change.gettingStarted ? null : false
+  if (change.overviewPage !== undefined) out.overview_page = change.overviewPage
   return out
 }

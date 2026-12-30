@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { quietLine } from '../feedback/fun'
 import { SiteFilter } from '../list/Filters'
@@ -8,70 +8,56 @@ import { Lasted } from '../time/Lasted'
 import { cx } from '../ui'
 import { ackText, openText, servicesText, total, verdict, type Figures, type TroubledHost } from './figures'
 import { useActiveProblems, useOpenProblems } from './active'
+import { BAR, hostParts, outsideParts, serviceParts, TEXT, type Part } from './parts'
 
-const TEXT = { ok: 'text-ok', warn: 'text-warn', crit: 'text-crit', unkn: 'text-unkn', brand: 'text-brand', muted: 'text-muted' }
-const BAR = { ok: 'bg-ok', warn: 'bg-warn', crit: 'bg-crit', unkn: 'bg-unkn', brand: 'bg-brand', muted: 'bg-muted/50' }
-
-interface Part {
-  n: number | undefined
-  word: string
-  icon: string
-  tone: keyof typeof TEXT
-  to: string
-}
-
-/** Is everything all right, and if not, how much of it is not, and what? */
-export function InShort({ f, site, onSite }: { f: Figures; site: string; onSite: (v: string) => void }) {
+/** One line that says how things are, and whether someone is needed.
+ * `children` stand at its end. */
+export function Headline({ f, site, children }: { f: Figures; site: string; children: ReactNode }) {
   const v = verdict(f)
   const fun = useFun()
   const [quiet] = useState(() => quietLine())
-  const { hosts: h, services: s, outside: o } = f
-  const at = site && `&folder_id=${site}`
   const open = useOpenProblems(site)
   const free = useActiveProblems(site).data?.total
   const line = open !== undefined && free !== undefined ? openText(open, Math.min(open, free)) : null
-  const off = (n: number | undefined, word: string, icon: string, to: string): Part => ({ n, word, icon, tone: 'muted', to })
+  return (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+      <h1 className="flex min-w-0 items-center gap-3 text-2xl font-semibold">
+        <span aria-hidden className={TEXT[v.tone]}>
+          {v.icon}
+        </span>
+        {v.text}
+      </h1>
+      {fun && v.tone === 'ok' && open === 0 && <p className="text-sm italic text-muted">{quiet}</p>}
+      {line && (
+        <p className="text-sm">
+          {line.before}
+          <strong className="font-semibold">{line.strong}</strong>
+          {line.after}{' '}
+          <Link to={`/problems${site && `?folder_id=${site}`}`} className="text-brand hover:underline">
+            See {open === 1 ? 'it' : 'them'}
+          </Link>
+        </p>
+      )}
+      <div className="ml-auto flex flex-wrap items-center gap-2 max-md:w-full max-md:[&>*]:flex-1">{children}</div>
+    </div>
+  )
+}
+
+/** Is everything all right, and if not, how much of it is not, and what? */
+export function InShort({ f, site, onSite, menu }: { f: Figures; site: string; onSite: (v: string) => void; menu: ReactNode }) {
+  const { hosts: h, services: s, outside: o } = f
+  const at = site && `&folder_id=${site}`
   return (
     <section aria-label="In short" className="grid gap-4">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <h1 className="flex min-w-0 items-center gap-3 text-2xl font-semibold">
-          <span aria-hidden className={TEXT[v.tone]}>
-            {v.icon}
-          </span>
-          {v.text}
-        </h1>
-        {fun && v.tone === 'ok' && open === 0 && <p className="text-sm italic text-muted">{quiet}</p>}
-        {line && (
-          <p className="text-sm">
-            {line.before}
-            <strong className="font-semibold">{line.strong}</strong>
-            {line.after}{' '}
-            <Link to={`/problems${site && `?folder_id=${site}`}`} className="text-brand hover:underline">
-              See {open === 1 ? 'it' : 'them'}
-            </Link>
-          </p>
-        )}
-        <div className="ml-auto">
-          <SiteFilter value={site} onChange={onSite} />
-        </div>
-      </div>
+      <Headline f={f} site={site}>
+        <SiteFilter value={site} onChange={onSite} />
+        {menu}
+      </Headline>
       <div className={cx('grid gap-4', total(o) > 0 ? 'lg:grid-cols-[5fr_6fr_3fr]' : 'lg:grid-cols-[5fr_6fr]')}>
         <Panel
           name="Hosts"
           good="up"
-          parts={[
-            // A website or domain name without a host check is up when its services are OK.
-            { n: (h.up ?? 0) + (h.ok ?? 0), word: 'up', icon: '✓', tone: 'ok', to: `/hosts?state=up${h.ok ? ',none' : ''}${at}` },
-            { n: h.down, word: 'down', icon: '▼', tone: 'crit', to: `/hosts?state=down${at}` },
-            { n: h.trouble, word: 'in trouble', icon: '▲', tone: 'warn', to: `/hosts?state=none${at}` },
-            { n: h.unreachable, word: 'unreachable', icon: '?', tone: 'unkn', to: `/hosts?state=unreachable${at}` },
-            { n: h.downtime, word: 'in downtime', icon: '◷', tone: 'brand', to: '/downtimes' },
-            off(h.affected, 'affected', '?', `/hosts?state=unreachable${at}`),
-            off(h.pending, 'pending', '…', `/hosts?state=pending,none${at}`),
-            off(h.none, 'not checked', '–', `/hosts?state=none${at}`),
-            off(h.paused, 'paused', '⏸', `/hosts?state=paused${at}`),
-            off(h.disabled, 'disabled', '⊘', `/hosts?state=disabled${at}`),
-          ]}
+          parts={hostParts(h, at)}
           trouble={f.trouble.hosts}
           say={hostText}
           more={`/hosts?state=down,unreachable${h.trouble ? ',none' : ''}${at}`}
@@ -79,17 +65,7 @@ export function InShort({ f, site, onSite }: { f: Figures; site: string; onSite:
         <Panel
           name="Services"
           good="OK"
-          parts={[
-            { n: s.ok, word: 'OK', icon: '✓', tone: 'ok', to: `/services?state=ok${at}` },
-            { n: s.critical, word: 'critical', icon: '✕', tone: 'crit', to: `/services?state=critical${at}` },
-            { n: s.warning, word: 'warning', icon: '▲', tone: 'warn', to: `/services?state=warning${at}` },
-            { n: s.unknown, word: 'unknown', icon: '?', tone: 'unkn', to: `/services?state=unknown${at}` },
-            { n: s.downtime, word: 'in downtime', icon: '◷', tone: 'brand', to: '/downtimes' },
-            off(s.affected, 'affected', '?', `/services?state=critical,warning,unknown${at}`),
-            off(s.pending, 'pending', '…', `/services?state=pending${at}`),
-            off(s.paused, 'paused', '⏸', `/services?state=paused${at}`),
-            off(s.disabled, 'disabled', '⊘', `/services?state=disabled${at}`),
-          ]}
+          parts={serviceParts(s, at)}
           trouble={f.trouble.services}
           say={servicesText}
           more={`/services?state=critical,warning,unknown${at}`}
@@ -98,13 +74,7 @@ export function InShort({ f, site, onSite }: { f: Figures; site: string; onSite:
           <Panel
             name="Outside services"
             good="OK"
-            parts={[
-              { n: (o.up ?? 0) + (o.ok ?? 0), word: 'OK', icon: '✓', tone: 'ok', to: '/outside' },
-              { n: (o.trouble ?? 0) + (o.down ?? 0) + (o.unreachable ?? 0), word: 'in trouble', icon: '▲', tone: 'warn', to: '/outside' },
-              { n: (o.downtime ?? 0) + (o.affected ?? 0), word: 'in downtime', icon: '◷', tone: 'brand', to: '/downtimes' },
-              off((o.pending ?? 0) + (o.none ?? 0), 'not known yet', '…', '/outside'),
-              off((o.paused ?? 0) + (o.disabled ?? 0), 'off', '⏸', '/outside'),
-            ]}
+            parts={outsideParts(o)}
             trouble={f.trouble.outside}
             say={hostText}
             more="/outside"

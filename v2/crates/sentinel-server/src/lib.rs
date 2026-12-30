@@ -40,6 +40,7 @@ pub mod media;
 pub mod mibs;
 pub mod microsoft;
 pub mod nagios;
+pub mod near;
 pub mod on_call;
 pub mod outside;
 pub mod own_credentials;

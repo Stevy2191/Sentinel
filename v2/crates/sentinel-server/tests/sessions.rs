@@ -614,7 +614,7 @@ async fn preferences_are_kept_per_user_and_checked() -> Result<()> {
             .await?;
     assert_eq!(
         r.body,
-        json!({"theme": "light", "time_zone": null, "start_page": "/problems", "fun": false, "closed_groups": ["Admin"], "getting_started": false})
+        json!({"theme": "light", "time_zone": null, "start_page": "/problems", "fun": false, "closed_groups": ["Admin"], "getting_started": false, "overview_page": null})
     );
     assert_eq!(prefs(&mine).await?, r.body);
     assert_eq!(prefs(&theirs).await?["theme"], Value::Null);

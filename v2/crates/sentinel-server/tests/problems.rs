@@ -1303,3 +1303,299 @@ async fn the_overview_names_what_is_in_trouble() -> Result<()> {
     assert_eq!(o["trouble"]["services"]["total"], 2, "{o}");
     Ok(db.drop_db().await?)
 }
+
+#[tokio::test]
+async fn overview_boxes_show_hosts_and_services_in_many_ways() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let pool = db.store.pool().clone();
+    let annex: i64 = sqlx::query_scalar(
+        "INSERT INTO folders (parent_id, name, is_site) VALUES (1, 'Annex', true) RETURNING id",
+    )
+    .fetch_one(&pool)
+    .await?;
+    let sw = host(&mut c, "annex-sw-01", annex).await?;
+    let fs = host(&mut c, "fs-01", 1).await?;
+    let web = host(&mut c, "www.example.org", 1).await?;
+    sqlx::query("UPDATE hosts SET check_mode = 'icmp', address = '10.20.0.2' WHERE id <> $1")
+        .bind(web)
+        .execute(&pool)
+        .await?;
+    for (host, name, kind, params, state) in [
+        (sw, "Ping", "icmp", json!({}), "CRITICAL"),
+        (fs, "Ping", "icmp", json!({"warn_rtt_ms": 50}), "OK"),
+        (
+            fs,
+            "Storage /data",
+            "snmp",
+            json!({"part": "health", "metric": "storage_pct", "instance": "/data"}),
+            "OK",
+        ),
+        (
+            web,
+            "Web page",
+            "http",
+            json!({"url": "https://www.example.org/"}),
+            "OK",
+        ),
+        (web, "Certificate", "tls", json!({}), "WARNING"),
+    ] {
+        sqlx::query("INSERT INTO services (host_id, name, kind, params) VALUES ($1, $2, $3, $4)")
+            .bind(host)
+            .bind(name)
+            .bind(kind)
+            .bind(params)
+            .execute(&pool)
+            .await?;
+        sqlx::query(
+            "INSERT INTO check_status (host_id, service, state, state_type, output, last_check, status)
+             VALUES ($1, $2, $3, 'hard', 'What it said', now(), jsonb_build_object('last_change', extract(epoch FROM now())::bigint - 600))",
+        )
+        .bind(host)
+        .bind(name)
+        .bind(state)
+        .execute(&pool)
+        .await?;
+    }
+    for (host, state) in [(sw, "DOWN"), (fs, "UP")] {
+        sqlx::query(
+            "INSERT INTO check_status (host_id, service, state, state_type, output, last_check, status)
+             VALUES ($1, '', $2, 'hard', '', now(), '{}')
+             ON CONFLICT (host_id, service) DO UPDATE SET state = $2, state_type = 'hard'",
+        )
+        .bind(host)
+        .bind(state)
+        .execute(&pool)
+        .await?;
+    }
+    // 40 of 50 ms, 45 of 85 percent (as its profile says), 20 of 30 days.
+    for (host, service, metric, value) in [
+        (fs, "Ping", "rtt_avg", 40.0),
+        (fs, "Ping", "loss", 0.0),
+        (web, "Certificate", "days_left", 20.0),
+    ] {
+        sqlx::query(
+            "WITH s AS (INSERT INTO series (host_id, service, metric, kind, unit) VALUES ($1, $2, $3, 'gauge', '') RETURNING id)
+             INSERT INTO metrics (series_id, at, value)
+             SELECT id, now() - a * INTERVAL '1 minute', v FROM s, (VALUES (5, 1.0), (1, $4)) AS x(a, v)",
+        )
+        .bind(host)
+        .bind(service)
+        .bind(metric)
+        .bind(value)
+        .execute(&pool)
+        .await?;
+    }
+    sqlx::query(
+        "INSERT INTO device_values (host_id, metric, instance, kind, unit, value, at)
+         VALUES ($1, 'storage_pct', '/data', 'gauge', '%', 45, now())",
+    )
+    .bind(fs)
+    .execute(&pool)
+    .await?;
+    // The switch was down from 5 to 3 hours ago, and is since 90 minutes;
+    // the certificate is a warning since longer than a day.
+    sqlx::query("DELETE FROM state_changes").execute(&pool).await?;
+    for (host, service, state, kind, ago) in [
+        (sw, "", "DOWN", "hard", 300),
+        (sw, "", "UP", "hard", 180),
+        (sw, "", "DOWN", "soft", 100),
+        (sw, "", "DOWN", "hard", 90),
+        (web, "Certificate", "WARNING", "hard", 3000),
+    ] {
+        sqlx::query(
+            "INSERT INTO state_changes (host_id, service, state, state_type, at, output)
+             VALUES ($1, $2, $3, $4, now() - $5 * INTERVAL '1 minute', '')",
+        )
+        .bind(host)
+        .bind(service)
+        .bind(state)
+        .bind(kind)
+        .bind(ago)
+        .execute(&pool)
+        .await?;
+    }
+
+    let all = "/api/v2/overview/boxes?hosts=counts,names,day,week,limits,map&services=counts,names,day,week,limits,map";
+    let b = c.ok("GET", all, None).await?;
+    let (h, s) = (&b["hosts"], &b["services"]);
+    // The totals are those of the Overview.
+    let o = c.ok("GET", "/api/v2/overview", None).await?;
+    assert_eq!(h["counts"]["states"], o["hosts"], "{b}");
+    assert_eq!(s["counts"]["states"], o["services"], "{b}");
+    assert_eq!(
+        h["counts"]["states"],
+        json!({"down": 1, "up": 1, "trouble": 1}),
+        "{b}"
+    );
+    assert_eq!(
+        h["counts"]["sites"],
+        json!([{"id": annex, "name": "Annex", "states": {"down": 1}}, {"id": null, "name": null, "states": {"up": 1, "trouble": 1}}])
+    );
+    let kinds: Vec<_> = s["counts"]["kinds"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|k| k["name"].as_str())
+        .collect();
+    assert_eq!(kinds, ["Ping", "Certificates", "Storage", "Websites"], "{b}");
+    // Names: the worst first, with what was said.
+    assert_eq!(h["names"]["items"][0]["host"]["name"], "annex-sw-01", "{b}");
+    assert_eq!(h["names"]["total"], 2, "{b}");
+    assert_eq!(
+        (
+            &s["names"]["items"][1]["service"],
+            &s["names"]["items"][1]["output"]
+        ),
+        (&json!("Certificate"), &json!("What it said")),
+        "{b}"
+    );
+    // Closest to a limit; a host is there once.
+    let near = |list: &Value| -> Vec<String> {
+        let list = list["limits"].as_array().into_iter().flatten();
+        list.map(|n| {
+            format!(
+                "{} {} {} of {}",
+                n["service"], n["percent"], n["value"], n["limit"]
+            )
+        })
+        .collect()
+    };
+    assert_eq!(
+        near(s),
+        [
+            "\"Certificate\" 150.0 20.0 of 30.0",
+            "\"Ping\" 80.0 40.0 of 50.0",
+            "\"Storage /data\" 52.9 45.0 of 85.0"
+        ],
+        "{s}"
+    );
+    assert_eq!(near(h).len(), 2);
+    // The heat map.
+    assert_eq!(h["map"][0]["hosts"][0]["cells"], "c", "{b}");
+    assert_eq!(h["map"][1]["hosts"][0]["cells"], "8", "{b}");
+    assert_eq!(s["map"][1]["hosts"][0]["cells"], "85", "{b}");
+    assert_eq!(s["map"][1]["hosts"][1]["cells"], "w0", "{b}");
+    // When it was: half hours, the last one ends now.
+    let at = |list: &Value, n: usize, what: &str| list[n][what].as_i64();
+    let day = &h["day"];
+    assert_eq!(day.as_array().map(Vec::len), Some(48));
+    let down: Vec<usize> = (0..48).filter(|n| at(day, *n, "critical") == Some(1)).collect();
+    assert!(
+        [38, 39, 40, 41, 45, 46, 47].iter().all(|n| down.contains(n)),
+        "{down:?}"
+    );
+    assert!(![36, 43].iter().any(|n| down.contains(n)), "{down:?}");
+    assert_eq!(at(&s["day"], 0, "warning"), Some(1), "{b}");
+    assert_eq!(h["week"].as_array().map(Vec::len), Some(168));
+    assert_eq!(
+        (at(&s["week"], 100, "warning"), at(&s["week"], 160, "warning")),
+        (Some(0), Some(1))
+    );
+
+    // Planned work is no trouble, then either.
+    sqlx::query(
+        "WITH d AS (INSERT INTO downtimes (reason, starts_at, ends_at, author)
+                    VALUES ('Patching', now() - INTERVAL '6 hours', now() - INTERVAL '2 hours', 'noc') RETURNING id)
+         INSERT INTO downtime_hosts (downtime_id, host_id, starts_at, ends_at)
+         SELECT id, $1, now() - INTERVAL '6 hours', now() - INTERVAL '2 hours' FROM d",
+    )
+    .bind(sw)
+    .execute(&pool)
+    .await?;
+    let b = c.ok("GET", "/api/v2/overview/boxes?hosts=day", None).await?;
+    assert_eq!(at(&b["hosts"]["day"], 39, "critical"), Some(0), "{b}");
+    assert_eq!(at(&b["hosts"]["day"], 46, "critical"), Some(1), "{b}");
+    assert_eq!(b["hosts"]["counts"], Value::Null, "only what was asked for");
+
+    let one = format!("/api/v2/overview/boxes?hosts=counts,map&folder_id={annex}");
+    let b = c.ok("GET", &one, None).await?;
+    assert_eq!(b["hosts"]["counts"]["states"], json!({"down": 1}), "{b}");
+    let r = c
+        .send("GET", "/api/v2/overview/boxes?hosts=secrets", None)
+        .await?;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST);
+    Ok(db.drop_db().await?)
+}
+
+#[tokio::test]
+async fn people_put_overview_pages_together() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let pages = "/api/v2/overview/pages";
+    let page = |name: &str, shared: bool| {
+        json!({"name": name, "shared": shared, "boxes": [
+            {"show": "hosts", "style": "ring", "x": 0, "y": 0, "w": 3, "h": 4},
+            {"show": "note", "x": 3, "y": 0, "w": 9, "h": 2, "text": "Call the ISP first"}]})
+    };
+    assert_eq!(c.ok("GET", pages, None).await?, json!([]));
+    let p = c.ok("POST", pages, Some(page(" My overview ", false))).await?;
+    assert_eq!(
+        (&p["name"], &p["mine"]),
+        (&json!("My overview"), &json!(true)),
+        "{p}"
+    );
+    assert_eq!(p["boxes"][1]["text"], "Call the ISP first", "{p}");
+    let path = format!("{pages}/{}", p["id"]);
+
+    for wrong in [
+        page("my OVERVIEW", false),
+        page("  ", false),
+        json!({"name": "Wide", "boxes": [{"show": "hosts", "x": 6, "y": 0, "w": 7, "h": 4}]}),
+        json!({"name": "Odd", "boxes": [{"show": "<b>", "x": 0, "y": 0, "w": 7, "h": 4}]}),
+    ] {
+        let r = c.send("POST", pages, Some(wrong)).await?;
+        assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+    }
+
+    // Someone else's: only when shared, and never to change.
+    let pool = db.store.pool().clone();
+    let other: i64 = sqlx::query_scalar(
+        "INSERT INTO users (username, display_name, password_hash, password_changed_at) VALUES ('sam', 'Sam', 'x', now()) RETURNING id",
+    )
+    .fetch_one(&pool)
+    .await?;
+    sqlx::query("UPDATE overview_pages SET user_id = $1")
+        .bind(other)
+        .execute(&pool)
+        .await?;
+    assert_eq!(c.ok("GET", pages, None).await?, json!([]));
+    assert_eq!(
+        c.send("PUT", &path, Some(page("Mine now", true))).await?.status,
+        StatusCode::NOT_FOUND
+    );
+    sqlx::query("UPDATE overview_pages SET shared = true")
+        .execute(&pool)
+        .await?;
+    let all = c.ok("GET", pages, None).await?;
+    assert_eq!(
+        (&all[0]["owner"], &all[0]["mine"]),
+        (&json!("Sam"), &json!(false)),
+        "{all}"
+    );
+    assert_eq!(c.send("DELETE", &path, None).await?.status, StatusCode::NOT_FOUND);
+
+    let p = c.ok("POST", pages, Some(page("My overview", true))).await?;
+    let path = format!("{pages}/{}", p["id"]);
+    let p = c.ok("PUT", &path, Some(page("Front page", false))).await?;
+    assert_eq!(
+        (&p["name"], &p["shared"]),
+        (&json!("Front page"), &json!(false)),
+        "{p}"
+    );
+    for i in 1..20 {
+        c.ok("POST", pages, Some(page(&format!("Page {i}"), false)))
+            .await?;
+    }
+    let r = c.send("POST", pages, Some(page("One more", false))).await?;
+    assert_eq!(r.status, StatusCode::CONFLICT);
+    assert_eq!(
+        c.send("DELETE", &path, None).await?.status,
+        StatusCode::NO_CONTENT
+    );
+    Ok(db.drop_db().await?)
+}

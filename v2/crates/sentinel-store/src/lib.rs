@@ -66,6 +66,8 @@ pub mod on_call;
 pub mod outside;
 pub mod outside_routes;
 pub mod overview;
+pub mod overview_boxes;
+pub mod overview_pages;
 pub mod passkeys;
 pub mod pending_changes;
 pub mod port_traffic;

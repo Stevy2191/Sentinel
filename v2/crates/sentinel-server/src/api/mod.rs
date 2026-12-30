@@ -58,6 +58,8 @@ pub mod on_call;
 pub mod outside;
 pub mod outside_routes;
 pub mod overview;
+pub mod overview_boxes;
+pub mod overview_pages;
 pub mod own_credentials;
 pub mod parents;
 pub mod passkeys;
@@ -297,6 +299,11 @@ pub struct AppState {
         parents::accept,
         parents::decline,
         overview::read,
+        overview_boxes::read,
+        overview_pages::list,
+        overview_pages::create,
+        overview_pages::update,
+        overview_pages::remove,
         surveillance::read,
         maps::list,
         address_search::read,
@@ -719,6 +726,9 @@ pub struct AppState {
         crate::triggers::TestAnswer,
         crate::triggers::FiredPeriod,
         overview::OverviewView,
+        overview_boxes::BoxesView,
+        overview_pages::OverviewPageView,
+        overview_pages::OverviewPageInput,
         overview::TrendStep,
         overview::NoisyCheck,
         overview::Availability,
@@ -1230,6 +1240,8 @@ pub fn routes() -> Router<AppState> {
         )
         .merge(problems::csv_routes())
         .route("/overview", get(overview::read))
+        .route("/overview/boxes", get(overview_boxes::read))
+        .nest("/overview/pages", overview_pages::routes())
         .route("/surveillance", get(surveillance::read))
         .merge(alerts::routes())
         .nest("/ticketing", tickets::routes())
