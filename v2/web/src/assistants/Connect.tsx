@@ -5,13 +5,21 @@ import { fieldError } from '../api/field-error'
 import { FormError } from '../feedback/FormError'
 import { ShownOnce } from '../feedback/ShownOnce'
 import { Button, Modal, Select, TextInput } from '../ui'
-import { ASSISTANTS_KEY, MAY } from './assistants'
+import { ASSISTANTS_KEY, CONNECT_APPS, howToConnect, MAY, type ConnectApp } from './assistants'
 
 /** How an assistant connects with its new key. */
 export function ConnectCommand({ name, address, secret, onClose }: { name: string; address: string; secret: string; onClose: () => void }) {
+  const [app, setApp] = useState<ConnectApp>('claude-code')
+  const how = howToConnect(app, address, secret)
   return (
-    <ShownOnce title={`Connect ${name}`} label="Command" secret={`claude mcp add --transport http sentinel ${address} --header "Authorization: Bearer ${secret}"`} onClose={onClose}>
-      For Claude Code: run this on your computer. Other apps ask for the address and the header by themselves.
+    <ShownOnce
+      title={`Connect ${name}`}
+      label={how.label}
+      secret={how.text}
+      onClose={onClose}
+      choice={<Select label="App" value={app} onChange={(e) => setApp(e.target.value as ConnectApp)} options={CONNECT_APPS} />}
+    >
+      {how.steps}
     </ShownOnce>
   )
 }

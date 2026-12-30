@@ -23,7 +23,7 @@ them at once.
 
 What an assistant reads goes to the company behind it: names, addresses,
 problems and settings of your network. Turn this on only if that is fine
-for you.
+for you, or use a [local model](#connecting-a-local-model).
 
 ## Connecting Claude Code
 
@@ -42,12 +42,27 @@ for you.
 Your computer has to reach Sentinel's address. Sentinel does not have to be
 on the internet for this.
 
-**Another app?** Any app that takes the address of an MCP server (the
-*streamable HTTP* kind) and a header works: use the address and the
-`Authorization` header from the command.
-
 Give each app its own connection, so that you can shut out one and keep the
 others.
+
+## Connecting a local model
+
+A model that runs on your own computer or server works too. Then nothing that
+it reads leaves your network. The model runs in an app, and the app connects to
+Sentinel. Choose **+ Connect**, and then the app under **App**:
+
+- **LM Studio:** **Program > Install > Edit mcp.json**, and paste what Sentinel
+  shows. If other servers are in the file, add only the `sentinel` part.
+- **Open WebUI**, which also runs models from Ollama: as its administrator,
+  **Settings > Integrations > Connectors > + > MCP**. Name it `Sentinel`, give
+  the address and the key that Sentinel shows (**Auth: Bearer**), and save. Then
+  turn it on in a chat: **+ > Tools > Sentinel**.
+- **Another app:** any app that takes the address of an MCP server (the
+  *streamable HTTP* kind) and a header.
+
+Choose a model that can **use tools**, and give it room: Sentinel's tools and
+answers are long, so set a context of 32,000 tokens or more. Small models make
+more mistakes. Start with **Only look**.
 
 ## Shutting one out
 
