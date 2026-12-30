@@ -33,8 +33,8 @@ rest of setup: see [The server is gone](restore.md#the-server-is-gone).
 A **local account** on this Sentinel: your name, a user name, an email
 (for alerts and password resets) and a password of at least 14 characters
 (see [Local accounts and passwords](local-accounts.md)). You do not need
-Active Directory; it can be connected later in **Configure >
-Integrations**, and this account keeps working alongside it.
+[Active Directory](active-directory.md); it can be connected later in **Admin >
+Authentication**, and this account keeps working alongside it.
 
 This account signs in with its password alone, so make it a strong one. To
 protect it with an authenticator app or a passkey as well, set one up later in

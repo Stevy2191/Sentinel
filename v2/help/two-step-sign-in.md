@@ -26,8 +26,9 @@ Anyone who learns the password of an account without a second step has the
 account. Keep it on for administrators that people use every day, above all
 if Sentinel can be reached from the internet.
 
-People who [sign in with Microsoft](sign-in-with-microsoft.md#second-step) do
-not have this switch.
+People from [Active Directory](active-directory.md) or who
+[sign in with Microsoft](sign-in-with-microsoft.md#second-step) do not have this
+switch: a Windows password always needs a second step in Sentinel.
 
 ## Setting up your authenticator app
 

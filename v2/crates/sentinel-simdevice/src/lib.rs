@@ -5,6 +5,7 @@
 
 pub mod campus;
 pub mod device;
+pub mod directory;
 pub mod made;
 pub mod nonsense;
 pub mod scrub;
@@ -14,5 +15,6 @@ pub mod ssh;
 
 pub use async_snmp::{ErrorStatus, Value};
 pub use device::{Cell, Device, Quirks, Tree};
+pub use directory::{ServingDirectory, serve_directory, serve_directory_at};
 pub use serve::{Access, Serving, User, serve};
 pub use ssh::{Cli, ServingSsh, host_key, serve_ssh, serve_ssh_at};

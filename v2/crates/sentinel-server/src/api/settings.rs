@@ -17,6 +17,7 @@ use utoipa::ToSchema;
 use super::auth::{Caller, field_error};
 use super::{ApiError, ApiJson, AppState};
 use crate::access::Permission;
+use crate::accounts::local;
 use crate::mail::{Email, MailError};
 use crate::settings::{Kind, REGISTRY, SettingDef, SettingsError};
 
@@ -121,6 +122,20 @@ pub async fn change(
         if def.admin_only() && !caller.access.admin {
             return Err(ApiError::Forbidden);
         }
+        // Nobody shuts themselves out by a slip.
+        if def.key == local::NETWORKS
+            && let Some(Ok(all)) = value.as_str().map(local::networks)
+            && !local::allows(&all, caller.client.ip)
+        {
+            let you = caller.client.ip.map(|ip| ip.to_canonical().to_string());
+            return Err(field_error(
+                &key,
+                &format!(
+                    "You are at {} yourself, which is in none of these.",
+                    you.unwrap_or_else(|| "an unknown address".to_owned())
+                ),
+            ));
+        }
         changes.push((def, value));
     }
     state
@@ -133,6 +148,9 @@ pub async fn change(
             }
             e => ApiError::internal(e),
         })?;
+    if changes.iter().any(|(def, _)| def.key.starts_with("directory.")) {
+        state.accounts.directory().wake();
+    }
     Ok(Json(all(&state, &caller).await?))
 }
 

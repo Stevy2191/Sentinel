@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE users SET microsoft_id = NULL WHERE microsoft_id = $1 AND id <> $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0a5bc83431672071fbfeecfdd10e117f87a728e8e7989d5b0b40289df71a50bf"
+}

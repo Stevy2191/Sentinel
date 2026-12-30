@@ -41,6 +41,13 @@ const SERVER_SETTINGS: Record<string, string> = {
   'hosts.retired_after_days': 'Days down until a host may be retired',
   'security.session_idle_minutes': 'Minutes until people are signed out',
   'security.breached_password_check_online': 'Look up breached passwords online',
+  'security.local_networks': 'Networks local accounts may sign in from',
+  'security.admin_sign_in_notice': 'Tell administrators when another signs in',
+  'directory.enabled': 'Sign in with Active Directory',
+  'directory.servers': 'Domain controllers',
+  'directory.account': 'Account to look people up with',
+  'directory.password': 'Password to look people up with',
+  'directory.ca': 'Certificate authority of Active Directory',
   'microsoft.enabled': 'Sign in with Microsoft',
   'microsoft.tenant_id': 'Microsoft directory ID',
   'microsoft.client_id': 'Microsoft application ID',
@@ -279,9 +286,19 @@ const REASONS: Record<string, string> = {
   sent: 'Link sent',
   password: 'Second step next',
   no_group: 'In no group that gives access',
+  directory_disabled: 'Turned off in Active Directory',
+  directory_expired: 'Expired in Active Directory',
+  directory_gone: 'No longer in Active Directory',
+  directory_out: 'No access through Active Directory',
+  directory_locked: 'Locked in Active Directory',
+  directory_refused: 'Active Directory does not let the account sign in now',
+  directory_unavailable: 'Active Directory did not answer',
+  must_change: 'The Windows password has expired',
+  use_microsoft: 'Has to sign in with Microsoft',
+  network: 'Not from a network for local accounts',
   too_many_groups: 'In more groups than Microsoft lists',
   name_taken: 'Another account has the name',
-  not_local: 'The account signs in with Microsoft',
+  not_local: 'A passkey is only a second step for this account',
   other_account: 'Another Microsoft account',
   no_second_step: 'Microsoft asked for no second step',
   no_time: 'Microsoft did not say when they signed in',
@@ -302,6 +319,7 @@ export function notes(e: AuditEntry): string[] {
     case 'auth.passkey_sign_in':
     case 'auth.password':
     case 'auth.password_reset_request':
+    case 'auth.directory_out':
       return reason
     case 'auth.mfa':
     case 'auth.mfa_enrolled':

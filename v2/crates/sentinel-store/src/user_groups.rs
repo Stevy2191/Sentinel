@@ -86,17 +86,29 @@ pub async fn update(
 
 /// Puts exactly these people in a group; returns how many of them exist.
 pub async fn set_members(conn: &mut PgConnection, id: i64, users: &[i64]) -> Result<usize, StoreError> {
-    sqlx::query!("DELETE FROM user_group_members WHERE group_id = $1", id)
-        .execute(&mut *conn)
-        .await?;
-    let done = sqlx::query!(
-        "INSERT INTO user_group_members (group_id, user_id) SELECT $1, id FROM users WHERE id = ANY($2)",
+    // Who stays is left alone: the row says who put them there.
+    sqlx::query!(
+        "DELETE FROM user_group_members WHERE group_id = $1 AND user_id <> ALL($2)",
         id,
         users
     )
     .execute(&mut *conn)
     .await?;
-    Ok(usize::try_from(done.rows_affected()).unwrap_or(usize::MAX))
+    sqlx::query!(
+        "INSERT INTO user_group_members (group_id, user_id) SELECT $1, id FROM users WHERE id = ANY($2)
+         ON CONFLICT DO NOTHING",
+        id,
+        users
+    )
+    .execute(&mut *conn)
+    .await?;
+    let n = sqlx::query_scalar!(
+        r#"SELECT count(*) AS "n!" FROM user_group_members WHERE group_id = $1"#,
+        id
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+    Ok(usize::try_from(n).unwrap_or(usize::MAX))
 }
 
 /// Deletes one. Fails with a foreign key violation while something uses it.

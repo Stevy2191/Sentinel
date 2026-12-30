@@ -49,6 +49,8 @@ export interface Person {
   /** Needs one after the password (local accounts). */
   second_step_required: boolean
   last_sign_in_at: string | null
+  /** Why Active Directory keeps them out. */
+  directory_out: 'disabled' | 'expired' | 'gone' | 'no_group' | null
 }
 
 export interface Invitation {

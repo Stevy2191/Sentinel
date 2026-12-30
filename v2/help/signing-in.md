@@ -24,6 +24,9 @@ See [Two-step sign-in](two-step-sign-in.md).
 **Sign in with a passkey** skips the password altogether; see
 [Passkeys](passkeys.md). The passkey buttons show only over HTTPS.
 
+If your administrator set up [Active Directory](active-directory.md), use your
+Windows user name and password in the same boxes.
+
 **Sign in with Microsoft** is there when an administrator set it up; see
 [Sign in with Microsoft](sign-in-with-microsoft.md).
 

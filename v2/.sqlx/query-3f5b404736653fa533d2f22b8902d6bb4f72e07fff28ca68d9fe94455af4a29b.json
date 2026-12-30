@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE directory_groups SET name = coalesce(left($2, 256), name), missing = $2::text IS NULL\n         WHERE id = $1 AND (name IS DISTINCT FROM coalesce(left($2, 256), name) OR missing <> ($2::text IS NULL))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3f5b404736653fa533d2f22b8902d6bb4f72e07fff28ca68d9fe94455af4a29b"
+}

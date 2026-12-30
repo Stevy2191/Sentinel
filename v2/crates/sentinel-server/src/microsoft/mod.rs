@@ -130,6 +130,8 @@ pub struct Person {
     pub groups: Vec<String>,
     /// They are in more groups than fit; `groups` is empty.
     pub too_many_groups: bool,
+    /// Who they are in Active Directory (their SID), if it told.
+    pub windows_sid: Option<String>,
     /// Microsoft says it asked for a second step.
     pub second_step: bool,
 }
@@ -436,6 +438,9 @@ fn person(claims: Claims, c: &Config, nonce: &str, issuer: &str, now: i64) -> Re
             .iter()
             .map(|g| g.to_ascii_lowercase())
             .collect(),
+        windows_sid: claims
+            .onprem_sid
+            .filter(|s| s.starts_with("S-1-5-21-") && s.len() <= 184),
         second_step: claims.amr.iter().any(|m| m == "mfa" || m == "multipleauthn"),
     })
 }

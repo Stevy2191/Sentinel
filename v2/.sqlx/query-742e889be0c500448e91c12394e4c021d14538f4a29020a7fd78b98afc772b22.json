@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE users SET failed_passwords = CASE WHEN $2 THEN $3 ELSE greatest(failed_passwords - 1, 0) END,\n                          locked_until = CASE WHEN $2 THEN NULL ELSE locked_until END\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Bool",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "742e889be0c500448e91c12394e4c021d14538f4a29020a7fd78b98afc772b22"
+}

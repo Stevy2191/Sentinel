@@ -26,6 +26,7 @@ pub mod credentials;
 pub mod custom_fields;
 pub mod device_profiles;
 pub mod devices;
+pub mod directory;
 pub mod discovery;
 pub mod downtimes;
 pub mod error;
@@ -160,6 +161,14 @@ pub struct AppState {
         nagios::preview,
         nagios::import,
         nagios::compare,
+        directory::overview,
+        directory::sync,
+        directory::test,
+        directory::person,
+        directory::search,
+        directory::add_group,
+        directory::change_group,
+        directory::remove_group,
         microsoft::options,
         microsoft::setup,
         microsoft::sign_in,
@@ -628,6 +637,15 @@ pub struct AppState {
         crate::nagios::PlanView,
         crate::nagios::compare::CompareRequest,
         crate::nagios::compare::CompareView,
+        directory::DirectoryView,
+        directory::DirectorySyncView,
+        directory::DirectoryGroupView,
+        directory::DirectoryGroupRequest,
+        directory::DirectoryTestView,
+        directory::DirectoryServerView,
+        directory::DirectoryPersonRequest,
+        directory::DirectoryPersonView,
+        directory::DirectoryEntryView,
         microsoft::SignInOptions,
         microsoft::MicrosoftSetup,
         microsoft::TripView,

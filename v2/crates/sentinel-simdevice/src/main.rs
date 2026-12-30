@@ -7,6 +7,7 @@ use std::time::Duration;
 use anyhow::{Context, bail};
 use async_snmp::{Auth, AuthProtocol, Client, Oid, PrivProtocol, Retry, UsmConfig, WalkOptions};
 use sentinel_simdevice::device::{Cell, Tree};
+use sentinel_simdevice::directory::{World, serve_directory_at};
 use sentinel_simdevice::ssh::{host_key, serve_ssh_at};
 use sentinel_simdevice::{Access, Cli, Device, scrub, serve, snmprec};
 
@@ -22,6 +23,10 @@ const USAGE: &str = "usage:
       a command line to sign in to, as sentinel with example-password. It shows
       the file as its configuration, also after the file changes; without the
       file it writes a made-up one there first
+  simdevice directory 127.0.0.1:PORT CA-FILE
+      a pretend Active Directory, reached as localhost:PORT. svc-sentinel with
+      look-only reads it; the password of the others is their name and
+      -password. The certificate of its authority is written to CA-FILE
   simdevice check FILE.snmprec...                says what looks private";
 
 /// Values a recording may have at most.
@@ -35,6 +40,7 @@ async fn main() -> anyhow::Result<()> {
     match words.as_slice() {
         ["serve", addr, files @ ..] if !files.is_empty() => serve_files(addr, files).await,
         ["ssh", addr, kind, file] => ssh(addr, kind, file).await,
+        ["directory", addr, ca] => directory(addr, ca).await,
         ["record", host, file, options @ ..] => record(host, file, options).await,
         ["check", files @ ..] if !files.is_empty() => check(files),
         _ => bail!("{USAGE}"),
@@ -65,6 +71,13 @@ async fn ssh(addr: &str, kind: &str, file: &str) -> anyhow::Result<()> {
             end = tokio::signal::ctrl_c() => return Ok(end?),
         }
     }
+}
+
+async fn directory(addr: &str, ca: &str) -> anyhow::Result<()> {
+    let on = serve_directory_at(addr.parse().context("ADDRESS:PORT")?, World::example()).await?;
+    std::fs::write(ca, &on.ca).with_context(|| ca.to_owned())?;
+    println!("{} {ca}", on.server);
+    Ok(tokio::signal::ctrl_c().await?)
 }
 
 async fn serve_files(addr: &str, files: &[&str]) -> anyhow::Result<()> {
