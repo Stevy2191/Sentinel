@@ -184,7 +184,7 @@ function Account({ onDone }: { onDone: () => void }) {
         value={form.code}
         onChange={(e) => set('code')(e.target.value)}
         error={wrong('code')}
-        help="It’s in the server’s log (look for setup_code), or run: sentinel-server setup-code"
+        help="It’s in the server’s log (look for setup_code), or run: sentinel setup-code"
       />
       <div className="grid gap-5 sm:grid-cols-2">
         <TextInput label="Your name" autoComplete="name" value={form.display_name} onChange={(e) => set('display_name')(e.target.value)} error={wrong('display_name')} />

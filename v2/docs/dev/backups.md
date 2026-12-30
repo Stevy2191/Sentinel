@@ -9,7 +9,7 @@
 | `crates/sentinel-store/src/restore.rs` | Its part on the database server: the second database, the swap, the way back |
 | `crates/sentinel-server/src/backups/desk.rs`, `api/backups.rs` | The Backups page: one job at a time in the background, and the API |
 | `web/src/pages/Backups.tsx`, `web/src/backups/` | The page |
-| `sentinel-server backup`, `backups`, `backup-key`, `restore` | Commands, in `main.rs` |
+| `sentinel-server backup`, `backups`, `backup-key`, `restore` | Commands, in `cli.rs` |
 | User-facing | `v2/help/backups.md`, `v2/help/restore.md` |
 
 ## The one place that starts programs

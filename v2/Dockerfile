@@ -33,7 +33,9 @@ COPY migrations/ migrations/
 COPY spikes/ spikes/
 RUN cargo build --release --locked -p sentinel-server \
  && mkdir -p /out/secrets /out/backups \
- && cp target/release/sentinel-server /out/
+ && mkdir -p /out/bin \
+ && cp target/release/sentinel-server /out/bin/ \
+ && ln -s sentinel-server /out/bin/sentinel
 
 # --- The agent, as packages that this image hands out. Zig is the C compiler
 # and linker for all three; on Linux the program needs no libraries of the
@@ -102,7 +104,8 @@ LABEL org.opencontainers.image.title="Sentinel" \
       org.opencontainers.image.description="Self-hosted network and server monitoring" \
       org.opencontainers.image.source="https://github.com/Stevy2191/Sentinel" \
       org.opencontainers.image.licenses="AGPL-3.0-only"
-COPY --from=server /out/sentinel-server /usr/bin/sentinel-server
+# Also as `sentinel`, the name people type.
+COPY --from=server /out/bin/ /usr/bin/
 COPY --from=web /src/web/dist /usr/share/sentinel/web
 # /install.sh and the agent's packages.
 COPY --from=release /release/agent /usr/share/sentinel/web/agent

@@ -222,6 +222,11 @@ pub fn rows(text: &str) -> Vec<(usize, Vec<String>)> {
 
 /// Reads a list. Says what is wrong when there is nothing to read or too much.
 pub fn read(text: &str) -> Result<Vec<Line>, String> {
+    read_most(text, MOST)
+}
+
+/// [`read`], with another limit.
+pub fn read_most(text: &str, most: usize) -> Result<Vec<Line>, String> {
     let mut rows = rows(text);
     let Some((_, first)) = rows.first() else {
         return Err("Enter at least one address or name.".to_owned());
@@ -283,8 +288,8 @@ pub fn read(text: &str) -> Result<Vec<Line>, String> {
             one.dns_name = Some(d.clone());
         }
         out.extend(made);
-        if out.len() > MOST {
-            return Err(format!("These are more than {MOST} hosts. Add them in parts."));
+        if out.len() > most {
+            return Err(format!("These are more than {most} hosts. Add them in parts."));
         }
     }
     let mut seen: BTreeMap<String, usize> = BTreeMap::new();
