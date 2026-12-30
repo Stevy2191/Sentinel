@@ -66,6 +66,7 @@ pub struct BoxParts {
 
 /// How many are in each state, as in `GET /overview`.
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(as = BoxCounts)]
 pub struct Counts {
     /// All of them.
     pub states: BTreeMap<String, i64>,
@@ -77,6 +78,7 @@ pub struct Counts {
 
 /// Some of them.
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(as = BoxGroup)]
 pub struct Group {
     /// The site's folder; null for kinds, and outside every site.
     pub id: Option<i64>,
@@ -97,6 +99,7 @@ pub struct Names {
 
 /// A host or service in trouble.
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(as = BoxNamed)]
 pub struct Named {
     /// The host.
     pub host: HostRef,
@@ -150,6 +153,7 @@ pub struct Closest {
 
 /// A site of the heat map.
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(as = BoxMapSite)]
 pub struct MapSite {
     /// Its folder; null outside every site.
     pub id: Option<i64>,
@@ -195,7 +199,6 @@ fn kind(s: &ServiceNow) -> &'static str {
 /// The same for a value of a device or server, by its name.
 fn measured(metric: &str) -> &'static str {
     const WORDS: [(&str, &[&str]); 7] = [
-        ("Printer supplies", &["supply", "printer", "page_count"]),
         ("Storage", &["storage", "disk", "raid"]),
         ("CPU and memory", &["cpu", "memory", "load_", "swap"]),
         (
@@ -214,6 +217,8 @@ fn measured(metric: &str) -> &'static str {
                 "sensor",
             ],
         ),
+        // After "power_supply".
+        ("Printer supplies", &["supply", "printer", "page_count"]),
         (
             "Services and programs",
             &[
