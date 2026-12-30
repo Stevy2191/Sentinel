@@ -7,7 +7,7 @@ import { cx } from '../ui'
 import { barsOf, dayText, linesOf, type Bar } from './day'
 import type { HostDay } from './types'
 
-const COLOR: Record<Bar['state'], string> = { up: 'bg-ok/80', down: 'bg-crit', unreachable: 'bg-unkn', planned: 'bg-brand', paused: 'bg-muted/60', unwatched: 'bg-raised' }
+const COLOR: Record<Bar['state'], string> = { up: 'bg-ok/40', down: 'bg-crit', unreachable: 'bg-unkn', planned: 'bg-brand', paused: 'bg-muted/60', unwatched: 'bg-raised' }
 
 /** A host's last 24 hours, a bar for each half hour, and how much of it it was up. */
 export function UptimeBars({ name, day }: { name: string; day: HostDay }) {
@@ -29,13 +29,13 @@ export function UptimeBars({ name, day }: { name: string; day: HostDay }) {
         onPointerDown={(e) => point(e.clientX)}
         onPointerLeave={() => setAt(null)}
         onPointerCancel={() => setAt(null)}
-        className="flex h-5 w-full min-w-[146px] gap-px md:max-w-64"
+        className="flex h-4 w-full min-w-[146px] gap-px md:max-w-64"
       >
         {bars.map((b, i) => (
           <span key={b.from} data-state={b.state} className={cx('min-w-0 flex-1 rounded-[1px]', COLOR[b.state], i === at && 'ring-1 ring-fg')} />
         ))}
       </div>
-      <span className="w-14 shrink-0 whitespace-nowrap text-right md:w-[3.25rem] tabular-nums">{day.up_pct === null ? '—' : percent(day.up_pct)}</span>
+      <span className="w-14 shrink-0 whitespace-nowrap text-right md:w-14 tabular-nums">{day.up_pct === null ? '—' : percent(day.up_pct)}</span>
       {bar && at !== null && <BarTip bar={bar} day={day} part={(at + 0.5) / bars.length} box={box.current} />}
     </div>
   )

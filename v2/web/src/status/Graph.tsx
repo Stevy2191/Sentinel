@@ -108,7 +108,7 @@ export function Graph({ series, from, to, limits = [], trouble, height = 200 }: 
               <g key={l.level} className={l.level === 'crit' ? 'text-crit' : 'text-warn'}>
                 <line x1={LEFT} x2={LEFT + w} y1={y(l.value)} y2={y(l.value)} stroke="currentColor" strokeWidth={1} strokeDasharray="5 4" />
                 <text x={LEFT + w - 4} y={y(l.value) - 4} textAnchor="end" fill="currentColor" className="text-xs">
-                  {l.level === 'crit' ? 'CRIT' : 'WARN'} {l.below ? 'below ' : ''}
+                  {l.level === 'crit' ? 'Critical' : 'Warning'} {l.below ? 'below ' : ''}
                   {show(l.value)}
                 </text>
               </g>

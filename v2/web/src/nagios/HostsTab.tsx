@@ -40,7 +40,7 @@ export function HostsTab({ hosts, folders, without, onWithout }: HostsTabProps) 
       </div>
       <div className="md:max-h-[36rem] overflow-auto rounded-lg border border-line" role="group" aria-label="List of hosts" tabIndex={0}>
         <table className="w-full text-sm" aria-label="Hosts">
-          <thead className="sticky top-0 z-10 bg-raised text-left text-xs text-muted">
+          <thead className="sticky top-0 z-10 bg-surface text-left text-xs text-muted">
             <tr>
               <th className="px-3 py-2 font-medium">Import</th>
               <th className="px-3 py-2 font-medium">Host</th>

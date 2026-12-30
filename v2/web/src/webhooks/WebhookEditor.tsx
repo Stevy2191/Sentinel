@@ -78,7 +78,7 @@ export function WebhookEditor({ webhook: w, onKey, onGone }: Props) {
   return (
     <form
       aria-label={w ? w.name : 'New webhook'}
-      className="space-y-4 rounded-xl border border-line bg-surface p-5"
+      className="space-y-4 rounded-lg light-edge bg-surface p-5"
       onSubmit={(e) => {
         e.preventDefault()
         save.mutate()

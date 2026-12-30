@@ -109,7 +109,7 @@ export function Settings() {
               <Defaults />
             </div>
           </div>
-          <details className="rounded-xl border border-line bg-surface p-5">
+          <details className="rounded-lg light-edge bg-surface p-5">
             <summary className="cursor-pointer font-semibold">Advanced</summary>
             <h3 className="mt-4 text-sm font-medium">Most checks running at once</h3>
             <p className="mb-3 mt-1 text-sm text-muted">Raise one only when System health shows checks running late.</p>

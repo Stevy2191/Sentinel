@@ -42,7 +42,7 @@ export function TypeOffer({ host, kind }: { host: Host; kind: HostKind }) {
     }
   }
   return (
-    <div role="group" aria-label="Type of this host" className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-line bg-surface px-5 py-3 text-sm">
+    <div role="group" aria-label="Type of this host" className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg light-edge bg-surface px-5 py-3 text-sm">
       <p>
         This is {what}, but its type is <strong className="font-semibold">{hostKind(host.kind).title}</strong>. Change it to see the page made for it?
       </p>

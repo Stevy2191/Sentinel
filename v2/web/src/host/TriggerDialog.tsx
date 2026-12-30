@@ -111,7 +111,7 @@ export function TriggerDialog({ host, services, trigger, onClose }: TriggerDialo
             <p className="mb-1.5 text-xs text-muted">Measured on this host. Click a name to use it:</p>
             <div className="flex max-h-24 flex-wrap gap-1.5 overflow-y-auto">
               {metricNames(metrics.data).map((m) => (
-                <button key={m.text} type="button" title={m.from} onClick={() => insert(m.text)} className="rounded-full bg-raised px-2.5 py-0.5 font-mono text-xs hover:text-brand">
+                <button key={m.text} type="button" title={m.from} onClick={() => insert(m.text)} className="rounded bg-raised px-2.5 py-0.5 font-mono text-xs hover:text-brand">
                   {m.text}
                 </button>
               ))}

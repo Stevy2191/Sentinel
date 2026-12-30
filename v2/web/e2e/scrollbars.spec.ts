@@ -14,7 +14,7 @@ for (const theme of ['dark', 'light'] as const) {
         .map((box) => `${getComputedStyle(box).scrollbarWidth} ${getComputedStyle(box).scrollbarColor}`),
     )
     expect(styles.length).toBeGreaterThan(1)
-    const bar = theme === 'dark' ? 'rgb(71, 85, 105)' : 'rgb(148, 163, 184)'
+    const bar = theme === 'dark' ? 'rgb(78, 85, 91)' : 'rgb(168, 176, 183)'
     // Without a window, Playwright's Firefox hides every scrollbar with a
     // style of its own, so there only the colors can be checked.
     const width = browserName === 'firefox' ? 'none' : 'thin'

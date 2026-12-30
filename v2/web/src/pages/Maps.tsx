@@ -34,7 +34,7 @@ const COLUMNS: Column<MapChoice>[] = [
     key: 'state',
     header: 'State',
     sortValue: (m) => m.down,
-    render: (m) => <span className={cx('whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold', TONES[m.down > 0 ? 'crit' : 'ok'])}>{m.down > 0 ? `✕ ${m.down} down` : '✓ Up'}</span>,
+    render: (m) => <span className={cx('whitespace-nowrap rounded px-2 py-0.5 text-[13px] font-medium', TONES[m.down > 0 ? 'crit' : 'ok'])}>{m.down > 0 ? `✕ ${m.down} down` : '✓ Up'}</span>,
   },
 ]
 

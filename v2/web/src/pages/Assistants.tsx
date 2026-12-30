@@ -67,7 +67,7 @@ function Waiting() {
   }
   const broke = failed?.outcome.find((o) => !o.ok)
   return (
-    <section aria-labelledby="waiting" className="rounded-xl border border-line bg-surface">
+    <section aria-labelledby="waiting" className="rounded-lg light-edge bg-surface">
       <h2 id="waiting" className="px-5 py-4 text-lg font-semibold">
         Waiting for your yes
       </h2>

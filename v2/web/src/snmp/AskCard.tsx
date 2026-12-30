@@ -17,7 +17,7 @@ export function AskCard({ entry }: { entry: MibEntry }) {
   const single = oneValue(entry)
   const got = ask.data
   return (
-    <section aria-label="Test against a host" className="flex min-h-64 min-w-0 flex-1 flex-col gap-3 rounded-xl border border-line bg-surface p-5 text-sm">
+    <section aria-label="Test against a host" className="flex min-h-64 min-w-0 flex-1 flex-col gap-3 rounded-lg light-edge bg-surface p-5 text-sm">
       <div className="flex flex-wrap items-center gap-3">
         <h2 className="text-base font-semibold">Test against a host</h2>
         <select

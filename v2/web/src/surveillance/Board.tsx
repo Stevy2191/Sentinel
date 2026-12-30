@@ -14,7 +14,7 @@ import { byNeed, hostsOf, inWords, look, worst, type Cell, useSurveillance, type
 
 const BAR: Record<Tone, string> = { ok: 'bg-ok', warn: 'bg-warn', crit: 'bg-crit', unkn: 'bg-unkn', muted: 'bg-muted/50' }
 const EDGE: Record<Tone, string> = { ok: 'border-ok/50', warn: 'border-warn', crit: 'border-crit', unkn: 'border-unkn', muted: 'border-line' }
-const BOX = 'flex min-h-0 flex-col rounded-xl border border-line bg-surface p-5'
+const BOX = 'flex min-h-0 flex-col rounded-lg light-edge bg-surface p-5'
 /** A wall keeps asking, so its sign-in does not run out while nothing
  * changes. */
 const WALL = 60_000
@@ -49,7 +49,7 @@ function SiteRow({ site }: { site: Site }) {
       <span className="w-32 shrink-0 break-words font-semibold xl:w-40">{site.name ?? 'No site'}</span>
       <span className="flex min-w-0 flex-wrap gap-2">
         {site.downtime_until ? (
-          <span className={cx('rounded-full px-3 py-1 text-sm', TONES.muted)}>
+          <span className={cx('rounded px-3 py-1 text-sm', TONES.muted)}>
             <span aria-hidden>☾</span> All in downtime until <Time at={site.downtime_until} style="day" />
           </span>
         ) : (
@@ -71,7 +71,7 @@ function Servers({ cells }: { cells: Cell[] }) {
           const { icon, tone } = look(c.state)
           return (
             <li key={c.tag ?? 0}>
-              <Link to={hostsOf(c)} aria-label={inWords(c)} className={cx('flex items-start justify-between gap-3 rounded-lg border-2 px-4 py-3 hover:brightness-125', TONES[tone], EDGE[tone])}>
+              <Link to={hostsOf(c)} aria-label={inWords(c)} className={cx('flex items-start justify-between gap-3 rounded-lg border-2 !px-4 py-3 hover:brightness-125', TONES[tone], EDGE[tone])}>
                 <span className="min-w-0">
                   <span className="block break-words font-semibold text-fg first-letter:uppercase">{c.name ?? 'Other'}</span>
                   <span className="block text-sm tabular-nums text-fg/80">{c.bad > 0 ? `${c.bad} of ${c.hosts} need a look` : count(c.hosts, 'host')}</span>

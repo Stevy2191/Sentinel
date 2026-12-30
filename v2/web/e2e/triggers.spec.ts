@@ -35,7 +35,7 @@ test('a trigger is checked while typing, tried, added, changed and deleted', asy
   await page.getByRole('button', { name: 'Change Slow for a while' }).click()
   await dialog.getByText('Turned on').click()
   await dialog.getByRole('button', { name: 'Save' }).click()
-  await expect(list).toContainText('OFF')
+  await expect(list).toContainText('Off')
   await page.getByRole('button', { name: 'Change Slow for a while' }).click()
   await dialog.getByRole('button', { name: 'Delete' }).click()
   await dialog.getByRole('button', { name: 'Yes, delete it' }).click()

@@ -56,12 +56,12 @@ export function MediaOverview({ host, media, services = [], problems, mayWatch, 
   return (
     <div className="grid gap-4">
       {answers?.state === 'critical' && media.read_at !== null && (
-        <p className="rounded-xl border border-line bg-surface px-5 py-3 text-sm">
+        <p className="rounded-lg light-edge bg-surface px-5 py-3 text-sm">
           <span aria-hidden className="text-warn">▲ </span>
           <strong className="font-semibold">These values are old.</strong> {media.name} could be read last <Time at={media.read_at} style="relative" />, and nothing below is newer than that.
         </p>
       )}
-      {media.read_at === null && <p className="rounded-xl border border-line bg-surface px-5 py-3 text-sm">{media.name} was not read yet. Its values show here in about a minute.</p>}
+      {media.read_at === null && <p className="rounded-lg light-edge bg-surface px-5 py-3 text-sm">{media.name} was not read yet. Its values show here in about a minute.</p>}
       <ul className="grid grid-cols-2 gap-3 empty:hidden lg:grid-cols-4 lg:gap-4" aria-label="At a glance">
         {streams?.value != null && (
           <GlanceTile name="Watching now" to="graphs" value={`${streams.value} ${streams.value === 1 ? 'stream' : 'streams'}`}>

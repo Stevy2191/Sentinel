@@ -26,7 +26,7 @@ export function Integrations() {
       {channels.isError && !channels.data ? (
         <ErrorState error={channels.error} what="the channels" onRetry={() => void channels.refetch()} />
       ) : (
-        <section aria-labelledby="alerting" className="rounded-xl border border-line bg-surface">
+        <section aria-labelledby="alerting" className="rounded-lg light-edge bg-surface">
           <div className="flex flex-wrap items-center gap-3 px-5 pb-2 pt-4">
             <h2 id="alerting" className="flex-1 text-lg font-semibold">
               Alerting: how messages reach people
@@ -81,7 +81,7 @@ function ServiceDesk() {
   if (desk.isError && !desk.data) return <ErrorState error={desk.error} what="the service desk" onRetry={() => void desk.refetch()} />
   const state = desk.data && deskState(desk.data)
   return (
-    <section aria-labelledby="service-desk" className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-surface px-5 py-4 text-sm">
+    <section aria-labelledby="service-desk" className="flex flex-wrap items-center gap-3 rounded-lg light-edge bg-surface px-5 py-4 text-sm">
       <h2 id="service-desk" className="flex-1 text-lg font-semibold">
         Tickets: Zoho Desk
       </h2>
@@ -100,7 +100,7 @@ function ServiceDesk() {
 function Assistants() {
   const { data } = useAssistants()
   return (
-    <section aria-labelledby="assistants" className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-surface px-5 py-4 text-sm">
+    <section aria-labelledby="assistants" className="flex flex-wrap items-center gap-3 rounded-lg light-edge bg-surface px-5 py-4 text-sm">
       <h2 id="assistants" className="flex-1 text-lg font-semibold">
         AI assistants
       </h2>

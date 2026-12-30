@@ -20,12 +20,12 @@ export function UserGroupsTab({ onEdit }: { onEdit: (group: UserGroup) => void }
   if (groups.isPending) return <div className="h-80 animate-pulse rounded-xl bg-surface" />
   if (groups.data.length === 0)
     return (
-      <div className="rounded-xl border border-line bg-surface">
+      <div className="rounded-lg light-edge bg-surface">
         <EmptyState title="No user groups yet">A group is who alerts go to together, such as the network team. It gives no permissions.</EmptyState>
       </div>
     )
   return (
-    <div className="overflow-x-auto rounded-xl border border-line bg-surface">
+    <div className="overflow-x-auto rounded-lg light-edge bg-surface">
       <table className="w-full text-sm" aria-label="User groups">
         <thead className="text-left text-xs text-muted">
           <tr className="border-b border-line">

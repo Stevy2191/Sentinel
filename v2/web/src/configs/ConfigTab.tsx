@@ -47,7 +47,7 @@ function Copies({ host, config }: { host: Host; config: HostConfig }) {
   const broken = config.results.filter((r) => !r.ok)
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-line bg-surface px-5 py-3 text-sm">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg light-edge bg-surface px-5 py-3 text-sm">
         <CopyBadge state={config.state} />
         {config.copied_at && (
           <span>
@@ -101,7 +101,7 @@ function Versions({ versions, picked, onPick }: { versions: Version[]; picked: n
   const zone = useTimeZone()
   if (useNarrow()) return <Select label="Version" value={String(picked)} onChange={(e) => onPick(Number(e.target.value))} options={versions.map((v) => ({ value: String(v.id), label: `${formatTime(new Date(v.at), zone)} · ${name(v)}` }))} />
   return (
-    <nav aria-label="Versions" className="max-h-72 overflow-y-auto rounded-xl border border-line bg-surface p-2 lg:max-h-none">
+    <nav aria-label="Versions" className="max-h-72 overflow-y-auto rounded-lg light-edge bg-surface p-2 lg:max-h-none">
       <ol>
         {versions.map((v, i) => (
           <li key={v.id}>
@@ -135,7 +135,7 @@ function Viewer({ host, versions, version, newest, broken, mayRead }: { host: Ho
   )
   const active = whole ? text : diff
   return (
-    <section aria-label="Configuration" className="flex min-w-0 flex-col overflow-hidden rounded-xl border border-line bg-surface">
+    <section aria-label="Configuration" className="flex min-w-0 flex-col overflow-hidden rounded-lg light-edge bg-surface">
       <div className="flex flex-wrap items-center gap-3 border-b border-line px-4 py-2.5">
         <div role="group" aria-label="Show" className="flex overflow-hidden rounded-md border border-line">
           {mode(false, 'What changed')}

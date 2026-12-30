@@ -84,7 +84,7 @@ function Frame({ map, switcher, words, onWords, old, looks, status, onEnter, act
   const trouble = inTrouble(map, looks)
   const down = trouble.filter((s) => looks.get(s.id)?.tone === 'crit').length
   return (
-    <section aria-label="Map" className="flex min-h-0 flex-1 flex-col rounded-xl border border-line bg-surface">
+    <section aria-label="Map" className="flex min-h-0 flex-1 flex-col rounded-lg light-edge bg-surface">
       <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-line px-4 py-2.5 text-sm">
         {switcher}
         <input
@@ -195,7 +195,7 @@ const COLUMNS: Column<LinkRow>[] = [
     width: 'w-40',
     sortValue: (r) => r.state.rank,
     render: ({ state }) => (
-      <span className={cx('whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold', TONES[state.tone])}>
+      <span className={cx('whitespace-nowrap rounded px-2 py-0.5 text-[13px] font-medium', TONES[state.tone])}>
         <span aria-hidden>{state.icon}</span> {state.word}
       </span>
     ),

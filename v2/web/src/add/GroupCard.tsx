@@ -25,9 +25,9 @@ export function GroupCard({ group, usual, folderName, taken, onChange, onLeaveOu
   const shown = open || wrong
   const logins = [...new Set(rows.flatMap((r) => (r.seen?.credential ? [r.seen.credential.name] : [])))]
   return (
-    <section aria-label={group.title} className="rounded-xl border border-line bg-surface p-5">
+    <section aria-label={group.title} className="rounded-lg light-edge bg-surface p-5">
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <span className="rounded-full bg-ok/15 px-2.5 py-0.5 text-xs font-medium tabular-nums text-ok">{rows.length}</span>
+        <span className="rounded bg-ok/15 px-2.5 py-0.5 text-xs font-medium tabular-nums text-ok">{rows.length}</span>
         <h2 className="font-semibold">{group.title}</h2>
         {logins.length > 0 && <span className="text-sm text-muted">{logins.join(', ')}</span>}
         <button type="button" aria-expanded={shown} className="ml-auto text-sm text-brand hover:underline disabled:hidden" disabled={wrong} onClick={() => setOpen(!open)}>

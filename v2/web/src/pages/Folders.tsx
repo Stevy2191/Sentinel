@@ -41,13 +41,13 @@ export function Folders() {
         <div className="h-96 animate-pulse rounded-xl bg-surface" />
       ) : (
         <div className="grid flex-1 gap-4 lg:grid-cols-[minmax(16rem,20rem)_1fr]">
-          <div className="min-w-0 rounded-xl border border-line bg-surface p-3">
+          <div className="min-w-0 rounded-lg light-edge bg-surface p-3">
             <FolderTree folders={all} selected={selected?.id ?? 0} />
           </div>
           {selected ? (
             <FolderCard key={selected.id} folder={selected} folders={all} />
           ) : (
-            <div className="rounded-xl border border-line bg-surface p-5 text-sm text-muted">That folder is gone, or you cannot see it. Pick another.</div>
+            <div className="rounded-lg light-edge bg-surface p-5 text-sm text-muted">That folder is gone, or you cannot see it. Pick another.</div>
           )}
         </div>
       )}

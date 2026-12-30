@@ -80,7 +80,7 @@ export function Audit() {
         <SelectFilter label="Result" value={params.get('result') ?? ''} onChange={(v) => set('result', v)} options={[{ value: 'refused', label: 'failed or refused' }]} />
         <SelectFilter label="When" none="last 7 days" value={period} onChange={(v) => set('period', v)} options={PERIODS} />
       </FilterBar>
-      <div className={cx('flex-1 md:min-h-72 overflow-y-auto overflow-x-hidden rounded-xl [container-type:inline-size] border border-line bg-surface', log.isPlaceholderData && 'opacity-60')} aria-busy={log.isFetching}>
+      <div className={cx('flex-1 md:min-h-72 overflow-y-auto overflow-x-hidden rounded-lg [container-type:inline-size] light-edge bg-surface', log.isPlaceholderData && 'opacity-60')} aria-busy={log.isFetching}>
         {log.isError && !rows ? (
           <ErrorState error={log.error} what="the audit log" onRetry={() => void log.refetch()} />
         ) : !rows ? (

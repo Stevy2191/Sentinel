@@ -24,7 +24,7 @@ export function TopBar({ crumb, helpOpen, onMenu, onHelp }: TopBarProps) {
   const parent = pageAt(crumb?.under ?? page?.parent)
   const group = groupOf(parent ?? page)
   return (
-    <header className="flex h-14 shrink-0 items-center gap-3 border-b border-line px-4 lg:px-7">
+    <header className="flex h-14 shrink-0 items-center gap-3 px-4 lg:px-7">
       <button type="button" onClick={onMenu} aria-label="Open the page list" className="h-9 w-9 rounded-md text-lg hover:bg-raised lg:hidden">
         <span aria-hidden>☰</span>
       </button>

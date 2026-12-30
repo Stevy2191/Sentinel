@@ -289,7 +289,7 @@ function Whole({ more, switcher, map: loaded, view, old, updated, onChange }: Wh
   }
 
   return (
-    <section aria-label="Map" className="flex min-h-0 flex-1 flex-col rounded-xl border border-line bg-surface">
+    <section aria-label="Map" className="flex min-h-0 flex-1 flex-col rounded-lg light-edge bg-surface">
       <UnsavedGuard dirty={editing.dirty} query />
       {on && <EditBar editing={editing} tool={tool} first={map.devices.find((x) => x.id === first)} onTool={choice} onZoom={zoom.zoom} onFit={zoom.fit} />}
       <div className={cx('shrink-0 flex-wrap items-center gap-3 border-b border-line px-4 py-2.5 text-sm', on ? 'hidden' : 'flex')}>

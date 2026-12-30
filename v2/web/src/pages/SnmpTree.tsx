@@ -59,7 +59,7 @@ export function SnmpTree() {
         <ErrorState error={top.error} what="the tree" onRetry={() => void top.refetch()} />
       ) : (
         <div className="grid min-h-0 flex-1 gap-5 lg:grid-cols-[26rem_minmax(0,1fr)]">
-          <div className="flex min-h-0 flex-col gap-3 rounded-xl border border-line bg-surface p-4">
+          <div className="flex min-h-0 flex-col gap-3 rounded-lg light-edge bg-surface p-4">
             <input type="search" aria-label="Search" placeholder="Name or number" value={text} onChange={(e) => setText(e.target.value)} className="h-9 w-full rounded-md border border-line bg-bg px-3 text-sm" />
             <div className="max-h-96 min-h-0 flex-1 overflow-y-auto font-mono text-xs lg:max-h-none">
               {q.length > 1 ? (

@@ -291,7 +291,7 @@ export function openWhich(choices: MapChoice[], wanted: number | null, last: num
 export const INTERNET = -1
 export const ELSEWHERE = -2
 
-const DOWNTIME: StateLook = { icon: '☾', word: 'DOWNTIME', name: 'In downtime', tone: 'muted' }
+const DOWNTIME: StateLook = { icon: '☾', word: 'Downtime', name: 'In downtime', tone: 'muted' }
 
 /** One that is up but has checks in trouble is not simply green. */
 export function deviceLook(d: MapDevice): StateLook {

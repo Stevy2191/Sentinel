@@ -75,7 +75,7 @@ export function ToolForm({ tool, target, options, from, signIn, before, onSignIn
   const every = <Select label="How often" options={EVERY} value={typed.every} onChange={set('every')} error={fields.every_ms} />
   const kind = <Select label="With" options={WITH} value={typed.with} onChange={set('with')} />
   return (
-    <section aria-label={about.title} className="rounded-xl border border-line bg-surface p-5">
+    <section aria-label={about.title} className="rounded-lg light-edge bg-surface p-5">
       <div className="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <h2 className="font-semibold">{about.title}</h2>
         <p className="text-sm text-muted">{about.detail}</p>

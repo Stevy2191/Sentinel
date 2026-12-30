@@ -16,7 +16,7 @@ function Line({ line }: { line: DiffLine }) {
       </td>
       <td className="whitespace-pre-wrap py-px pr-4 [overflow-wrap:anywhere]">
         {line.text}
-        {line.secret && line.kind === 'added' && <span className="ml-3 rounded-full bg-raised px-2 font-sans text-xs text-muted">new secret</span>}
+        {line.secret && line.kind === 'added' && <span className="ml-3 rounded bg-raised px-2 font-sans text-xs text-muted">new secret</span>}
       </td>
     </tr>
   )

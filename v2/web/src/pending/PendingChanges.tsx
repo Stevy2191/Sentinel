@@ -29,7 +29,7 @@ export function PendingChanges() {
   return (
     <>
       {waiting > 0 && (
-        <button type="button" onClick={() => setOpen(true)} className="whitespace-nowrap rounded-full bg-warn/15 px-3 py-1 text-sm font-semibold text-warn hover:brightness-125">
+        <button type="button" onClick={() => setOpen(true)} className="whitespace-nowrap rounded bg-warn/15 px-3 py-1 text-sm font-semibold text-warn hover:brightness-125">
           {waiting} {waiting === 1 ? 'change waits' : 'changes wait'}
         </button>
       )}

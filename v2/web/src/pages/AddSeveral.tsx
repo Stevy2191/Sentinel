@@ -132,7 +132,7 @@ export function AddSeveral() {
       <UnsavedGuard dirty={!saved && text.trim() !== ''} />
       <div className="grid flex-1 items-stretch gap-5 lg:grid-cols-[22rem_minmax(0,1fr)]">
         <form
-          className="flex flex-col gap-4 self-start rounded-xl border border-line bg-surface p-5 lg:sticky lg:top-0"
+          className="flex flex-col gap-4 self-start rounded-lg light-edge bg-surface p-5 lg:sticky lg:top-0"
           onDragOver={(e) => e.preventDefault()}
           onDrop={(e) => {
             const [f] = e.dataTransfer.files
@@ -179,7 +179,7 @@ export function AddSeveral() {
         <div className="flex min-w-0 flex-col gap-4">
           {!rows && <div className="flex flex-1 items-center justify-center rounded-xl border border-dashed border-line px-6 py-16 text-center text-sm text-muted">What Sentinel finds shows here, in groups of devices that are alike.</div>}
           {waiting > 0 && (
-            <div role="status" className="rounded-xl border border-line bg-surface px-5 py-4 text-sm">
+            <div role="status" className="rounded-lg light-edge bg-surface px-5 py-4 text-sm">
               Looking at them: {looked.length - waiting} of {looked.length}
               <progress className="mt-2 block h-1.5 w-full accent-brand" aria-label="Looked at" value={looked.length - waiting} max={looked.length} />
             </div>
@@ -194,7 +194,7 @@ export function AddSeveral() {
           {rows && waiting === 0 && (
             // Reaches into the page's padding, so that no text shows below it.
             <div className="sticky -bottom-4 -mb-4 mt-auto bg-bg pb-4 lg:-bottom-7 lg:-mb-7 lg:pb-7">
-              <div className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-surface px-5 py-4">
+              <div className="flex flex-wrap items-center gap-3 rounded-lg light-edge bg-surface px-5 py-4">
                 <p className="min-w-0 flex-1 text-sm">
                   <strong className="font-semibold">On save:</strong> {going.length === 0 ? 'nothing yet.' : `${count(going.length, 'host')} with ${count(services, 'service')}.`}
                   {known.length > 0 && (

@@ -4,7 +4,7 @@ export type ButtonVariant = 'primary' | 'secondary' | 'danger' | 'ghost'
 
 const VARIANTS: Record<ButtonVariant, string> = {
   primary: 'bg-primary text-on-primary hover:bg-primary/90',
-  secondary: 'border border-line bg-raised text-fg hover:bg-raised/70',
+  secondary: 'bg-raised text-fg hover:bg-line',
   danger: 'bg-crit text-bg hover:bg-crit/90',
   ghost: 'text-muted hover:bg-raised hover:text-fg',
 }

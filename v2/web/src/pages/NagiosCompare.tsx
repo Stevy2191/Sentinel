@@ -158,7 +158,7 @@ function Outages({ answer, now, days, onDays }: { answer: Comparison; now: numbe
       ) : (
         <div className="md:max-h-[36rem] overflow-auto rounded-lg border border-line" role="group" aria-label="List of outages" tabIndex={0}>
           <table className="w-full text-sm" aria-label="Outages">
-            <thead className="sticky top-0 z-10 bg-raised text-left text-xs text-muted">
+            <thead className="sticky top-0 z-10 bg-surface text-left text-xs text-muted">
               <tr>
                 {['Found by', 'What', 'Since', 'Lasted', 'What the check said'].map((h) => (
                   <th key={h} className="px-3 py-2 font-medium">

@@ -35,7 +35,7 @@ export function UsersMedia() {
     <div className="flex min-h-full flex-col gap-4 lg:h-full">
       <PageHeader title="Users and media" />
       <div className="grid min-h-0 flex-1 gap-5 lg:grid-cols-[minmax(18rem,2fr)_minmax(0,3fr)]">
-        <section aria-label="People" className="flex min-h-0 flex-col rounded-xl border border-line bg-surface p-3 max-lg:max-h-80">
+        <section aria-label="People" className="flex min-h-0 flex-col rounded-lg light-edge bg-surface p-3 max-lg:max-h-80">
           <input type="search" value={text} onChange={(e) => setText(e.target.value)} placeholder="Name or group" aria-label="Name or group" className="mb-2 h-10 rounded-md border border-line bg-bg px-3 text-sm placeholder:text-muted/70" />
           <ul className="min-h-0 flex-1 overflow-y-auto">
             {shown?.map((p) => (

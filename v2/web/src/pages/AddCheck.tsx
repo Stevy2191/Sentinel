@@ -183,7 +183,7 @@ function LogForm({ host }: { host: Host }) {
       <Card title="Log file">
         <LogFields host={host.name} name={name} onName={setName} draft={draft} onChange={setDraft} error={save.error} taken={taken} />
       </Card>
-      <section aria-label="Allow it on the server" className="grid gap-3 rounded-xl border border-line bg-surface px-5 py-4 text-sm">
+      <section aria-label="Allow it on the server" className="grid gap-3 rounded-lg light-edge bg-surface px-5 py-4 text-sm">
         <p>
           <strong className="font-semibold">Once for each folder:</strong> say on the server itself that the agent may read logs there. The command tells you what else to do.{' '}
           <Link to={helpPath('log-files')} className="text-brand hover:underline">
@@ -225,7 +225,7 @@ function JobForm({ host, onPush }: { host: Host; onPush: () => void }) {
           <JobFields host={host.name} jobs={jobs} name={name} onName={setName} draft={draft} onChange={setDraft} error={save.error} taken={taken} />
         )}
       </Card>
-      <section aria-label="Other jobs" className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl border border-line bg-surface px-5 py-4 text-sm">
+      <section aria-label="Other jobs" className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-lg light-edge bg-surface px-5 py-4 text-sm">
         <p className="min-w-0 flex-1 basis-72">
           <strong className="font-semibold">Cron, or a scheduled task of Windows?</strong> Those do not tell the agent how a run went. Let the job itself tell Sentinel: you get an address that it calls when it is done.
         </p>

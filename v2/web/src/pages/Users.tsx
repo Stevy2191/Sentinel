@@ -74,7 +74,7 @@ export function Users() {
         )}
       </Tabs>
       {tab !== 'groups' && (
-        <section className="rounded-xl border border-line bg-surface p-5 text-sm">
+        <section className="rounded-lg light-edge bg-surface p-5 text-sm">
           <h2 className="font-semibold">Roles and sites</h2>
           <p className="mt-1.5 max-w-3xl text-muted">
             A role says <strong className="text-fg">what</strong> someone may change; their sites say <strong className="text-fg">where</strong>. Someone limited to the Annex works on problems there and never sees the hosts at HQ. With several

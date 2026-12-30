@@ -39,7 +39,7 @@ export function Trend({ steps, hours, onHours }: TrendProps) {
               aria-pressed={s.hours === hours}
               title={`The ${s.name}`}
               onClick={() => onHours(s.hours)}
-              className={cx('h-8 rounded-md px-3 text-sm', s.hours === hours ? 'bg-primary text-on-primary' : 'border border-line bg-raised hover:bg-raised/70')}
+              className={cx('h-8 rounded-md px-3 text-sm', s.hours === hours ? 'bg-raised font-medium text-fg' : 'text-muted hover:bg-raised hover:text-fg')}
             >
               {s.label}
             </button>

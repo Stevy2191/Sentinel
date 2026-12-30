@@ -176,7 +176,7 @@ function Detail({ host }: { host: Host }) {
       </div>
       <ToolResult host={host} tools={tools} />
       {host.state !== 'enabled' && (
-        <p className="rounded-xl border border-line bg-surface px-5 py-3 text-sm">
+        <p className="rounded-lg light-edge bg-surface px-5 py-3 text-sm">
           <strong className="font-semibold">{host.state === 'paused' ? 'Paused' : 'Disabled'}</strong> since <Time at={host.state_since} />
           {host.state_note && `: ${host.state_note}`}. Nothing is checked meanwhile.
         </p>

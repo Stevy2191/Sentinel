@@ -33,7 +33,7 @@ export function TokenList({ everyone = false }: { everyone?: boolean }) {
       {tokens.data.length === 0 ? (
         <EmptyState title="No tokens yet">A token lets a script use Sentinel as you, such as a backup job that pauses a host.</EmptyState>
       ) : (
-        <div className="overflow-x-auto rounded-xl border border-line bg-surface">
+        <div className="overflow-x-auto rounded-lg light-edge bg-surface">
           <table className="w-full text-sm" aria-label={everyone ? 'API tokens' : 'Your API tokens'}>
             <thead className="text-left text-xs text-muted">
               <tr className="border-b border-line">

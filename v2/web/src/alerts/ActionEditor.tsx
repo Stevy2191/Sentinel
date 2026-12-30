@@ -185,7 +185,7 @@ export function ActionEditor({ action, start, channels, names, replaying, onRepl
 
 function Box({ title, action, children }: { title?: string; action?: ReactNode; children: ReactNode }) {
   return (
-    <section aria-label={title} className="rounded-xl border border-line bg-surface p-5">
+    <section aria-label={title} className="rounded-lg light-edge bg-surface p-5">
       {title && (
         <div className="mb-2 flex items-center gap-3">
           <h2 className="flex-1 font-semibold">{title}</h2>

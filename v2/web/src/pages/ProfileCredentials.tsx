@@ -17,7 +17,7 @@ export function ProfileCredentials() {
   const [open, setOpen] = useState<Open>()
   const close = () => setOpen(undefined)
   return (
-    <section aria-labelledby="credentials" className="rounded-xl border border-line bg-surface p-6">
+    <section aria-labelledby="credentials" className="rounded-lg light-edge bg-surface p-6">
       <div className="mb-3 flex items-start gap-3">
         <div className="min-w-0 flex-1">
           <h2 id="credentials" className="text-lg font-semibold">

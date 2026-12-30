@@ -18,7 +18,7 @@ import { Button, buttonClass } from '../ui'
 
 function Card({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section aria-label={title} className="rounded-xl border border-line bg-surface p-5 text-sm">
+    <section aria-label={title} className="rounded-lg light-edge bg-surface p-5 text-sm">
       <h2 className="mb-3 text-base font-semibold">{title}</h2>
       {children}
     </section>
@@ -61,7 +61,7 @@ export function HelpArticlePage() {
 
   return (
     <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
-      <article className="min-w-0 max-w-4xl flex-1 rounded-xl border border-line bg-surface p-5 lg:p-7">
+      <article className="min-w-0 max-w-4xl flex-1 rounded-lg light-edge bg-surface p-5 lg:p-7">
         <p className="text-sm text-muted">
           {article.own ? (
             <>

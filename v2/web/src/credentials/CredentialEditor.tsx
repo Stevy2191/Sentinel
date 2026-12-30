@@ -76,7 +76,7 @@ export function CredentialEditor({ credential, onSaved, onGone, inDialog }: Prop
   return (
     <form
       aria-label={credential ? credential.name : 'New credential'}
-      className={inDialog ? 'space-y-4' : 'max-w-4xl space-y-4 rounded-xl border border-line bg-surface p-5'}
+      className={inDialog ? 'space-y-4' : 'max-w-4xl space-y-4 rounded-lg light-edge bg-surface p-5'}
       onSubmit={(e) => {
         e.preventDefault()
         save.mutate()

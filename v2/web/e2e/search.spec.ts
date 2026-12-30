@@ -10,7 +10,7 @@ test('search opens with "/" and goes to hosts, services, folders, pages and help
 
   await box.fill('10.20.0.2')
   await expect(option.first()).toContainText('core-sw-01')
-  await expect(option.first()).toContainText('UP')
+  await expect(option.first()).toContainText('Up')
   await box.press('Enter')
   await expect(page.getByRole('heading', { name: 'core-sw-01', level: 1 })).toBeVisible()
   await page.getByRole('link', { name: 'HQ', exact: true }).click()

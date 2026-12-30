@@ -104,7 +104,7 @@ export function Table<T>({ columns, rows, rowKey, label, initialSort, groups, se
                     {part.title} <span className="ml-1 font-normal text-muted">{part.rows.length}</span>
                   </p>
                 )}
-                <ul aria-label={part.title ? `${label}, ${part.title}` : label} className="space-y-3 text-sm">
+                <ul aria-label={part.title ? `${label}, ${part.title}` : label} className="cards space-y-3 text-sm">
                   {part.rows.map((row) => {
                     const key = rowKey(row)
                     return (
@@ -162,9 +162,9 @@ export function Table<T>({ columns, rows, rowKey, label, initialSort, groups, se
   }
 
   return (
-    <div className="h-full min-h-0 overflow-auto rounded-lg border border-line bg-surface">
+    <div className="h-full min-h-0 overflow-auto rounded-lg bg-surface light-edge">
       <table className="w-full border-collapse text-sm" aria-label={label} aria-busy={loading || undefined}>
-        <thead className="sticky top-0 z-10 bg-raised">
+        <thead className="sticky top-0 z-10 bg-surface">
           <tr>
             {selection && (
               <th scope="col" className="w-10 border-b border-line pl-4 text-left">
@@ -195,9 +195,9 @@ export function Table<T>({ columns, rows, rowKey, label, initialSort, groups, se
                   )}
                 >
                   {c.sortValue ? (
-                    <button type="button" onClick={() => toggle(c.key)} className="inline-flex items-center gap-1 hover:text-fg">
+                    <button type="button" onClick={() => toggle(c.key)} className="inline-flex items-center group gap-1 hover:text-fg">
                       {c.header}
-                      <span aria-hidden className={active ? 'text-brand' : 'opacity-30'}>
+                      <span aria-hidden className={active ? 'text-fg' : 'opacity-0 group-hover:opacity-50'}>
                         {active && sort.dir === 'desc' ? '▼' : '▲'}
                       </span>
                     </button>

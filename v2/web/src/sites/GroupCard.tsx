@@ -23,7 +23,7 @@ export function GroupCard({ id }: { id: number }) {
           return (
             <li key={`${m.kind}:${m.id}`} className={cx('rounded-lg border bg-bg px-4 py-3 text-sm', m.in_use ? 'border-brand' : 'border-line')}>
               <div className="flex flex-wrap items-center gap-2">
-                <span title={look.name} className={cx('whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold', TONES[look.tone])}>
+                <span title={look.name} className={cx('whitespace-nowrap rounded px-2 py-0.5 text-[13px] font-medium', TONES[look.tone])}>
                   <span aria-hidden>{look.icon}</span> {look.word}
                 </span>
                 {m.host_id === null ? (

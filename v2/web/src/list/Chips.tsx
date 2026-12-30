@@ -12,7 +12,7 @@ interface ChipItem {
 /** So many are shown; the others are behind "+2". */
 const FEW = 2
 
-const look = (own: boolean) => cx('truncate rounded-full border px-2 py-0.5 text-xs', own ? 'border-transparent bg-raised' : 'border-line text-muted')
+const look = (own: boolean) => cx('truncate rounded border px-2 py-0.5 text-xs', own ? 'border-transparent bg-raised' : 'border-line text-muted')
 
 /** Tags or labels of a row, on one line. */
 export function Chips({ items, what, of }: { items: ChipItem[]; what: string; of: string }) {

@@ -163,7 +163,7 @@ export function Downtimes() {
         )}
       </div>
       {summary.data && (
-        <section aria-labelledby="past" className="rounded-xl border border-line bg-surface px-5 py-3 text-sm">
+        <section aria-labelledby="past" className="rounded-lg light-edge bg-surface px-5 py-3 text-sm">
           <h2 id="past" className="mr-3 inline font-semibold">
             Past {summary.data.days} days
           </h2>

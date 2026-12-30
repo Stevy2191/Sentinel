@@ -79,10 +79,10 @@ the Schedule card.
 The **sentinel** host has a service named **Backup**, which opens a problem
 like any other check:
 
-- **WARN** when the last backup failed, when one that was tried does not
+- **Warning** when the last backup failed, when one that was tried does not
   restore, or when it cannot be copied elsewhere. Sentinel tries again every
   hour.
-- **CRIT** when there has been no backup for two days.
+- **Critical** when there has been no backup for two days.
 
 It says why. [System health](system-health.md) shows the same. If you turn the
 nightly backups off, it stays quiet.

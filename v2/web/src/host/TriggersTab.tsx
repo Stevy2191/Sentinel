@@ -10,11 +10,11 @@ import { TriggerDialog } from './TriggerDialog'
 import { useTriggers, type Trigger } from './triggers'
 
 function look(t: Trigger): { icon: string; word: string; tone: Tone } {
-  if (!t.enabled) return { icon: '⊘', word: 'OFF', tone: 'muted' }
-  if (!t.status) return { icon: '…', word: 'PENDING', tone: 'muted' }
-  if (t.status.firing) return { icon: '✕', word: 'FIRING', tone: 'crit' }
-  if (t.status.unknown) return { icon: '?', word: 'UNKNOWN', tone: 'unkn' }
-  return { icon: '✓', word: 'QUIET', tone: 'ok' }
+  if (!t.enabled) return { icon: '⊘', word: 'Off', tone: 'muted' }
+  if (!t.status) return { icon: '…', word: 'Pending', tone: 'muted' }
+  if (t.status.firing) return { icon: '✕', word: 'Firing', tone: 'crit' }
+  if (t.status.unknown) return { icon: '?', word: 'Unknown', tone: 'unkn' }
+  return { icon: '✓', word: 'Quiet', tone: 'ok' }
 }
 
 interface TriggersTabProps {
@@ -51,7 +51,7 @@ export function TriggersTab({ host, services, only }: TriggersTabProps) {
               const l = look(t)
               return (
                 <li key={t.id} className="flex flex-wrap items-start gap-x-3 gap-y-1 py-3 text-sm">
-                  <span className={cx('inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold', TONES[l.tone])}>
+                  <span className={cx('inline-flex items-center gap-1.5 rounded px-2 py-0.5 text-[13px] font-medium', TONES[l.tone])}>
                     <span aria-hidden>{l.icon}</span>
                     {l.word}
                   </span>

@@ -45,7 +45,7 @@ export function ValuesCard({ host, look, profile, find: first }: ValuesCardProps
   }
   const ready = chosen.length > 0 && open.length === 0
   return (
-    <section aria-label={`Values of ${host.name}`} className="flex min-h-80 min-w-0 flex-col rounded-xl border border-line bg-surface">
+    <section aria-label={`Values of ${host.name}`} className="flex min-h-80 min-w-0 flex-col rounded-lg light-edge bg-surface">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3.5 text-sm">
         <h2 className="text-base font-semibold">What {host.name} answers</h2>
         <p className="text-muted">{look.values.length} values, the useful ones first</p>

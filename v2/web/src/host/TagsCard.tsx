@@ -57,7 +57,7 @@ export function TagsCard({ host, className }: { host: number; className?: string
             ) : (
               <p className="flex flex-wrap gap-1.5">
                 {labels.data.map((l) => (
-                  <span key={l.key} title={l.automatic ? 'Set by Sentinel' : undefined} className="rounded-full bg-raised px-2.5 py-0.5 text-xs">
+                  <span key={l.key} title={l.automatic ? 'Set by Sentinel' : undefined} className="rounded bg-raised px-2.5 py-0.5 text-xs">
                     {l.key}:{l.value}
                   </span>
                 ))}

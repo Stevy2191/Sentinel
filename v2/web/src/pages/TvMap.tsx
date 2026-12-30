@@ -40,7 +40,7 @@ export function TvMap() {
       {choices.data && !which ? (
         <EmptyState title="No network devices yet" />
       ) : map ? (
-        <section aria-label="Map" className="flex min-h-[24rem] flex-1 flex-col rounded-xl border border-line bg-surface">
+        <section aria-label="Map" className="flex min-h-[24rem] flex-1 flex-col rounded-lg light-edge bg-surface">
           <div className={cx('min-h-0 flex-1', query.isError && 'opacity-50 grayscale')}>
             <Still map={map} view={view} moving={view.traffic && !query.isError} most={2.5} />
           </div>
@@ -69,7 +69,7 @@ function Sites({ map, color, traffic, old }: { map: SitesMap; color: MapView['co
   const camera = useFitted(box, map.drawing.width, map.drawing.height, 2.5)
   const looks = useMemo(() => looksOf(map, color), [map, color])
   return (
-    <section aria-label="Map" className="flex min-h-[24rem] flex-1 flex-col rounded-xl border border-line bg-surface">
+    <section aria-label="Map" className="flex min-h-[24rem] flex-1 flex-col rounded-lg light-edge bg-surface">
       <div className={cx('min-h-0 flex-1', old !== null && 'opacity-50 grayscale')}>
         <SitesPicture map={map} looks={looks} camera={camera} box={box} traffic={traffic && old === null} />
       </div>

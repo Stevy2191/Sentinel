@@ -19,9 +19,9 @@ test.describe('hosts', () => {
     page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
     await page.goto('/hosts')
     const first = rows(page, 'Hosts').first()
-    await expect(first).toContainText('DOWN')
+    await expect(first).toContainText('Down')
     await expect(first).toContainText('annex-dist-01')
-    await expect(first).toContainText('2 CRIT')
+    await expect(first).toContainText('2 critical')
     // Everything is on one page: the count is in the tab, and no footer takes a row's place.
     await expect(page.getByRole('navigation', { name: 'Parts of Hosts' }).getByRole('link', { name: 'All hosts 16', exact: true })).toBeVisible()
     await expect(page.getByRole('status').filter({ hasText: '1–16 of 16 hosts' })).toHaveCount(1)
@@ -243,7 +243,7 @@ test.describe('services', () => {
 
   test('saves, opens and deletes a view', async ({ page }) => {
     await page.goto('/services?state=critical&sort=host')
-    await expect(rows(page, 'Services').first()).toContainText('CRIT')
+    await expect(rows(page, 'Services').first()).toContainText('Critical')
     await page.getByRole('button', { name: /^View:/ }).click()
     await page.getByLabel('Save what you see as').fill('Broken things')
     await page.getByRole('button', { name: 'Save view' }).click()

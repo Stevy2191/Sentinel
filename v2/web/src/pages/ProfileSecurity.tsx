@@ -151,7 +151,7 @@ export function ProfileSecurity() {
   }
 
   return (
-    <section aria-labelledby="security" className="rounded-xl border border-line bg-surface p-6">
+    <section aria-labelledby="security" className="rounded-lg light-edge bg-surface p-6">
       <h2 id="security" className="mb-2 text-lg font-semibold">
         Security
       </h2>

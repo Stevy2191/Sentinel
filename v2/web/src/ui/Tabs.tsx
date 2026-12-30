@@ -93,7 +93,7 @@ export function Tabs<K extends string>({ items, value, onChange, children, label
                 </>
               )}
               {!t.bad && t.count !== undefined && (
-                <span className="ml-2 rounded-full bg-raised px-2 py-0.5 text-xs text-muted">{t.count}</span>
+                <span className="ml-2 rounded bg-raised px-2 py-0.5 text-xs text-muted">{t.count}</span>
               )}
             </button>
           )

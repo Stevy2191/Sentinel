@@ -80,7 +80,7 @@ function TagsTab({ onEdit }: { onEdit?: (group: TagGroup) => void }) {
     <div className="flex flex-col gap-4">
       <ol className="grid gap-4 md:grid-cols-3">
         {STEPS.map(([title, text], i) => (
-          <li key={title} className="rounded-xl border border-line bg-surface p-4 text-sm">
+          <li key={title} className="rounded-lg light-edge bg-surface p-4 text-sm">
             <p className="flex items-center gap-2 font-semibold">
               <span className="grid h-6 w-6 place-items-center rounded-full bg-brand/15 text-xs text-brand">{i + 1}</span>
               {title}
@@ -109,7 +109,7 @@ function Groups({ groups, onEdit }: { groups: TagGroup[]; onEdit?: (group: TagGr
   const own = groups.filter((g) => !g.built_in).length
   const shown = groups.filter((g) => query.trim() === '' || groupMatches(g, query))
   return (
-    <section aria-labelledby="tag-groups" className="min-w-0 rounded-xl border border-line bg-surface">
+    <section aria-labelledby="tag-groups" className="min-w-0 rounded-lg light-edge bg-surface">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 p-5 pb-3">
         <h2 id="tag-groups" className="font-semibold">
           Tag groups
@@ -178,5 +178,5 @@ function Groups({ groups, onEdit }: { groups: TagGroup[]; onEdit?: (group: TagGr
 const CHIP = { plain: 'bg-raised', own: 'bg-ok/15 text-ok', warn: 'bg-warn/15 text-warn' }
 
 function Chip({ kind, children }: { kind: keyof typeof CHIP; children: React.ReactNode }) {
-  return <span className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-medium ${CHIP[kind]}`}>{children}</span>
+  return <span className={`inline-block rounded px-2 py-0.5 text-[13px] font-medium ${CHIP[kind]}`}>{children}</span>
 }

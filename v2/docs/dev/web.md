@@ -122,6 +122,14 @@ good for the second step. An unfinished setup (`GET /setup` says
   `ui/Table` do it themselves; a hand-written `<table>` gets the class `stack`
   (`theme.css`) and `data-h` with the column's name on its cells.
   `e2e/phone.spec.ts` checks every page in its list for this.
+- The look (since 2026-12-30): neutral charcoal, one ice-blue accent, Geist.
+  Color means trouble. A state that needs nobody is plain words (`quiet` in
+  `TONES`), trouble gets a filled badge, and a chosen button is `bg-raised`,
+  not the accent. A card is `rounded-lg bg-surface light-edge`: no outline in
+  the dark theme, a thin one in the light. Only what floats (dialogs, menus,
+  tips) has a border. Names that are links (`text-brand font-medium`) are
+  drawn in the text color by `theme.css`. States are written out: "Critical",
+  never "CRIT".
 - Scrollbars are styled once, in `src/theme/theme.css` (`--scroll`), for every
   box. Don't style them in a component.
 - Jokes go in `src/feedback/fun.ts` and respect `useFun()`. A line for a page

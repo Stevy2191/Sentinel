@@ -33,7 +33,7 @@ export function HostsTabs({ at, matching, children }: HostsTabsProps) {
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
       <h1 className="sr-only">{title}</h1>
       <nav aria-label="Parts of Hosts" className="flex gap-1 overflow-x-auto">
-        {tab('hosts', 'All hosts', '/hosts', count !== undefined && <span className="rounded-full bg-raised px-2 py-0.5 text-xs font-medium tabular-nums text-muted">{matching === undefined ? count : `${matching.toLocaleString('en-US')} of ${count}`}</span>)}
+        {tab('hosts', 'All hosts', '/hosts', count !== undefined && <span className="rounded bg-raised px-2 py-0.5 text-xs font-medium tabular-nums text-muted">{matching === undefined ? count : `${matching.toLocaleString('en-US')} of ${count}`}</span>)}
         {tab('agents', 'Agents', '/hosts/agents', waiting > 0 && <Chip kind="warn">{waiting} waiting</Chip>)}
       </nav>
       <PageJoke />

@@ -14,7 +14,7 @@ export function EntryCard({ entry }: { entry: MibEntry }) {
     ['Description', entry.description],
   ]
   return (
-    <section aria-label={entry.name || entry.oid} className="min-w-0 rounded-xl border border-line bg-surface p-5">
+    <section aria-label={entry.name || entry.oid} className="min-w-0 rounded-lg light-edge bg-surface p-5">
       <h2 className="mb-3 font-semibold [overflow-wrap:anywhere]">{entry.name || entry.oid}</h2>
       <dl className="grid md:max-h-72 grid-cols-[7rem_minmax(0,1fr)] gap-x-4 gap-y-2 overflow-y-auto text-sm">
         {rows

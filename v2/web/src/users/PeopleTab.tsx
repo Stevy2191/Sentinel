@@ -32,7 +32,7 @@ export function PeopleTab({ roles, onEdit, onDelete }: { roles: Role[]; onEdit: 
         />
         <Select label="Role" value={role} onChange={(e) => setRole(e.target.value)} options={[{ value: '', label: 'All roles' }, ...roles.map((r) => ({ value: String(r.id), label: r.name }))]} />
       </div>
-      <div className="overflow-x-auto rounded-xl border border-line bg-surface">
+      <div className="overflow-x-auto rounded-lg light-edge bg-surface">
         <table className="stack w-full text-sm" aria-label="People">
           <thead className="text-left text-xs text-muted">
             <tr className="border-b border-line">
@@ -109,7 +109,7 @@ function Invitations({ roles }: { roles: Role[] }) {
   if (open.isError) return <ErrorState error={open.error} what="the open invitations" onRetry={() => void open.refetch()} />
   if (!open.data?.length) return null
   return (
-    <section aria-labelledby="invitations" className="rounded-xl border border-line bg-surface">
+    <section aria-labelledby="invitations" className="rounded-lg light-edge bg-surface">
       <h2 id="invitations" className="px-5 pb-2 pt-4 font-semibold">
         Invited, not here yet
       </h2>

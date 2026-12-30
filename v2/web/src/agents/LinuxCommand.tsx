@@ -23,7 +23,7 @@ export function LinuxCommand({ text, noCurl, root = false, main }: { text: strin
               type="button"
               aria-pressed={h.sudo === sudo}
               onClick={() => setSudo(h.sudo)}
-              className={cx('h-8 rounded-md px-3 text-sm', h.sudo === sudo ? 'bg-primary text-on-primary' : 'border border-line bg-raised hover:bg-raised/70')}
+              className={cx('h-8 rounded-md px-3 text-sm', h.sudo === sudo ? 'bg-raised font-medium text-fg' : 'text-muted hover:bg-raised hover:text-fg')}
             >
               {h.label}
             </button>

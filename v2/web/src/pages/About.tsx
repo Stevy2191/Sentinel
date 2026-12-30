@@ -48,7 +48,7 @@ function This({ about: a }: { about: AboutSentinel }) {
   const agents = useAgents().data?.filter((x) => x.update !== null)
   const old = agents?.filter((x) => x.update !== 'current').length ?? 0
   return (
-    <section aria-label="This Sentinel" className="rounded-xl border border-line bg-surface p-4 sm:p-5">
+    <section aria-label="This Sentinel" className="rounded-lg light-edge bg-surface p-4 sm:p-5">
       <div className="flex items-center gap-4 border-b border-line/60 pb-4">
         <img src="/logo-large.webp" width={80} height={80} alt="" />
         <div>
