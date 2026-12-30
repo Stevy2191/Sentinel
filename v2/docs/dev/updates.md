@@ -7,9 +7,10 @@ User-facing: `help/about-sentinel.md`.
 - **Which build runs:** `SENTINEL_BUILD` in the image, "commit time". Without it
   (a build of somebody's own) nothing is looked for.
 - **Which is the newest:** the annotations `org.opencontainers.image.revision` and
-  `.created` on the index of `ghcr.io/stevy2191/sentinel:edge`. The job "Publish" in
+  `.created` on the index of `ghcr.io/stevy2191/sentinel:edge`. The job "image" in
   `.github/workflows/v2-image.yml` writes them. The image is asked, not the branch
-  `main`: a commit has no image until its build is done, and may never get one.
+  `main`: a commit has no image until its build and all tests are done, and may never
+  get one.
   Annotations, not the image's own configuration, because the registry answers that
   with a redirect, which `Outbound` does not follow.
 - **Newer** goes by the time of the commit. An image without annotations is an

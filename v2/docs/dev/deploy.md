@@ -9,7 +9,7 @@
 | `deploy/setup.sh` | Asks how Sentinel is reached (own proxy, Caddy, only http), writes `.env` and starts it. For Caddy it writes `compose.override.yaml` and `Caddyfile`, with a first line by which it knows them as its own; files of others it sets aside only after a yes |
 | `deploy/update.sh` | Updates Sentinel for the button on the page About; `setup.sh --updates on` installs it as a service (see `updates.md`). `scripts/try-update.sh` tries it |
 | `scripts/try-setup.sh` | Runs `setup.sh` with every choice against a real Docker; `.github/workflows/v2-setup.yml` does so on changes |
-| `.github/workflows/v2-image.yml` | Builds the image and starts it with Compose until healthy; on a push to `main`, publishes it as `ghcr.io/stevy2191/sentinel:edge` and `:sha-<commit>` |
+| `.github/workflows/v2-image.yml` | Builds the image and starts it with Compose until healthy; on a push to `main`, publishes it as `ghcr.io/stevy2191/sentinel:edge` and `:sha-<commit>`, once all tests of that commit passed (see [Publishing](#publishing)) |
 
 The image is about 115 MB: the server binary, the built web UI in
 `/usr/share/sentinel/web` with the agent's packages in `agent/`, PostgreSQL's
@@ -36,6 +36,25 @@ browser that trusted the certificate once would otherwise refuse the address for
 a year when the certificate is lost or HTTPS is turned off. Sentinel sees a proxy
 on the same machine as an address of the Compose network, never as `127.0.0.1`,
 so the script asks Docker for that network.
+
+## Publishing
+
+Installs run `edge`, so it only moves to an image whose commit passed everything:
+
+1. The job "image" builds it, tries it, and puts it in the registry as `candidate`,
+   which no install takes. The job "windows" tries the agent's installer.
+2. The job "publish" waits for `v2.yml` of the same commit, and for `v2-agent.yml` if
+   it ran (`scripts/wait-for-tests.sh`). Then it gives the candidate the names `edge`
+   and `sha-<commit>`. Nothing is built again. On `main` a newer merge does not stop
+   the tests of an older one, since the image of that one waits for them.
+3. When a test failed, nothing is published and installs keep what they have; the next
+   merge that passes brings both changes. Was it the test and not the change? Run the
+   failed jobs of `v2.yml` again, then the job "publish". It refuses to go back to an
+   older commit than the published one.
+
+`v2-setup.yml` is not waited for: it tries `setup.sh` with the image that is out already.
+
+## Other notes
 
 Building behind a TLS-inspecting proxy (like the build sandbox) needs the
 proxy's CA in both build stages (`NODE_EXTRA_CA_CERTS`,
