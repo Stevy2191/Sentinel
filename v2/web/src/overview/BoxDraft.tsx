@@ -75,7 +75,7 @@ function rand(seed: number) {
 
 export function Box({ name, kind }: { name: string; kind: string }) {
   return (
-    <div className="mt-4">
+    <div className="mt-4 min-h-[216px]">
       {kind === 'sites' && <Sites rows={SITES[name] ?? []} hosts={name === 'Hosts'} />}
       {kind === 'kinds' && <Kinds rows={KINDS[name] ?? []} good={name === 'Hosts' ? 'up' : 'OK'} />}
       {kind === 'day' && <Day name={name} />}

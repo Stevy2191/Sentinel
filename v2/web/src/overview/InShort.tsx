@@ -119,6 +119,14 @@ export function InShort({ f, site, onSite }: { f: Figures; site: string; onSite:
 
 const hostText = (t: TroubledHost) => (t.state === 'down' ? 'down' : t.state === 'unreachable' ? 'cannot be reached' : servicesText(t))
 
+/** DRAFT: what a box can show. */
+const VIEWS = [
+  { key: 'kinds', label: 'Kind' },
+  { key: 'sites', label: 'Site' },
+  { key: 'day', label: '24 hours' },
+  { key: 'limits', label: 'Limits' },
+]
+
 interface PanelProps {
   name: string
   /** What the first of the parts is called: "20 of 21 up". */
@@ -138,10 +146,22 @@ function Panel({ name, good, parts, trouble, say, more }: PanelProps) {
   const rest = trouble.total - trouble.items.length
   const [params] = useSearchParams()
   const heat = params.get('heat')
-  const box = params.get('box')
+  const [view, setView] = useState('kinds')
+  const box = params.has('box') ? view : null
   return (
     <div role="group" aria-label={name} className="min-w-0 rounded-lg bg-surface light-edge p-5">
-      <h2 className="text-sm font-medium text-muted">{name}</h2>
+      <div className="flex min-h-7 items-center justify-between gap-3">
+        <h2 className="text-sm font-medium text-muted">{name}</h2>
+        {box && (
+          <div role="group" aria-label={`Show ${name.toLowerCase()} by`} className="flex gap-0.5">
+            {VIEWS.map((v) => (
+              <button key={v.key} type="button" aria-pressed={v.key === box} onClick={() => setView(v.key)} className={cx('h-7 rounded px-2 text-[13px]', v.key === box ? 'bg-raised font-medium text-fg' : 'text-muted hover:bg-raised hover:text-fg')}>
+                {v.label}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
       <p className="tabular-nums">
         <span className="text-4xl font-semibold leading-tight tracking-tight">{(parts[0]?.n ?? 0).toLocaleString('en-US')}</span>{' '}
         <span className="text-muted">
