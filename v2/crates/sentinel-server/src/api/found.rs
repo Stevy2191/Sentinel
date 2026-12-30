@@ -41,6 +41,7 @@ pub fn routes() -> Router<AppState> {
 
 /// Why nobody wants a device.
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(as = FoundIgnored)]
 pub struct Ignored {
     /// Since when (Unix seconds).
     pub at: i64,
@@ -426,6 +427,7 @@ pub struct IgnoreRequest {
 /// Devices to propose again.
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
+#[schema(as = FoundRestoreRequest)]
 pub struct RestoreRequest {
     /// 100 at most.
     pub ids: Vec<i64>,

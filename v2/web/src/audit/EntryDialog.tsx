@@ -10,7 +10,7 @@ export function EntryDialog({ entry, onClose }: { entry: AuditEntry; onClose: ()
   const noted = notes(entry)
   const facts: Array<[string, React.ReactNode]> = [
     ['When', <Time key="at" at={entry.at} style="full" />],
-    ['Who', entry.actor_kind === 'api_token' ? `${entry.actor} (API token)` : entry.actor],
+    ['Who', entry.actor_kind === 'api_token' ? `${entry.actor} (API token)` : entry.actor_kind === 'assistant' ? `${entry.actor} (AI assistant)` : entry.actor],
     ['Object', objectText(entry)],
     ['From', entry.source_ip ?? '—'],
     ['Result', failed ?? 'Done'],

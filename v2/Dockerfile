@@ -30,6 +30,8 @@ COPY Cargo.toml Cargo.lock ./
 COPY .sqlx/ .sqlx/
 COPY crates/ crates/
 COPY migrations/ migrations/
+# AI assistants read the Help articles (crates/sentinel-server/build.rs).
+COPY help/ help/
 COPY spikes/ spikes/
 RUN cargo build --release --locked -p sentinel-server \
  && mkdir -p /out/secrets /out/backups \

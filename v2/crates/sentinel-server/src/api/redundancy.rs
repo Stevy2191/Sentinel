@@ -60,6 +60,7 @@ pub struct GroupMemberView {
 
 /// What backs each other up.
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(as = RedundancyGroupView)]
 pub struct GroupView {
     /// Id.
     pub id: i64,
@@ -108,6 +109,7 @@ pub struct GroupMemberRequest {
 /// A group.
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
+#[schema(as = RedundancyGroupRequest)]
 pub struct GroupRequest {
     /// 1 to 100 characters. Its check gets this name too.
     pub name: String,

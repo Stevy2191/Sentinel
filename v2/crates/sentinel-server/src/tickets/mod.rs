@@ -81,6 +81,7 @@ pub struct UsedFields {
 /// Where a ticket goes and what it is filed as.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
+#[schema(as = TicketPlace)]
 pub struct Place {
     /// Department.
     pub department: Choice,
@@ -234,6 +235,7 @@ pub struct ConnectInput {
 /// Asks for a test ticket.
 #[derive(Debug, Clone, Default, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
+#[schema(as = TicketTestInput)]
 pub struct TestInput {
     /// Where to; null: where everything else goes.
     #[serde(default)]

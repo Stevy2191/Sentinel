@@ -48,6 +48,8 @@ clean them up. `crate::services` does both in one transaction. Never write
 | `folders` | The folder tree. A site is a folder with `is_site` | Root is id 1, "All hosts", the only one with no parent. Names are unique among siblings |
 | `folder_settings` | Inherited settings set on a folder: key and JSON value | One row per folder and key |
 | `hosts` | One row per monitored thing: name, addresses, `check_mode`, notes, `state` (`enabled`, `disabled`, `paused`) | `state` is what people chose, not UP or DOWN. Names are unique in any case |
+| `assistants` | AI assistants, their hashed keys and what each may do | [ai-assistants.md](ai-assistants.md) |
+| `assistant_proposals` | Changes that AI assistants propose, the steps sealed | [ai-assistants.md](ai-assistants.md) |
 | `pending_changes` | Changes that wait to be activated, sealed; forgotten once decided | [pending-changes.md](pending-changes.md) |
 | `config_versions` | Earlier versions of the configuration, one document each | [config-versions.md](config-versions.md) |
 | `help_articles`, `help_images` | Your own Help articles and their pictures | `services.runbook` and the setting `help.runbook` hold a slug ([help.md](help.md)) |
@@ -208,6 +210,7 @@ retention policy, or a line with a reason in `NO_RETENTION`
 | `device_configs` | 2 years, and always the newest of each host | `retention::apply`, hourly, `retention.device_configs_days` |
 | `outside_routes` | 30 days | `retention::apply`, hourly |
 | `tool_runs` | 90 days | `retention::apply`, hourly |
+| `assistant_proposals` | 1 year after they are decided or dropped | `retention::apply`, hourly |
 | `pending_changes` | 1 year after they are decided | `retention::apply`, hourly |
 | `config_versions` | 1 year, and always the newest 50 | `retention::apply`, hourly |
 | `help_images` no article uses | 1 day | `sweep_images`, when an article is saved or deleted |

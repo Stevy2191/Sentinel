@@ -94,6 +94,7 @@ fn actions(kind: &str) -> Option<&'static [&'static str]> {
             "pending_change",
         ],
         "server" => &[
+            "assistant",
             "help_article",
             "config_version",
             "place",

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE assistants SET may_propose = $3, enabled = $2,\n                enabled_at = CASE WHEN $2 AND NOT enabled THEN now() ELSE enabled_at END\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Bool",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "98fc155da13da80c0879df5e9c308e3f2345069b4dd105772a876a6f7f2533ab"
+}

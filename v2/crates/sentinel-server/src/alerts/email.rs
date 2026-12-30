@@ -6,6 +6,7 @@ use utoipa::ToSchema;
 
 /// Something to open from a message.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[schema(as = EmailLink)]
 pub struct Link {
     /// What it says.
     pub label: String,

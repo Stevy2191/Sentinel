@@ -144,7 +144,9 @@ impl Tools {
         whom: Whom,
         through: Option<Through>,
     ) -> Result<(i64, oneshot::Receiver<Ended>), CannotStart> {
-        let _place = self.place(new.user_id)?;
+        // Assistants, which are no users, share one place.
+        let who = new.user_id.unwrap_or_default();
+        let _place = self.place(who)?;
         let mut conn = store.pool().acquire().await.map_err(StoreError::from)?;
         let id = tool_runs::insert(&mut conn, new).await?;
         drop(conn);
@@ -172,7 +174,7 @@ impl Tools {
         inner.running.insert(
             id,
             Running {
-                user_id: new.user_id,
+                user_id: who,
                 found,
                 task: task.abort_handle(),
                 ending: false,

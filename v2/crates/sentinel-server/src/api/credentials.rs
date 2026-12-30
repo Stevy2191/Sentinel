@@ -218,6 +218,7 @@ pub async fn remove(
 /// What to try on which host.
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
+#[schema(as = CredentialTestInput)]
 pub struct TestInput {
     /// The host. It must be in a place where the credential may be used.
     pub host_id: i64,

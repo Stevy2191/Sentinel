@@ -35,8 +35,9 @@ export default defineConfig({
     },
     // Tests that add hosts or services go last: others count them.
     { name: 'changes', testMatch: '**/*.changes.spec.ts', dependencies: ['chromium'], use: BROWSER },
-    // Going back to an earlier version undoes what other tests are doing.
-    { name: 'last', testMatch: '**/*.last.spec.ts', dependencies: ['changes'], use: BROWSER },
+    // Going back to an earlier version undoes what other tests are doing, and
+    // a change elsewhere stops what waits from going live: one at a time.
+    { name: 'last', workers: 1, testMatch: '**/*.last.spec.ts', dependencies: ['changes'], use: BROWSER },
   ],
   webServer: [
     {

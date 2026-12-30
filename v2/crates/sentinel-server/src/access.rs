@@ -284,6 +284,14 @@ const ADMIN_ONLY: [Permission; 5] = [
     Permission::AuditView,
 ];
 
+/// Permissions an AI assistant never has.
+const NOT_FOR_ASSISTANTS: [Permission; 4] = [
+    Permission::ConfigsView,
+    Permission::MediaView,
+    Permission::UsersManage,
+    Permission::CredentialsManage,
+];
+
 /// Where a grant applies.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Target {
@@ -514,6 +522,18 @@ impl Access {
             TokenScope::Admin => {}
         }
         self
+    }
+
+    /// An AI assistant: sees every site, and nothing of people, secrets or
+    /// who watches what. What it may do by itself is decided for each
+    /// operation (`crate::assistants::catalog`).
+    pub fn assistant() -> Self {
+        let mut access = Self::system();
+        access.admin = false;
+        for g in &mut access.grants {
+            g.permissions.retain(|p| !NOT_FOR_ASSISTANTS.contains(p));
+        }
+        access
     }
 
     /// The keys of the permissions held anywhere, in registry order.

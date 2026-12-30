@@ -1,0 +1,118 @@
+# AI assistants
+
+Connect Claude, or another AI app that speaks MCP, and ask it things like:
+
+- *What is wrong at the Annex right now, and since when?*
+- *Which of my switches have no temperature check?*
+- *Add these five printers and watch their toner.*
+- *Why did nobody get a message last night?*
+
+Each assistant has **its own key and its own name**. It never signs in as you.
+You choose for each one whether it only looks, and you can shut it out with
+one click. When something has to change, it writes a plan, and **nothing
+happens until you say yes in Sentinel**.
+
+This page is for administrators.
+
+Open **Configure > Integrations > AI assistants**.
+
+## Turning it on
+
+AI assistants are off until you choose **Turn on**. **Turn off** stops all of
+them at once.
+
+What an assistant reads goes to the company behind it: names, addresses,
+problems and settings of your network. Turn this on only if that is fine
+for you.
+
+## Connecting Claude Code
+
+1. Choose **+ Connect**. Give it a name, such as `Claude`, so you can tell
+   later what each one did.
+2. Choose what it may do: **Only look**, or **Look, test and propose**.
+3. Sentinel shows a command, once. Run it on your computer:
+
+   ```bash
+   claude mcp add --transport http sentinel https://monitor.example.org/mcp \
+     --header "Authorization: Bearer sntlai_..."
+   ```
+
+4. Start `claude` and ask: *What does Sentinel say?*
+
+Your computer has to reach Sentinel's address. Sentinel does not have to be
+on the internet for this.
+
+**Another app?** Any app that takes the address of an MCP server (the
+*streamable HTTP* kind) and a header works: use the address and the
+`Authorization` header from the command.
+
+Give each app its own connection, so that you can shut out one and keep the
+others.
+
+## Shutting one out
+
+Under **Connected**, choose **Shut out**. Its very next question is refused,
+and what it proposed is refused too. Nothing else changes: your own sign-in,
+your API tokens and the other assistants go on.
+
+- **Let in** lets it back in with the same key.
+- **New key** is for a key that somebody else may have seen. The old one stops
+  working at once.
+- **Remove** is for good.
+
+An assistant that nobody used for 90 days is shut out by itself.
+
+## What it may do
+
+Choose it for each assistant, at any time. It counts from the next question
+on.
+
+| | Such as | Only look | Look, test and propose |
+| --- | --- | --- | --- |
+| **Look** | Hosts, problems, graphs, maps, settings, the Help | Yes | Yes |
+| **Test** | Ping, traceroute, ports, a certificate, one SNMP value | No | Yes |
+| **Change** | Hosts, checks, thresholds, tags, downtimes, alert rules, comments, acknowledging | No | After your yes |
+| **Delete, accounts, passwords and keys, sign-in, backups, server settings** | | No, it explains how | No, it explains how |
+
+It sees every site. It never sees passwords, communities or keys, who watches
+what on your media servers, or people's accounts. **Do not type a password
+into the conversation.** Where one is needed, it tells you where in Sentinel to
+type it.
+
+## Saying yes or no
+
+What an assistant wants to change is under **Waiting for your yes**:
+
+- its title and reason, in the assistant's words, and
+- each step in **Sentinel's** words: what it does, to what, and what each
+  field is now and will be. Decide by these.
+
+**Yes, do it** runs the steps in order. The audit log has them as yours, since you
+said yes, and says which assistant asked. It stops at the first one
+that fails and says why; the steps before it stay done. **No** takes a word
+for the assistant, so that it can do better.
+
+Only an administrator can answer, and only here: a *yes* typed into the conversation does
+nothing. After 7 days without an answer a plan is dropped. If what it
+changes was changed by somebody meanwhile, Sentinel refuses: say no, and
+let the assistant look again.
+
+If [every change waits for review](pending-changes.md), a yes puts the
+changes there.
+
+To undo a change, see [Earlier versions](earlier-versions.md).
+
+## What it did
+
+**Recent activity** lists what the assistants looked at, tested and proposed in
+the last 30 days. All of it is in the [audit log](audit-log.md) too, under the
+assistant's own name.
+
+## When something does not work
+
+- **404, "turned off":** an administrator has to turn AI assistants on.
+- **401:** the key is wrong, or the assistant is shut out. Look under
+  **Connected**.
+- **"You only look here":** choose **Look, test and propose** for it.
+- **"Too many questions in a minute":** 120 a minute is the most. It goes on
+  by itself a little later.

@@ -14,6 +14,9 @@ never only in a chat.
   2026-12-24 with the owner's go, next to the last tasks of phase 3).
 - **Phase 5:** `v2/docs/plans/phase-5-servers.md` (started 2026-12-26 with the
   owner's go, next to phase 4; its migrations are 0200 to 0299).
+- **AI assistants (MCP):** `v2/docs/dev/ai-assistants.md` (from phase 6, brought forward by the
+  owner on 2026-12-29). A new API endpoint has to be put in a class in
+  `assistants/catalog.rs`, or a test fails.
 - **Look ahead:** `v2/docs/plans/look-ahead.md` (what phases 4 to 9 need from
   earlier ones; read it before writing or changing a phase plan).
 - **Page designs:** `v2/docs/mockups/phase-N/` (renders of the locked mockups).

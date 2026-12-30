@@ -97,6 +97,7 @@ pub struct Row {
 
 /// One side of an outage.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+#[schema(as = CompareSide)]
 pub struct Side {
     /// Since.
     pub from: i64,

@@ -210,6 +210,7 @@ pub(crate) async fn place(
 /// One device to look at.
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
+#[schema(as = SeveralLookRequest)]
 pub struct LookRequest {
     /// An address or a DNS name.
     pub address: String,

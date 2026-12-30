@@ -80,6 +80,7 @@ pub struct ResetRequest {
 
 /// A link token (the part after `#token=` in the emailed link).
 #[derive(Debug, Deserialize, ToSchema)]
+#[schema(as = LinkTokenRequest)]
 pub struct TokenRequest {
     /// The token.
     pub token: String,
@@ -104,6 +105,7 @@ pub struct ResetFinishRequest {
 
 /// The account an invitation will create.
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(as = InvitationLinkView)]
 pub struct InvitationView {
     /// Sign-in name.
     pub username: String,
@@ -115,6 +117,7 @@ pub struct InvitationView {
 
 /// Accepting an invitation.
 #[derive(Debug, Deserialize, ToSchema)]
+#[schema(as = InvitationAcceptRequest)]
 pub struct AcceptRequest {
     /// The token.
     pub token: String,

@@ -7,6 +7,7 @@ pub mod agents;
 pub mod alerts;
 pub mod api;
 pub mod api_tokens;
+pub mod assistants;
 pub mod backups;
 pub mod bulk;
 pub mod command;

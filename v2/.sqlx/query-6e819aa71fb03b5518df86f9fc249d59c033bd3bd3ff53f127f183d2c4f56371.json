@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE assistant_proposals SET state = 'failed', steps = NULL,\n                outcome = '[{\"ok\": false, \"message\": \"Sentinel stopped before this was done. Look at what was changed.\"}]'\n         WHERE state = 'running' AND decided_at < now() - interval '1 hour'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "6e819aa71fb03b5518df86f9fc249d59c033bd3bd3ff53f127f183d2c4f56371"
+}

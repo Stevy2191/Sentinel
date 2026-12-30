@@ -31,7 +31,8 @@
                 "system",
                 "user",
                 "api_token",
-                "agent"
+                "agent",
+                "assistant"
               ]
             }
           }
