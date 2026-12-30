@@ -14,6 +14,7 @@ sentinel-core = { workspace = true, features = ["openapi"] }
 sentinel-map = { workspace = true, features = ["openapi"] }
 sentinel-store.workspace = true
 sentinel-mibs.workspace = true
+sentinel-media.workspace = true
 sentinel-nagios.workspace = true
 sentinel-notify.workspace = true
 sentinel-offsite.workspace = true
@@ -61,6 +62,8 @@ uuid.workspace = true
 webauthn-rs.workspace = true
 
 [dev-dependencies]
+# The real agent against the real server (tests/agents.rs).
+sentinel-agent = { path = "../sentinel-agent" }
 sentinel-simdevice.workspace = true
 serde.workspace = true
 sqlx.workspace = true

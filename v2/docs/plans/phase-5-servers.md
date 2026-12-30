@@ -95,10 +95,12 @@ Statuses: `todo`, `in progress (PR #n)`, `done`, `dropped (reason)`.
 - **A valid install token means trusted.** An expired or used token, a host
   that already has an agent, and a cloned machine wait for approval, and
   nothing they send is kept until then.
-- **Clones are noticed, not guessed.** Two machines with one key break the
-  rising number. Both then wait for a person, and Sentinel says which
-  addresses they came from.
-- **Revoking works at once.** It needs MFA, the next request is refused, and
+- **Clones are noticed, not guessed.** Each start of an agent has an id. When
+  an earlier start speaks again after a later one, two machines have one key.
+  Both then wait for a person, and Sentinel says which addresses they came
+  from. (Changed in A3: the rising number alone would miss clones, or lock out
+  a machine that went back to a snapshot.)
+- **Revoking works at once.** The next request is refused, and
   waiting requests are closed.
 - **Tokens for many servers** (Group Policy, scripts) have a limit: how many
   hosts, how many days, which addresses, and which folder they land in
@@ -151,7 +153,7 @@ Statuses: `todo`, `in progress (PR #n)`, `done`, `dropped (reason)`.
   list services, ping, traceroute and port check.
 - **Changing is off, twice** (choice 3). Restarting a service or running an
   approved script must be turned on when installing on that host **and** in
-  Sentinel, needs `servers.act` and a fresh MFA, and is in the audit log.
+  Sentinel, needs `servers.act`, and is in the audit log.
 - **There is no "run this command".** Scripts and plugins are files that an
   administrator put in the agent's own folder on that host. The agent
   refuses a file or folder that others can write to. The server can only
@@ -197,7 +199,7 @@ Statuses: `todo`, `in progress (PR #n)`, `done`, `dropped (reason)`.
 - **PDF and Word are made in the server** with no browser and no outside
   service. PDF with [Typst](https://docs.rs/crate/typst-as-lib/latest), a
   typesetting library in Rust; its helper crate says that its interface may
-  still change, so it is pinned and wrapped. A1 picks the Word library.
+  still change, so it is pinned and wrapped. Word with docx-rs (A1).
 
 ## Systems the agent runs on
 
@@ -243,73 +245,84 @@ and **S** is Should, as in the feature list.
 | ID | Task | Needs | | Status |
 | --- | --- | --- | --- | --- |
 | A0 | Copy the page designs from the canvas into `v2/docs/mockups/phase-5/`, names scrubbed; draw the missing ones (see "Page designs") and show those to the owner before they are built | none | M | todo |
-| A1 | Spikes, findings in `v2/spikes/README.md`: every Windows value under the service account, also on a domain controller; what a Windows Update search costs, and whether the offline search returns Windows's own last look; signed requests and a 50 s wait through Nginx Proxy Manager and a Cloudflare Tunnel; Word and PDF output; Redfish, Proxmox and Prism Central v4 with read-only accounts; tools to build an MSI and their license terms (WiX now has a [maintenance fee](https://docs.firegiant.com/wix/osmf/)) | none | M | todo |
+| A1 | Spikes, findings in `v2/spikes/README.md`: every Windows value under the service account, also on a domain controller; what a Windows Update search costs, and whether the offline search returns Windows's own last look; signed requests and a 50 s wait through Nginx Proxy Manager and a Cloudflare Tunnel; Word and PDF output; Redfish, Proxmox and Prism Central v4 with read-only accounts; tools to build an MSI and their license terms (WiX now has a [maintenance fee](https://docs.firegiant.com/wix/osmf/)) **Done without test machines:** Word, PDF, the MSI tool, the wait behind nginx | none | M | in progress |
 | A2 | Build and CI: agent for Linux amd64 and arm64 (one static program, no libraries needed) and Windows amd64; tests on both systems; size limit; `sentinel-winapi` with its own rules. Rust's Windows builds need [Server 2016 or newer](https://doc.rust-lang.org/stable/rustc/platform-support/windows-msvc.html) (choice 5) | none | M | done |
-| A3 | Wire types in `sentinel-core`: enroll, report, wait, instruction, late data; version numbers so that a newer server speaks with older agents; size limits; fuzz tests | none | M | todo |
+| A3 | Wire types in `sentinel-core`: enroll, report, wait, instruction, late data; version numbers so that a newer server speaks with older agents; size limits; fuzz tests | none | M | done |
 
 ### B. Agent and server speak
 
 | ID | Task | Needs | | Status |
 | --- | --- | --- | --- | --- |
-| B1 | Enrollment: keys, one-time and limited tokens, host made or matched (UUID, MAC, then a suggestion by name), Waiting for approval, clones, revoke, move to a new key; audit log | A3 | M | todo |
-| B2 | Reports **(T)**: signature, rising number, clock difference, limits per agent; one transaction per report through phase 3's path; a full queue answers "later" and the agent keeps the data | B1 | M | todo |
-| B3 | Agent core: schedule, sampling, own budget, settings from the server, clean stop, log; service on systemd and Windows | A2, A3 | M | todo |
-| B4 | Buffer on disk: survives a crash and a full disk, 24 hours, 200 MB; newest first, then the backlog at the server's pace; late data never alerts | B2, B3 | M | todo |
-| B5 | The waiting request: Check now, changed settings within 5 seconds, one-off jobs with time and size limits | B2, B3 | M | todo |
-| B6 | "Agent reports" check with its automatic dependency; the alert says when the host was restarted or shut down on purpose; host check mode chosen by itself: ping when Sentinel can reach the host, else the agent | B2 | M | todo |
-| B7 | Load test tool: 300 agents, and all of them returning after 24 hours | B4 | M | todo |
+| B1 | Enrollment: keys, one-time and limited tokens, host made or matched (UUID, MAC, then a suggestion by name), Waiting for approval, clones, revoke, move to a new key; audit log | A3 | M | done |
+| B2 | Reports **(T)**: signature, rising number, clock difference, limits per agent; one transaction per report through phase 3's path; a full queue answers "later" and the agent keeps the data | B1 | M | done |
+| B3 | Agent core: schedule, sampling, own budget, settings from the server, clean stop, log; service on systemd and Windows | A2, A3 | M | done |
+| B4 | Buffer on disk: survives a crash and a full disk, 24 hours, 200 MB; newest first, then the backlog at the server's pace; late data never alerts | B2, B3 | M | done |
+| B5 | The waiting request: Check now, changed settings within 5 seconds, one-off jobs with time and size limits | B2, B3 | M | done |
+| B6 | "Agent reports" check with its automatic dependency; the alert says when the host was restarted or shut down on purpose; host check mode chosen by itself: ping when Sentinel can reach the host, else the agent | B2 | M | done |
+| B7 | Load test tool: 300 agents, and all of them returning after 24 hours | B4 | M | done |
 
 ### C. Install, update, remove
 
 | ID | Task | Needs | | Status |
 | --- | --- | --- | --- | --- |
-| C1 | Linux: `.deb`, `.rpm` and one install command; own user; `sentinel-agent status` tells in plain words what is wrong (name, certificate, proxy, clock, token, waiting) | B3 | M | todo |
-| C2 | Windows: MSI with server and token, quiet install, Group Policy; the token never stays readable in a log or the registry | B3 | M | todo |
-| C3 | Signed releases: agent packages signed with a release key that is **not** on the Sentinel server, so a break-in there cannot send software to every server; the packages ship inside Sentinel's image, so no internet is needed; Windows code signing (choice 6); how to replace the key | A2 | M | todo |
-| C4 | Self-update: Update one, a test group, then all, spread out; back to the old version by itself when the new one has not reported within 5 minutes | C1, C2, C3, B5 | M | todo |
+| C1 | Linux: `.deb`, `.rpm` and one install command; own user; `sentinel-agent status` tells in plain words what is wrong (name, certificate, proxy, clock, token, waiting) | B3 | M | done |
+| C2 | Windows: MSI with server and token, quiet install, Group Policy; the token never stays readable in a log or the registry | B3 | M | done; tried on a domain with A1 |
+| C3 | Signed releases: agent packages signed with a release key that is **not** on the Sentinel server, so a break-in there cannot send software to every server; the packages ship inside Sentinel's image, so no internet is needed; Windows code signing (choice 6); how to replace the key | A2 | M | Started: releases are signed and can be checked; the check before installing comes with C4, Windows code signing before Sentinel goes on production servers |
+| C4 | Self-update: Update one, a test group, then all, spread out; back to the old version by itself when the new one has not reported within 5 minutes | C1, C2, C3, B5 | M | Built: one first and then all, without a test group to choose |
 | C5 | Uninstall from Sentinel ("Remove from host") and on the host; the host keeps its history | B5 | M | todo |
 | C6 | Replace v1's agents **(T)**: v1's agent cannot update itself, so `plan.md`'s "through self-update" will not work. The new installer finds the v1 agent and removes it once the host reports to v2 and a person says so; v1's thresholds for that server are offered for the new checks; a list shows which servers still run v1's. When it is empty, v1 can be switched off for servers | C1, C2 | M | todo |
+| C7 | A new token lets an agent back in that was rejected, revoked or replaced (see "How a server finds its host") | C1 | M | done |
+| C8 | A server joins the host that is there when name and address both match; the page asks "Same server" or "New server" when only one does | B1, I1 | M | done |
+| C9 | A server that was installed again takes its host back when the old agent is silent; of a cloned machine only the copy asks | C8 | M | done |
+| C10 | No second check for what the host is already checked for over SNMP | D2 | M | done |
+| C11 | "Remove the agent" on the host, without leftovers; deleting a host whose agent still runs says so and shows the uninstall command | I2 | M | done |
+| C12 | The Linux commands with and without `sudo`: Proxmox VE signs people in as root and has no `sudo` | I1 | S | done |
+| C13 | The lists of agents show the server's own address: behind a router all of them connect from one | I1 | S | done |
 
 ### D. What the agent reads
 
 | ID | Task | Needs | | Status |
 | --- | --- | --- | --- | --- |
-| D1 | System values on both systems: CPU with per core, steal and waiting for disk; load, memory, swap, disk space, inodes, disk speed and delay, network, uptime, processes, signed-in users, clock difference | B2 | M | todo |
-| D2 | Profiles for Linux and Windows Server **(T)**: found, recommended and default thresholds, in phase 3's format. By default: CPU, memory, disks with "full in N days", services set to start by themselves, failed units, restart, updates | D1 | M | todo |
-| D3 | Found on the host: file systems, network cards, systemd units, Windows services, containers, listening ports; new and gone go through phase 3's service changes. Temporary and per-user things are left out by default | D2 | M | todo |
+| D1 | System values on both systems: CPU with per core, steal and waiting for disk; load, memory, swap, disk space, inodes, disk speed and delay, network, uptime, processes, signed-in users, clock difference | B2 | M | done; not who is signed in on Windows, which its account may not see; on a real Windows server still to be tried (A1) |
+| D2 | Profiles for Linux and Windows Server **(T)**: found, recommended and default thresholds, in phase 3's format. By default: CPU, memory, disks with "full in N days", services set to start by themselves, failed units, restart, updates | D1 | M | done for both; services and failed units with D3, updates with F1 and F2 |
+| D3 | Found on the host: file systems, network cards, systemd units, Windows services, containers, listening ports; new and gone go through phase 3's service changes. Temporary and per-user things are left out by default | D2 | M | Built: file systems, network cards, systemd units, Windows services, containers (D8), listening ports; a switch for each service (owner, 2026-12-29) |
 | D4 | Hardware and software inventory with history: CPU, memory, disks, cards, BIOS, serial; installed packages and programs, sent only when they changed (Must since K needs them) | D1 | M | todo |
-| D5 | Linux: failed units, RAID, SMART, time sync | D2 | M | todo |
+| D5 | Linux: failed units, RAID, SMART, time sync | D2 | M | Started: failed units (D3), RAID and ZFS pools; time sync is the Clock check (D2). SMART to come: only root may ask a disk |
 | D6 | Windows: event log checks (count or match, with filters), performance counters, IIS sites and pools. Shipping the logs themselves stays in phase 7 | D2 | M | todo |
 | D7 | Windows roles: AD replication, DNS server, DHCP server; DHCP scopes feed phase 4's IP address management | D6 | M | todo |
-| D8 | Docker: containers up or down, restarts, CPU and memory each, image age; off until turned on | D2 | M | todo |
-| D9 | Process checks: count, CPU and memory by name | D1 | M | todo |
-| D10 | Log file watch: pattern, lines around it, follows rotated files | D2 | S | todo |
+| D8 | Docker: containers up or down, restarts, CPU and memory each, image age; off until turned on | D2 | M | Built: also health, uptime, image, ports, addresses, network and disk of each (owner, 2026-12-28); Linux only |
+| D9 | Process checks: count, CPU and memory by name | D1 | M | Built |
+| D10 | Log file watch: pattern, lines around it, follows rotated files | D2 | S | Built: only in folders that were allowed on the server itself |
 | D11 | Databases: connections, locks, age of the last backup, replication. SQL Server signs in with the agent's own account, PostgreSQL and MySQL over the local socket, so there is **no password to store** in the usual case; otherwise it is entered on the host and stays there. SQL Server uses [tiberius-ng](https://docs.rs/crate/tiberius-ng/latest), a community continuation of a driver that is no longer maintained: pinned and wrapped. Built as a separate program if it breaks the size limit. Oracle: choice 7 | D2 | M | todo |
+| D12 | Files and folders (owner, 2026-12-26): is it there, age of the newest, size, how many. Names, sizes and times only; the agent never reads what is in a file for this. Paths are typed on the server's page, with what was found shown before saving | D2 | M | Built |
+| D13 | Scheduled jobs (owner, 2026-12-26): systemd timers and Windows scheduled tasks with their last run and its result; warns when one fails or does not run. Cron keeps no result, and the agent's account sees almost no tasks of Windows, so those report with a push check | D2 | M | Built for systemd; Windows and cron by push check |
+| D14 | CPU and memory problems name the five programs or containers that use the most (owner, 2026-12-28): names and percentages, never command lines | D1, D2, D8 | S | done |
 
 ### E. Your own checks, tools and actions
 
 | ID | Task | Needs | | Status |
 | --- | --- | --- | --- | --- |
-| E1 | Local checks: a script prints `0 "Name" metric=1 Text`, each line is a check | B5, D3 | M | todo |
+| E1 | Local checks: a script prints `0 "Name" metric=1 Text`, each line is a check | B5, D3 | M | Built: `checks` beside `agent.toml`, help article "Check anything with your own script" |
 | E2 | Nagios plugins on the agent: folder, schedule, time limit, values into graphs; the whole process tree is stopped at the limit; the plugin checks that the Nagios import (phase 2, G1) set aside get a place to run | E1 | M | todo |
 | E3 | Nagios plugins "from the server" run on an agent of your choice (choice 8) | E2 | M | todo |
 | E4 | Network tools from an agent: ping, traceroute, port check, limited to addresses that the host's settings allow (v1's rules and tests) | B5 | M | todo |
 | E5 | Checks from several places: a website or service checked from the server and from chosen agents, to tell "down" from "down from here"; Outside services and NetPath (phase 4) use it for "from each site" | E4 | S | todo |
 | E6 | Looking on the host from a problem: top processes, largest folders, services; results go in the timeline | B5 | M | todo |
-| E7 | Changing: restart a service, run an approved script, also as a step of an action; both switches, kill switch, MFA, audit (choice 3). Last of this list, after its part of the threat model | E6 | M | todo |
+| E7 | Changing: restart a service, run an approved script, also as a step of an action; both switches, kill switch, audit (choice 3). Last of this list, after its part of the threat model | E6 | M | todo |
 | E8 | Live view: one value a second for 10 minutes, then it stops by itself | B5 | S | todo |
 | E9 | Internet speed test (owner, 2026-12-25): download, upload and latency of an internet line, by a button on the circuit (phase 3, F1) or on a schedule; off by default, a few runs a day at most, since each run fills the line. Runs from the server for its own line, or from an agent at a site for that site's line (built on E4). Results graphed on the circuit against the speed entered there; warn when the line stays well under it. Settle before building: which test service (its terms must allow automated tests; a self-hosted test server is an option) and how the page shows that a result is capped by the testing machine's own connection | E4 | M | todo |
+| E10 | Containers: stop, start and restart one from the server's page, and as a step of an action. The same safeguards as E7; only on a server where D8 is on. Asked for by the owner on 2026-12-27. Installing updates and backing up a container's data were looked at the same day and are not in this phase | E7, D8 | S | todo |
 
 ### F. Updates and change tickets
 
 | ID | Task | Needs | | Status |
 | --- | --- | --- | --- | --- |
-| F1 | Updates on Linux: waiting packages, security ones apart, restart needed; apt, dnf, zypper and pacman, from what the host already knows, without root. Arch: the agent refreshes a copy of the package lists in its own folder and never the host's (refreshing those without upgrading breaks Arch systems); Arch does not mark security updates, so K3 does. openSUSE Tumbleweed and Arch replace everything at once, so they count packages and not patches. One PR for apt and dnf, one for zypper and pacman | D2 | M | todo |
+| F1 | Updates on Linux: waiting packages, security ones apart, restart needed; apt, dnf, zypper and pacman, from what the host already knows, without root. Arch: the agent refreshes a copy of the package lists in its own folder and never the host's (refreshing those without upgrading breaks Arch systems); Arch does not mark security updates, so K3 does. openSUSE Tumbleweed and Arch replace everything at once, so they count packages and not patches. One PR for apt and dnf, one for zypper and pacman | D2 | M | done |
 | F2 | Updates on Windows: waiting updates with KB number and kind, last look, last installed, failed ones with their error, restart pending | D2, A1 | M | todo |
 | F3 | Default checks: a security update waits longer than 30 days, a restart is pending longer than 7 days, the last look failed. One check per host, not one per update | F1, F2 | M | todo |
 | F4 | Updates page: hosts by patch group, what waits, for how long, what failed; filters, CSV | F3 | M | todo |
-| F5 | Patch rounds: per patch group and window, what was planned, and afterward who was updated, needs a restart, failed or did not report | F4 | M | todo |
-| F6 | One change ticket per round, its approval, and the approved window as planned downtime | F5 | M | todo |
+| F5 | One change ticket per patch group and window: opened ahead with what is planned, and the result per server added afterward. Off until someone turns it on | F4 | M | todo |
+| F6 | Option, off by default: the ticket waits for approval, and only an approved window becomes planned downtime | F5 | S | todo |
 
 ### G. Hypervisors, hardware and storage
 
@@ -333,7 +346,7 @@ and **S** is Should, as in the feature list.
 | H3 | Follow-up actions: owner, date, ticket number, done; open ones stay listed until done | H1 | M | todo |
 | H4 | Incident summary of a month or quarter: count by severity and site, outage time, times to acknowledge and resolve against the period before, top causes, open follow-ups; sent on a schedule through phase 2's delivery | H2, H3 | M | todo |
 | H5 | Read-only link to a problem or incident report: 1 hour to 7 days, can be ended, in the audit log, never lists more than that one item | H1 | S | todo |
-| H6 | Monitoring gaps: a server without a disk check, a switch without uplink alerts, no parent, no owner, no agent; each with a button that fixes it | D2 | S | todo |
+| H6 | Missing checks ("Monitoring gaps" until 2026-12-26): a server without a disk check, a switch without uplink alerts, no parent, no owner, no agent; each with a button that fixes it | D2 | S | todo |
 
 ### K. Security view
 
@@ -354,14 +367,14 @@ vulnerabilities" below.
 
 | ID | Task | Design | Needs | Status |
 | --- | --- | --- | --- | --- |
-| I1 | Agents: waiting for approval first, list, version, own CPU and memory, install and uninstall help per system, revoke, update | Agents | B1 for a first version; C4, C5 to finish | todo |
-| I2 | Add host, "A server": pick the system, copy the command, watch it arrive, choose what to watch | Add device | C1, D3 | todo |
-| I3 | Host page for a server: tiles, disks with forecast, services, containers, updates, inventory, live view; only what this host has | Host detail; server parts to be drawn | D2, D3 | todo |
+| I1 | Agents, a tab of Hosts: waiting for approval first, list, version, own CPU and memory, install and uninstall help per system, revoke, update | Agents | B1 for a first version; C4, C5 to finish | Started: list, approval, revoking, new key; updating with C4 |
+| I2 | Hosts > Add host > Server: pick the system, copy the command, watch it arrive, choose what to watch, add your own checks (also later, on the server's page) | [add-server.png](../mockups/phase-5/add-server.png), [add-check.png](../mockups/phase-5/add-check.png) | C1, D3; D9, D10, D12, D13, E1 to finish | Started: Linux, Windows, and what the agent offers; own checks for files, folders, jobs, programs, logs, services and scripts (Services > Add a check); the others with D11 |
+| I3 | Host page for a server: tiles, disks with forecast, services, containers, updates, inventory, live view; only what this host has | Host detail; drawn and approved 2026-12-27 | D2, D3 | Started: tiles, disks with forecast, the agent, services, containers; updates with F, inventory with D4, live view later |
 | I4 | Problem page for a server, with the looking and changing actions | Problem detail: disk full | E6 | todo |
-| I5 | Updates and patch rounds | To be drawn | F4, F5 | todo |
+| I5 | Updates, with the next patch nights and their tickets | To be drawn | F4, F5 | todo |
 | I6 | Virtualization: clusters, nodes, machines; adding a cluster and picking machines | To be drawn | G5 | todo |
 | I7 | Reports: the page with its Incidents part, the incident report editor, the viewer. The other report kinds appear in phase 8, not as empty cards | Reports, Incident report, Report viewer | H1 to H4 | todo |
-| I8 | Monitoring gaps, and the end of a shared link as a visitor sees it | To be drawn | H5, H6 | todo |
+| I8 | Missing checks, a tab of Hosts, and the end of a shared link as a visitor sees it | [missing-checks.png](../mockups/phase-5/missing-checks.png); link to be approved | H5, H6 | todo |
 | I9 | Security: servers with exploited vulnerabilities first, then by severity; by vulnerability ("which servers have this one?") and by server; which update fixes it; a Security part on the host page | To be drawn | K5 | todo |
 
 ### J. Finish
@@ -375,30 +388,35 @@ vulnerabilities" below.
 
 ## Change tickets for updates (F5 and F6)
 
-Decided by the owner on 2026-12-24 (choice 9).
+Decided by the owner on 2026-12-24 (choice 9), and made smaller on
+2026-12-26: what is needed is to know when servers have updates, and a ticket
+that documents that they were installed. So there are no pages about "patch
+rounds", and that name is not used.
 
 1. **Before.** Patch group A has the window "2nd Tuesday, 22:00 to 02:00".
-   Three days earlier (the default; a setting) Sentinel opens **one** change ticket for the
-   group. It lists each server, the updates it needs, the window, and who
-   looks after the servers. If nothing is waiting, no ticket is opened.
-2. **Approval stays in the desk.** Sentinel reads the answer from the ticket:
-   an approval if the desk has them (Zoho Desk's interface lists a ticket's
-   approvals), or a status you choose, such as "Approved". Without a desk,
-   someone with the right permission approves in Sentinel.
-3. **An approved window becomes planned downtime**, so patching alerts
-   nobody. Not approved in time: no downtime, a note on the ticket, a message
-   to the group's owner, and alerts work as always.
-4. **The list is final when the window opens.** Updates that appear later
-   belong to the next round.
-5. **After.** Two hours after the window Sentinel adds what happened to the
+   Three days earlier (the default; a setting) Sentinel opens **one** change
+   ticket for the group. It lists each server, the updates it needs, the
+   window, and who looks after the servers. If nothing is waiting, no ticket
+   is opened.
+2. **The window is planned downtime**, so patching alerts nobody.
+3. **The list is final when the window opens.** Updates that appear later
+   belong to the next ticket.
+4. **After.** Two hours after the window Sentinel adds what happened to the
    ticket: updated, still needs a restart, failed (with the error), or did
    not report. A person closes the ticket.
 
+**Approval is an option, off by default (F6).** When it is on, Sentinel reads
+the answer from the ticket: an approval if the desk has them (Zoho Desk's
+interface lists a ticket's approvals), or a status you choose, such as
+"Approved". Not approved in time: no downtime, a note on the ticket, a message
+to the group's owner, and alerts work as always.
+
 What it needs from others: phase 2's ticketing ties a ticket to a problem, so
-F6 lets one belong to a patch round as well; phase 2's downtime series needs
-a "waits for approval" state. Phase 7's unplanned change detection and phase
-8's change calendar then read the same rounds. PRISM gets it through the same
-layer. Someone's own patch tool does the installing; Sentinel only looks.
+F5 lets one belong to a patch group's window as well; with F6, phase 2's
+downtime series needs a "waits for approval" state. Phase 7's unplanned change
+detection and phase 8's change calendar then read the same windows. PRISM gets
+it through the same layer. Someone's own patch tool does the installing;
+Sentinel only looks.
 
 ## Known vulnerabilities (K)
 
@@ -429,8 +447,8 @@ data files instead of asking a website about each package.
 - **Alerts stay few.** One check per server. By default it warns only for a
   vulnerability that is being exploited and has a fix. A new one on 12
   servers is one message. Everything else waits on the page for the next
-  patch round.
-- **Patch rounds (F5) use it:** the change ticket marks updates that fix an
+  patch night.
+- **Change tickets (F5) use it:** the change ticket marks updates that fix an
   exploited vulnerability. It does not list the open ones, because more
   people read the help desk than may see findings.
 - **Who may see it.** The list is a map for an attacker. A new permission,
@@ -481,6 +499,27 @@ Phase 9 adds the makers' own advisories for switches and firewalls, matched
 on the exact version that phase 3 stores. Its row said NVD, which is no longer
 a good base for that.
 
+## How a server finds its host
+
+Agreed with the owner on 2026-12-27, after trying it on real servers. The rule
+behind all of it: the person runs one command, and is asked only when Sentinel
+cannot know.
+
+| Case | What happens | Task |
+| --- | --- | --- |
+| Name and address match one host without an agent | It joins that host and keeps the history. `Files 01`, `files-01` and `files-01.example.org` are one name | C8 |
+| Only the name or only the address matches | It waits. "Add a server" and Hosts > Agents ask: same server, or a new one? Never a second host in silence. An address alone is not enough: behind a proxy or at another site it can be another device's | C8 |
+| Found by discovery, or read over SNMP | The same rule. Checks that are there stay; the agent adds only what is missing, so one full disk is one alert | C8, C10 |
+| Installed again (same UUID or network card, good token) | It takes its host back when the old agent is silent or said that it stops. While that one still reports, a person decides | C9 |
+| Cloned with the agent in it | The agent keeps the UUID that its key was made on. On another machine it makes a new key by itself and asks, so the original never stops. A container has no UUID of its own: there the server notices two with one key, and both ask | C9 |
+| Renamed | Nothing: the key says who it is. The host keeps its name in Sentinel | |
+| Rejected, revoked or replaced, then installed again | The new token counts, with a new key. Without a new token it stays out | C7 |
+| The agent is taken off a server | One button on the host revokes the agent, removes its checks and pings the host from then on, when only the agent said whether it is up and it answers. The history stays. It shows the uninstall command | C11 |
+| The host is deleted, and its agent still runs | The dialog says so and shows the uninstall command. Otherwise the agent comes back as one that waits | C11 |
+
+All of it needs an install token that works; without one an agent always waits.
+Joining by itself is for hosts without an agent that is trusted and reports.
+
 ## Order and parallel work
 
 1. **Groundwork and engine:** A1 to A3, B1 to B6. One thread. A0 beside it.
@@ -495,7 +534,7 @@ a good base for that.
      wanted sooner.
 4. **Then the security view:** K1 to K6 and I9, once D4, F1 and F2 are in. It
    comes at the end of this phase, so it does not hold up the first servers.
-5. **E7 last of the Musts**, after its threat model.
+5. **E7 last of the Musts**, after its threat model, and E10 right after it.
 6. **Shoulds** (D10, E5, E8, G6, G8, H5, H6, K7) fill gaps
    and can slip without holding up J.
 
@@ -538,10 +577,12 @@ page.
 The owner's changes since then win: Add host starts with "What do you want to
 monitor?", a page shows only what fits the kind of host, and long lists are
 50 rows per page in a box of fixed height.
+Whatever has to do with monitoring hosts is reached from Monitor > Hosts, so
+that nobody has to search for it (2026-12-26). Discovery stays in Configure.
 
 **No design yet**, to be drawn in A0 and shown to the owner first: the server
-parts of the host page, Updates and patch rounds, Security, Virtualization, Monitoring
-gaps, a shared link's page.
+parts of the host page, Updates and its change ticket, Security, Virtualization, a
+shared link's page.
 
 | Help article | Covers |
 | --- | --- |
@@ -550,7 +591,7 @@ gaps, a shared link's page.
 | `old-windows-servers.md` | Watching servers that cannot run the agent |
 | `server-checks.md`, `windows-roles.md`, `docker.md`, `database-checks.md` | What is watched and what the alerts mean |
 | `local-checks.md`, `nagios-plugins.md`, `server-actions.md` | Your own scripts, and turning on changes |
-| `os-updates.md`, `patch-rounds.md` | Waiting updates, change tickets |
+| `os-updates.md`, `change-tickets.md` | Waiting updates, change tickets |
 | `known-vulnerabilities.md`, `server-settings-checks.md` | What is checked, what cannot be seen, who may look |
 | `proxmox.md`, `nutanix.md`, `hardware-health.md` | The read-only account in each, adding machines |
 | `incident-reports.md`, `incident-summary.md`, `share-a-link.md` | Reports for leadership |
@@ -599,7 +640,8 @@ All settled by the owner on 2026-12-24.
    be one on the machine that hosts Sentinel.
 9. **Change tickets for updates.** Decided: yes, F5 and F6 as
    described above. One ticket per patch group and window, opened 3 days
-   ahead, and a round needs approval.
+   ahead. Changed on 2026-12-26: no patch round pages, and approval is
+   an option that is off by default.
 10. **Where to test.** Decided: homelab first, with at least one Windows
     server, one Linux server, one Docker host and Proxmox. Then a group of
     less important servers for the 20-server week. Nutanix needs a real
@@ -610,6 +652,9 @@ All settled by the owner on 2026-12-24.
     this phase, because it needs the package and update lists first.
 13. **Who sees vulnerabilities.** Decided: administrators at
     first; they give the permission to others.
+14. **When to build media and game servers.** Decided on 2026-12-27: not in this
+    phase, but after Sentinel 2 is in production as the main Sentinel. The server
+    agent goes first. Plan: [later-media-and-game-servers.md](later-media-and-game-servers.md).
 
 ## Notes for later tasks
 
@@ -618,3 +663,35 @@ All settled by the owner on 2026-12-24.
 - A2: the agent is built for musl and tested on that target, not on the
   developer's own. A dependency with C code needs `musl-tools` in
   `v2-agent.yml`, and ends checking the Windows code from Linux: prefer pure Rust.
+- A3: read a frame in the order `parse`, `verify`, agent trusted and number new,
+  `read`. The content is unpacked last, so an unknown sender costs little.
+- B1: a message is known by its agent, its run and its number, all three;
+  `Wait` counts apart, because it is open while the others come and go.
+  Anything new that an agent sends goes through `agents/intake.rs`, so that
+  the checks stand in one place.
+- B2: a new value goes in `sentinel_core::agent::catalog` first; others are
+  skipped.
+- D1: a graph costs a series for each disk, card and file system. Keep `graph`
+  off for what only matters now, such as each core. The percentage of a ZFS pool
+  leaves out snapshots and virtual disks; H or D5 can read the pool itself.
+- B3: TLS is rustls on Linux and Windows' own on Windows, so the Windows code can
+  still be checked from Linux. The installers (C1, C2) write `agent.toml`,
+  `install-token` and, on Linux, `machine-uuid`, which only root can read.
+- B4: the agent keeps values, not states. From late values D2 makes graphs only: a
+  problem that came and went while the server was away is not in the history. If
+  that is missed, judge late reports apart and write closed problems.
+- I3: `/hosts/{id}/server` works out the forecast on each request, from a week of hourly
+  values for each disk. If a server with many file systems makes that slow, keep it
+  with the pace that the checks read once an hour.
+- D2: a host page shows the checks of an agent like all others. I3 has the tiles.
+  Rules by "kind of check" call them `agent`.
+- B5: instructions have a time and a size limit in the protocol, and the server
+  gives up after it. Stopping a job on the agent comes with the first one that
+  takes time (E6); "Check now" takes a moment.
+- B6: whether a real server says "on purpose" when it shuts down or restarts has
+  to be tried with A1, on Debian or Ubuntu, a Red Hat relative and Windows. Tests
+  here only cover the conversation.
+- C1: the packages are files beside the web interface (`/agent/`), and
+  `sha256.txt` names them. C3 signs them; C4 has to see from there which version
+  Sentinel has. `sentinel-agent status` reads `status.json`; what D and E add
+  can leave a word there too.

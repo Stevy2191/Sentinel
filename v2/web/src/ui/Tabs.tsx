@@ -8,6 +8,8 @@ export interface TabItem<K extends string> {
   count?: number
   /** So many are in trouble; shown instead of the count. */
   bad?: number
+  /** None of those is critical. */
+  mild?: boolean
 }
 
 export interface TabsProps<K extends string> {
@@ -74,12 +76,22 @@ export function Tabs<K extends string>({ items, value, onChange, children, label
               onClick={() => onChange(t.key)}
               onKeyDown={(e) => onKey(e, i)}
               className={cx(
-                'whitespace-nowrap border-b-2 px-4 py-2 text-sm font-medium transition-colors',
+                // Holds the text for screen readers, which would widen a phone's page.
+                'relative whitespace-nowrap border-b-2 px-4 py-2 text-sm font-medium transition-colors',
                 selected ? 'border-brand text-fg' : 'border-transparent text-muted hover:text-fg',
               )}
             >
               {t.label}
-              {!!t.bad && <> <span className="ml-1 rounded-full border border-crit/50 bg-crit/15 px-2 py-0.5 text-xs text-crit">{t.bad}<span className="sr-only"> in trouble</span></span></>}
+              {!!t.bad && (
+                <>
+                  {' '}
+                  <span className={cx('ml-1 tabular-nums', t.mild ? 'text-warn' : 'text-crit')}>
+                    <span aria-hidden>{t.mild ? '▲' : '✕'} </span>
+                    {t.bad}
+                    <span className="sr-only"> in trouble</span>
+                  </span>
+                </>
+              )}
               {!t.bad && t.count !== undefined && (
                 <span className="ml-2 rounded-full bg-raised px-2 py-0.5 text-xs text-muted">{t.count}</span>
               )}

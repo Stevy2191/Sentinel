@@ -943,12 +943,6 @@ async fn tests_say_so_and_secrets_stay_secret() -> Result<()> {
         r.body
     );
 
-    // Nobody but administrators, and only after a recent code.
-    sqlx::query("UPDATE sessions SET mfa_at = now() - interval '1 day'")
-        .execute(s.db.store.pool())
-        .await?;
-    let r = s.c.send("DELETE", DESK, None).await?;
-    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
     s.tickets
         .disconnect(&Actor::system("test"), &Origin::default())
         .await
@@ -963,7 +957,6 @@ async fn tests_say_so_and_secrets_stay_secret() -> Result<()> {
     // Someone limited to one site manages settings there at most, and this
     // is about every site.
     for q in [
-        "UPDATE sessions SET mfa_at = now()",
         "UPDATE user_roles SET role_id = (SELECT id FROM roles WHERE name = 'Viewer')",
         "INSERT INTO role_grants (role_id, permissions, everywhere) SELECT id, '{settings.manage}', true FROM roles WHERE name = 'Viewer'",
     ] {

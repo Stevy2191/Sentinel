@@ -21,8 +21,9 @@ Ingest::submit ──► bounded channel (10,000) ──► one worker
 ```
 
 - **Back-pressure.** `submit` never waits: a full channel returns `Full`
-  and counts `refused`. `submit_wait` waits for room (agents' HTTP handler
-  should use `submit` and answer 503 so the agent buffers).
+  and counts `refused`. `submit_wait` waits for room. `room` takes a place
+  first and fills it later: agents are told "taken" only when there is one
+  ([agent.md](agent.md)).
 - **Many at once.** `submit_all` hands over what one poll of a device found.
   The results of a host are judged in one transaction, in their order, and
   `telling::settle` decides once at the end who is told.
@@ -58,8 +59,8 @@ minutes after the start: right after a restart every check looks quiet, and
 the scheduler spreads the overdue ones over the first minute. A check with
 no result for 3 intervals (the kind's floor applied, `ProbeKind::min_timing`)
 gets a stale verdict through `step`, HARD at once (`max_attempts = 1`):
-UNKNOWN for services, DOWN for the host check of `agent` hosts (their
-heartbeat). Push checks get CRITICAL once their ping is later than period
+UNKNOWN for services. "Agent reports" and the host check of `agent` hosts have
+their own time and get CRITICAL and DOWN ([agent.md](agent.md)). Push checks get CRITICAL once their ping is later than period
 plus grace ([push.md](push.md)). Only enabled services that still exist
 are watched. The database is asked only for checks that have been quiet for 3
 times the shortest interval in use (`services::quiet`), so the sweep does not
@@ -75,5 +76,5 @@ warns about the queue and the late checks instead.
 ## Not here yet
 
 Notifications for `Notify`/`notify: true` events (phase 2), triggers on
-metrics (D9 / phase 2), the agent endpoint (phase 5). The scheduler (D4,
+metrics (D9 / phase 2). The scheduler (D4,
 `scheduler.md`) submits with `submit_wait`.

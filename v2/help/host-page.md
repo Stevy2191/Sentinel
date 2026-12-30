@@ -2,7 +2,8 @@
 
 Click a host's name in any list to open its page. The top line shows its
 state, address and folder. If the device has a web page of its own, the
-address links to it.
+address links to it. Beside it are **Check now**, **Tools** and **More**; see
+[below](#check-now-and-tools).
 
 Problems that are open right now are listed above the tabs.
 
@@ -19,7 +20,6 @@ Problems that are open right now are listed above the tabs.
   health to watch. The host keeps its checks and history. Once it is read this
   way, **Watch more** offers what is not watched yet.
 - **Recent events**: when something changed state.
-- **Quick actions**: see below.
 - **Place in the network**: what the host is reached through and what is
   behind it, so that [one outage gives one alert](one-outage-one-alert.md).
 - **About**, **Tags and labels**, **Custom fields**: what you know about it.
@@ -33,6 +33,35 @@ A device that is read over SNMP also shows, as far as it tells:
 - **CPU**, **Memory**, **Temperature** (the hottest sensor), **Ports up** and
   **Uptime**.
 - **Busiest ports**: those with the most traffic right now.
+
+## A server with the agent
+
+A server with the [agent](install-the-agent.md) has its own first page and tabs.
+A tab carries **▲** or **✕** and a number when checks of what is in it are in trouble.
+
+- **Overview**: CPU, memory, the fullest disk and the network right now, a day of
+  CPU and memory, and the **Latest events**: what went wrong, and what came right
+  again. Click a number for the rest.
+- **Disks**: how full each one is, and when it is **Full in** at the pace of the
+  last week. That takes two days to know. The color is that of the disk's check;
+  click the name to open it. Below it, how busy each disk is with reading and
+  writing. **RAID and ZFS pools** is there on a Linux server that has them.
+- **Network**: what goes in and out through each network card.
+- **System services**: what runs on the server. **Docker containers** are there when
+  [that is turned on](docker.md); **Linux services** or **Windows services** are
+  the programs that the server starts by itself, and whatever failed. Those in
+  trouble come first. **Monitor** turns one off that
+  [you do not care about](server-checks.md#turn-off-one-you-do-not-care-about). **Open ports** are those on which a program waits; see
+  [open ports](server-checks.md#open-ports). This is not the list of checks; that is **Services**. See
+  [what is checked](server-checks.md).
+- **Services**: what Sentinel checks, the worst first. **Triggers** and
+  **Everything it reports** (called All data on other hosts) open from here.
+- **Settings**: also About, tags and labels, its place in the network, and the
+  **Agent**: its last report, its version, what it uses itself, whether the
+  server's clock is right and how many people are signed in. **Reports waiting**
+  shows only while it catches up.
+
+While the agent is silent, the page says how old its values are.
 
 ## Interfaces
 
@@ -127,22 +156,23 @@ is not a change.
 
 ## All data
 
-Everything a device tells over SNMP, except its ports: how it is now, and the
-lowest and highest of the last 24 hours. Only what is **watched** can become a
-problem. **Watch** adds a check for a value; **Open** shows its graph.
+Everything a device tells over SNMP, except its ports, or a server's
+[agent](server-checks.md) reports: how it is now, and the lowest and highest of
+the last 24 hours. Only what is **watched** can become a problem. **Watch** adds a
+check for a value; **Open** shows its graph.
 
-A number beside the tab says that the device changed:
+A number beside the tab says that something changed:
 
 - **New**: it has something worth watching that was not there before, such as
   a second power supply. Watch it, or ignore it and say why.
 - **Not there any more**: a check looks at something the device no longer has.
-  Its problem is closed, and "SNMP answers" warns instead. Delete the check,
-  or leave it: it starts again by itself when the thing is back.
+  Its problem is closed, and "SNMP answers" or "Agent reports" warns
+  instead. Delete the check, or leave it: it starts again by itself when the thing is back.
 
-## Quick actions
+## Check now and Tools
 
 Only what fits the host is shown: a domain name has no SSH. What a host is
-was chosen when it was added; change it with **Edit**, under **Type**. A host
+was chosen when it was added; change it with **More**, then **Edit**, under **Type**. A host
 from before Sentinel asked is a device unless it was plainly something else.
 
 When a host answers over SNMP and turns out to be something else, such as a
@@ -150,22 +180,22 @@ gateway added as **Device on the network**, its page offers to change the type.
 **Keep it** hides the offer in this browser. Custom fields that the new type
 does not have lose what was filled in.
 
-| Type | Buttons |
+| Type | On offer |
 | --- | --- |
 | Network device, UPS | Check now, Ping, Traceroute, SNMP test, Copy SSH command, Open SSH |
 | Printer | Check now, Ping, Traceroute, SNMP test |
 | Device on the network | Check now, Ping, Traceroute, Copy SSH command, Open SSH, Remote Desktop file |
-| Website | Check now, Open website, Ping, Traceroute |
+| Website | Open website, Check now, Ping, Traceroute |
 | Certificate, Port | Check now, Ping, Traceroute |
 | Domain name, DNS record | Check now |
 | Backup or scheduled job | None: the job reports in by itself |
 
-A device that is on the [network map](network-map.md) also has **Show on map**.
+A device that is on the [network map](network-map.md) also has **Show on map**. All but Check now and Open website are under **Tools**.
 
 The Sentinel server does the checks, not your computer. The answer shows
-below the buttons.
+at the top of the page.
 
-| Button | What it does |
+| Action | What it does |
 | --- | --- |
 | Check now | Runs all of the host's checks right away. Needs the **Work on problems** permission. |
 | Open website | Opens the page that is checked, in a new tab. |
@@ -210,13 +240,20 @@ did not match. See [Thresholds and settings](thresholds-and-settings.md).
 
 ## Edit, clone, pause, delete
 
+These are under **More**.
+
 - **Edit** changes the name, type, address, folder, host check, notes and links.
+- **Plan downtime** keeps it quiet while you work on it; see [Planned downtime](downtime.md).
 - **Clone** makes a new host with the same setup; see
   [Bulk edit and Clone host](bulk-edit-and-clone.md).
+- **Install the agent**, for a server without one, shows the command that adds it to
+  this host. See [Install the agent](install-the-agent.md#a-server-that-is-in-sentinel-already).
 - **Pause** stops the checks for a while, **Disable** for good. You can say
   why, and everyone who opens the host reads it. **Turn on** starts them again.
 - **Turn alerts off** keeps checking the host, but nobody is told about its
   problems.
+- **Remove the agent** takes the [Sentinel agent](agents.md#remove-an-agent) off a server. The
+  host and its history stay.
 - **Delete** also removes its services, graphs and settings. Its past
   problems stay, see [Problems](problems.md#deleted-hosts). It cannot be
   undone.

@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router'
 import { api } from '../api/client'
+import type { Server } from '../agents/server'
+import { Uninstall } from '../agents/Uninstall'
 import { fieldError } from '../api/field-error'
 import { FormError } from '../feedback/FormError'
 import { folderPath, useFolders } from '../inventory/queries'
@@ -134,7 +136,7 @@ export function CloneHostDialog({ host, onClose }: DialogProps) {
 }
 
 /** Deleting takes the host's services, graphs and history along. */
-export function DeleteHostDialog({ host, services, onClose }: DialogProps & { services: number }) {
+export function DeleteHostDialog({ host, services, agent, onClose }: DialogProps & { services: number; agent?: Server | null }) {
   const client = useQueryClient()
   const navigate = useNavigate()
   const toast = useToast()
@@ -166,6 +168,13 @@ export function DeleteHostDialog({ host, services, onClose }: DialogProps & { se
         <p>
           This also deletes {services === 0 ? 'its' : services === 1 ? 'its service, and the' : `its ${services} services, and their`} graphs and settings. It cannot be undone. Past problems are kept under its name.
         </p>
+        {agent && (
+          <div className="rounded-md border border-warn/40 bg-warn/10 p-3">
+            <Uninstall os={agent.os} osName={agent.os_name}>
+              {agent.silent ? 'It has an agent, which may still be installed.' : 'An agent runs on it.'} Uninstall it on the server too. Otherwise it comes back and waits for your approval.
+            </Uninstall>
+          </div>
+        )}
         <p className="text-muted">To stop checking it for a while, pause or disable it instead.</p>
         <FormError error={remove.error} />
       </div>

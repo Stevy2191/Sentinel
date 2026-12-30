@@ -4,7 +4,7 @@
 //! `v2/docs/dev/mfa.md`.
 
 use sentinel_store::StoreError;
-use sentinel_store::audit::{self, Actor, AuditEvent, Origin, Outcome};
+use sentinel_store::audit::{self, Actor, AuditEvent, Change, ChangeAction, Origin, Outcome};
 use sentinel_store::mfa;
 use sentinel_store::users::{self, User};
 use serde::Serialize;
@@ -49,6 +49,23 @@ pub struct MfaStatus {
     pub recovery_codes_left: i64,
 }
 
+impl MfaStatus {
+    /// An authenticator app or a passkey is set up.
+    pub fn any(&self) -> bool {
+        self.authenticator || self.passkeys > 0
+    }
+}
+
+/// How setting up an authenticator app from the profile ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AuthenticatorChange {
+    /// The code was wrong, or nothing was started.
+    WrongCode,
+    /// In use. Recovery codes to show once, when it is the account's first
+    /// second step.
+    Done(Option<Vec<String>>),
+}
+
 /// A new authenticator secret to show once (as a QR code and as text).
 #[derive(Debug, Serialize, utoipa::ToSchema)]
 pub struct TotpSetup {
@@ -56,6 +73,38 @@ pub struct TotpSetup {
     pub secret: String,
     /// The `otpauth://` link to show as a QR code.
     pub otpauth_uri: String,
+}
+
+/// Someone who sets up their first second step wants to be asked for it.
+/// Changes nothing when it is required already.
+pub(super) async fn require_from_now_on(
+    conn: &mut PgConnection,
+    user_id: i64,
+    actor: &Actor,
+    origin: &Origin,
+) -> Result<(), StoreError> {
+    let Some(before) = users::get(conn, user_id).await? else {
+        return Ok(());
+    };
+    if before.second_step_required {
+        return Ok(());
+    }
+    users::set_second_step_required(conn, user_id, true).await?;
+    let after = users::get(conn, user_id).await?;
+    audit::record_change(
+        conn,
+        actor,
+        origin,
+        &Change {
+            object_type: "user",
+            object_id: &user_id.to_string(),
+            action: ChangeAction::Update,
+            before: Some(json!(before)),
+            after: Some(json!(after)),
+        },
+    )
+    .await?;
+    Ok(())
 }
 
 fn context(user_id: i64) -> String {
@@ -152,9 +201,8 @@ impl Accounts {
         Ok(Some(codes))
     }
 
-    /// Starts adding or replacing the authenticator app of a signed-in user
-    /// (the caller asks for a recent second step first). The current app
-    /// keeps working until [`Self::confirm_authenticator_change`].
+    /// Starts adding or replacing the authenticator app of a signed-in
+    /// user. The current app keeps working until [`Self::confirm_authenticator_change`].
     pub async fn begin_authenticator_change(&self, user: &User) -> Result<TotpSetup, AccountError> {
         let secret = Zeroizing::new(totp::new_secret().map_err(|e| AccountError::Random(e.to_string()))?);
         let sealed = self
@@ -175,14 +223,16 @@ impl Accounts {
         })
     }
 
-    /// Puts the new authenticator app in use, given a code from it. False
-    /// if the code is wrong or none was started. Recovery codes stay.
+    /// Puts the new authenticator app in use, given a code from it.
+    /// Recovery codes stay; an account whose first second step this is gets
+    /// them, and is asked for the second step from now on.
     pub async fn confirm_authenticator_change(
         &self,
         user: &User,
         code: &str,
         origin: &Origin,
-    ) -> Result<bool, AccountError> {
+    ) -> Result<AuthenticatorChange, AccountError> {
+        let actor = Actor::user(user.id, &user.username);
         let mut tx = self.store.pool().begin().await.map_err(StoreError::from)?;
         users::lock(&mut tx, user.id).await?;
         let replacement = mfa::replacement(&mut tx, user.id).await?;
@@ -191,12 +241,12 @@ impl Accounts {
             Some(sealed) => sealed,
             None => match mfa::totp(&mut tx, user.id).await?.filter(|t| !t.confirmed) {
                 Some(record) => record.secret_sealed,
-                None => return Ok(false),
+                None => return Ok(AuthenticatorChange::WrongCode),
             },
         };
         let secret = self.open_secret(user.id, &sealed)?;
         let Some(step) = totp::matching_step(&secret, code, totp::now_unix()) else {
-            return Ok(false);
+            return Ok(AuthenticatorChange::WrongCode);
         };
         let step = i64::try_from(step).unwrap_or(i64::MAX);
         let done = if replaced {
@@ -205,11 +255,21 @@ impl Accounts {
             mfa::confirm_totp(&mut tx, user.id, step).await?
         };
         if !done {
-            return Ok(false);
+            return Ok(AuthenticatorChange::WrongCode);
         }
+        let first = !replaced && sentinel_store::passkeys::count(&mut tx, user.id).await? == 0;
+        let codes = if first {
+            let (codes, hashes) =
+                totp::new_recovery_codes().map_err(|e| AccountError::Random(e.to_string()))?;
+            mfa::replace_recovery_codes(&mut tx, user.id, &hashes).await?;
+            require_from_now_on(&mut tx, user.id, &actor, origin).await?;
+            Some(codes)
+        } else {
+            None
+        };
         audit::audit(
             &mut tx,
-            &Actor::user(user.id, &user.username),
+            &actor,
             origin,
             &AuditEvent {
                 action: "auth.mfa_enrolled",
@@ -220,7 +280,7 @@ impl Accounts {
         )
         .await?;
         tx.commit().await.map_err(StoreError::from)?;
-        Ok(true)
+        Ok(AuthenticatorChange::Done(codes))
     }
 
     /// Checks a second step. Wrong codes count toward a lockout of
@@ -286,7 +346,6 @@ impl Accounts {
     }
 
     /// Replaces the user's recovery codes (the old ones stop working).
-    /// Callers require a recent second step (step-up).
     pub async fn regenerate_recovery_codes(
         &self,
         user: &User,

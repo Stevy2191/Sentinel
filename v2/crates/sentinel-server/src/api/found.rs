@@ -1,5 +1,5 @@
 //! The inbox of devices that scans found (phase 4, E4): add them as hosts,
-//! or ignore them. Developer notes: `v2/docs/dev/discovery.md`.
+//! ignore them, or take them off the list until a scan finds them again. Developer notes: `v2/docs/dev/discovery.md`.
 
 use std::collections::HashMap;
 
@@ -36,6 +36,7 @@ pub fn routes() -> Router<AppState> {
         .route("/discovery/found/add", post(add))
         .route("/discovery/found/ignore", post(ignore))
         .route("/discovery/found/restore", post(restore))
+        .route("/discovery/found/remove", post(remove))
 }
 
 /// Why nobody wants a device.
@@ -430,6 +431,14 @@ pub struct RestoreRequest {
     pub ids: Vec<i64>,
 }
 
+/// Devices to take off the list.
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RemoveRequest {
+    /// 100 at most.
+    pub ids: Vec<i64>,
+}
+
 /// How many changed.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct ChangedReply {
@@ -507,4 +516,42 @@ pub async fn restore(
     ApiJson(body): ApiJson<RestoreRequest>,
 ) -> Result<Json<ChangedReply>, ApiError> {
     set_ignored(&state, &caller, &body.ids, None).await
+}
+
+/// Takes found devices off the list. Unlike ignored ones, they are back when
+/// a scan finds them again. Ignored devices are left alone, because that would
+/// propose them again.
+#[utoipa::path(post, path = "/api/v2/discovery/found/remove", tag = "discovery", request_body = RemoveRequest,
+    responses((status = 200, body = ChangedReply), (status = 400, body = super::ErrorBody),
+              (status = 403, body = super::ErrorBody)))]
+pub async fn remove(
+    State(state): State<AppState>,
+    caller: Caller,
+    ApiJson(body): ApiJson<RemoveRequest>,
+) -> Result<Json<ChangedReply>, ApiError> {
+    caller.require(Permission::InventoryEdit)?;
+    few(body.ids.len())?;
+    let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
+    let mut rows = rows(&mut conn, &caller, &body.ids).await?;
+    rows.retain(|r| r.ignored_at.is_none());
+    let mine: Vec<i64> = rows.iter().map(|r| r.id).collect();
+    store::forget(&mut conn, &mine)
+        .await
+        .map_err(ApiError::internal)?;
+    drop(conn);
+    if !rows.is_empty() {
+        let addresses: Vec<&str> = rows.iter().map(|r| r.found.is.address.as_str()).collect();
+        let event = AuditEvent {
+            action: "discovery.remove",
+            outcome: Outcome::Success,
+            target: None,
+            detail: json!({ "name": addresses.join(", ") }),
+        };
+        state
+            .store
+            .audit(&caller.actor(), &caller.origin(), &event)
+            .await
+            .map_err(ApiError::internal)?;
+    }
+    Ok(Json(ChangedReply { changed: rows.len() }))
 }

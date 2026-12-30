@@ -113,6 +113,8 @@ pub struct PastProblem {
     pub close_note: String,
     /// Times raised while open.
     pub times_fired: i32,
+    /// The problem that causes it.
+    pub root_id: Option<i64>,
 }
 
 /// A host's problems: open ones first, then closed ones, newest first; and
@@ -128,7 +130,7 @@ pub async fn problems(
         r#"SELECT p.id, p.service, s.id AS "service_id?", p.trigger, p.severity, p.output,
                   to_char(p.opened_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "opened_at!",
                   to_char(p.closed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS closed_at,
-                  p.close_note, p.times_fired
+                  p.close_note, p.times_fired, p.root_id
            FROM problems p
            LEFT JOIN services s ON s.host_id = p.host_id AND s.name = p.service
            WHERE p.host_id = $1 AND ($2::TEXT IS NULL OR p.service = $2)

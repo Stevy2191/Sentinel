@@ -9,9 +9,6 @@ import { Logo } from '../app/Logo'
 import { usePageTitle } from '../app/page-title'
 import { NewPassword } from '../auth/NewPassword'
 import { longEnough } from '../auth/password'
-import { RecoveryCodes } from '../auth/RecoveryCodes'
-import { SecondStepSetup } from '../auth/SecondStepSetup'
-import { StepUpProvider } from '../auth/StepUpProvider'
 import { ErrorState } from '../feedback/ErrorState'
 import { FormError } from '../feedback/FormError'
 import { Loading } from '../feedback/Loading'
@@ -22,8 +19,8 @@ import { Button, Select, TextInput, cx } from '../ui'
 
 const STEPS = ['Your account', 'Server basics', 'First devices', 'Alerts']
 
-type Stage = { at: 'account' } | { at: 'second' } | { at: 'codes'; codes: string[] } | { at: 'basics' } | { at: 'devices' } | { at: 'alerts' }
-const STEP_OF: Record<Stage['at'], number> = { account: 0, second: 0, codes: 0, basics: 1, devices: 2, alerts: 3 }
+type Stage = { at: 'account' } | { at: 'basics' } | { at: 'devices' } | { at: 'alerts' }
+const STEP_OF: Record<Stage['at'], number> = { account: 0, basics: 1, devices: 2, alerts: 3 }
 
 /** First-run setup: the admin account, then three steps that can be skipped. */
 export function Setup() {
@@ -92,32 +89,20 @@ export function Setup() {
           )}
         </div>
         <section className="rounded-xl border border-line bg-surface p-6">
-          {current.at === 'account' && (restoring ? <RestoreStep onBack={() => setRestoring(false)} /> : <Account onDone={() => setStage({ at: 'second' })} />)}
-          {current.at === 'second' && (
-            <Narrow title="Second step at sign-in">
-              <SecondStepSetup onDone={(codes) => setStage({ at: 'codes', codes })} />
-            </Narrow>
-          )}
-          {current.at === 'codes' && (
-            <Narrow>
-              <RecoveryCodes codes={current.codes} onDone={() => setStage({ at: 'basics' })} />
-            </Narrow>
-          )}
+          {current.at === 'account' && (restoring ? <RestoreStep onBack={() => setRestoring(false)} /> : <Account onDone={() => setStage({ at: 'basics' })} />)}
           {current.at === 'basics' && <Basics onNext={() => setStage({ at: 'devices' })} />}
           {current.at === 'devices' && <Devices onNext={() => setStage({ at: 'alerts' })} />}
           {current.at === 'alerts' && (
-            <StepUpProvider>
-              <div className="space-y-5">
-                <StepHeading title="How do you want to hear about problems?">Set up one way now, and others later in Configure &gt; Integrations.</StepHeading>
-                <AlertsStep />
-                <FormError error={finish.error} />
-                <div className="flex justify-end">
-                  <Button busy={finish.isPending} onClick={() => finish.mutate()}>
-                    Finish
-                  </Button>
-                </div>
+            <div className="space-y-5">
+              <StepHeading title="How do you want to hear about problems?">Set up one way now, and others later in Configure &gt; Integrations.</StepHeading>
+              <AlertsStep />
+              <FormError error={finish.error} />
+              <div className="flex justify-end">
+                <Button busy={finish.isPending} onClick={() => finish.mutate()}>
+                  Finish
+                </Button>
               </div>
-            </StepUpProvider>
+            </div>
           )}
         </section>
         {current.at === 'account' && !restoring && (
@@ -139,15 +124,6 @@ export function Setup() {
           </div>
         )}
       </main>
-    </div>
-  )
-}
-
-function Narrow({ title, children }: { title?: string; children: ReactNode }) {
-  return (
-    <div className="mx-auto max-w-md">
-      {title && <h2 className="mb-3 text-lg font-semibold">{title}</h2>}
-      {children}
     </div>
   )
 }
@@ -235,7 +211,7 @@ function Account({ onDone }: { onDone: () => void }) {
       </div>
       <FormError error={create.error} shown={['code', 'display_name', 'username', 'password', 'email']} />
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-muted">Next: a second step for signing in, and 10 recovery codes to print or save.</p>
+        <p className="text-sm text-muted">This account signs in with its password alone. You can add an authenticator app or a passkey later, in your profile.</p>
         <Button type="submit" variant="primary" busy={create.isPending} disabled={!longEnough(form.password)}>
           Next
         </Button>

@@ -146,6 +146,23 @@ fn now() -> i64 {
     sentinel_server::health::now()
 }
 
+/// A time zone in which it is about noon now, so that the nightly copy at 01:00
+/// is far away whenever the tests run. A round that is asked for later than it
+/// would copy until the real clock gets there.
+fn midday_zone() -> String {
+    let hour = now().rem_euclid(DAY) / 3_600;
+    // West of Greenwich is `+` in these names.
+    format!("Etc/GMT{:+}", hour - 12)
+}
+
+/// An EdgeSwitch, with the enable password of the credential.
+fn edgeswitch() -> Cli {
+    Cli {
+        enable: Some("example-enable".to_owned()),
+        ..Cli::edgeswitch()
+    }
+}
+
 /// A signed-in client and what copies the devices.
 struct Setup {
     db: TestDb,
@@ -159,6 +176,12 @@ impl Setup {
             return Ok(None);
         };
         let mut c = Client::new(&db).await?;
+        c.ok(
+            "PUT",
+            "/api/v2/folders/1/settings/time_zone",
+            Some(json!({"value": midday_zone()})),
+        )
+        .await?;
         let ssh = json!({"name": "config-backup", "kind": "ssh", "user": "sentinel",
                          "password": "example-password", "enable": true, "enable_password": "example-enable",
                          "folders": [1]});
@@ -206,7 +229,8 @@ impl Setup {
     /// Runs a tool and waits for its end.
     async fn tool(&mut self, ask: Value) -> Result<Value> {
         let run = id(&self.c.ok("POST", "/api/v2/tools/runs", Some(ask)).await?);
-        for _ in 0..200 {
+        // Ten pings from a device take ten seconds, more on a busy machine.
+        for _ in 0..800 {
             let path = format!("/api/v2/tools/runs/{run}");
             let now = self.c.ok("GET", &path, None).await?;
             if now["run"]["status"] != "running" {
@@ -221,6 +245,16 @@ impl Setup {
         self.c
             .ok("GET", &format!("/api/v2/hosts/{host}/config"), None)
             .await
+    }
+
+    /// The names of the rules it breaks.
+    async fn broken(&mut self, host: i64) -> Result<Vec<String>> {
+        let c = self.config(host).await?;
+        let results = c["results"].as_array().into_iter().flatten();
+        Ok(results
+            .filter(|r| r["ok"] == false)
+            .filter_map(|r| r["name"].as_str().map(str::to_owned))
+            .collect())
     }
 
     /// The open problems of a host: check, severity and text.
@@ -360,21 +394,13 @@ async fn copies_versions_and_secrets() -> Result<()> {
         (&json!(1), &json!("core-sw-01"))
     );
 
-    // With its passwords only after a second step, and never unseen.
+    // With its passwords too, and never unseen.
     let whole = format!("/api/v2/hosts/{core}/config/{v2}/original");
     let r = s.c.ok("POST", &whole, None).await?;
     assert!(r["text"].as_str().is_some_and(|t| t.contains("example-other")));
     let looked = "SELECT count(*) FROM audit_log WHERE action = 'configuration.secrets_shown'";
     assert_eq!(s.count(looked).await?, 1);
-    sqlx::query("UPDATE sessions SET mfa_at = now() - interval '1 hour'")
-        .execute(s.db.store.pool())
-        .await?;
-    let r = s.c.send("POST", &whole, None).await?;
-    assert_eq!(r.body["error"]["code"], "mfa_step_up_required", "{}", r.body);
     // Somebody without the permission does not get it at all, but sees the rest.
-    sqlx::query("UPDATE sessions SET mfa_at = now()")
-        .execute(s.db.store.pool())
-        .await?;
     sqlx::query("UPDATE user_roles SET role_id = (SELECT id FROM roles WHERE name = 'Viewer')")
         .execute(s.db.store.pool())
         .await?;
@@ -519,7 +545,7 @@ async fn rules_that_configurations_must_meet() -> Result<()> {
         return Ok(());
     };
     let switch = serve_ssh(Cli::cisco(), host_key(false)?).await?;
-    let annex = serve_ssh(Cli::edgeswitch(), host_key(false)?).await?;
+    let annex = serve_ssh(edgeswitch(), host_key(false)?).await?;
     let core = s.host("core-sw-01", "cisco_ios", &switch).await?;
     s.host("annex-sw-01", "edgeswitch", &annex).await?;
     s.round(now()).await?;
@@ -530,8 +556,12 @@ async fn rules_that_configurations_must_meet() -> Result<()> {
     assert_eq!(all.len(), 10);
     for r in &all {
         assert_eq!((&r["broken"], &r["state"]), (&json!(0), &json!("none")), "{r}");
-        let cisco = r["systems"].to_string().contains("cisco_ios");
-        assert!(r["devices"].as_u64() >= Some(u64::from(cisco)), "{r}");
+        // Each of our two devices was looked at.
+        let systems = r["systems"].to_string();
+        let ours = ["cisco_ios", "edgeswitch"]
+            .iter()
+            .filter(|o| systems.contains(**o));
+        assert_eq!(r["devices"], ours.count(), "{r}");
     }
     let checks = "SELECT count(*) FROM services WHERE name = 'Configuration rules'";
     assert_eq!(s.count(checks).await?, 0);
@@ -616,6 +646,65 @@ async fn rules_that_configurations_must_meet() -> Result<()> {
     Ok(s.db.drop_db().await?)
 }
 
+/// An EdgeSwitch writes only what is not as it came: no line about Telnet or
+/// time is a good one (migration 0182).
+#[tokio::test]
+async fn an_edgeswitch_leaves_out_what_is_as_it_came() -> Result<()> {
+    const TELNET: &str = "No Telnet (EdgeSwitch)";
+    const TIME: &str = "Time servers are set (EdgeSwitch)";
+    let Some(mut s) = Setup::new().await? else {
+        return Ok(());
+    };
+    let switch = serve_ssh(edgeswitch(), host_key(false)?).await?;
+    let host = s.host("annex-sw-01", "edgeswitch", &switch).await?;
+    let good = edgeswitch().config;
+    assert!(!good.contains("telnet server") && !good.contains("sntp "));
+    s.ask(host).await?;
+    assert_eq!(s.config(host).await?["rules"], 3);
+    assert_eq!(s.broken(host).await?, [""; 0]);
+
+    change(&switch, |d| {
+        d.config = good.replace(
+            "\nconfigure\n",
+            "\nip telnet server enable\nconfigure\nno sntp client mode\n",
+        );
+    });
+    s.ask(host).await?;
+    assert_eq!(s.broken(host).await?, [TELNET, TIME]);
+
+    // An install from before, where somebody made one of them a warning and
+    // wrote the other one anew.
+    let pool = s.db.store.pool().clone();
+    sqlx::query(
+        "UPDATE config_rules SET must = true, state = 'warning',
+                lines = '{\"no ip telnet server enable\"}' WHERE name = $1",
+    )
+    .bind(TELNET)
+    .execute(&pool)
+    .await?;
+    sqlx::query("UPDATE config_rules SET must = true, lines = '{\"sntp server 10.*\"}' WHERE name = $1")
+        .bind(TIME)
+        .execute(&pool)
+        .await?;
+    sqlx::raw_sql(include_str!("../../../migrations/0182_edgeswitch_rules.sql"))
+        .execute(&pool)
+        .await?;
+    let rules: Vec<(bool, Vec<String>, String, i32)> = sqlx::query_as(
+        "SELECT must, lines, state, revision FROM config_rules WHERE name LIKE '%(EdgeSwitch)' ORDER BY name",
+    )
+    .fetch_all(&pool)
+    .await?;
+    let line = |l: &str| vec![l.to_owned()];
+    assert_eq!(
+        rules,
+        [
+            (false, line("ip telnet server enable"), "warning".to_owned(), 3),
+            (true, line("sntp server 10.*"), "none".to_owned(), 2),
+        ]
+    );
+    Ok(s.db.drop_db().await?)
+}
+
 #[tokio::test]
 async fn ping_and_traceroute_from_a_switch() -> Result<()> {
     let Some(mut s) = Setup::new().await? else {
@@ -641,7 +730,8 @@ async fn ping_and_traceroute_from_a_switch() -> Result<()> {
     assert_eq!(
         places,
         json!([{"host": {"id": switch, "name": "core-sw-01"},
-                "addresses": [{"address": "10.20.50.1", "port": "Vlan50", "description": "Phones"}]}])
+                "addresses": [{"address": "10.20.50.1", "port": "Vlan50", "description": "Phones"}],
+                "shared": true}])
     );
 
     let from = json!({"host": switch, "address": "10.20.50.1"});
@@ -652,7 +742,7 @@ async fn ping_and_traceroute_from_a_switch() -> Result<()> {
     assert_eq!(run["status"], "done", "{done}");
     assert_eq!(
         run["from"],
-        json!({"host_id": switch, "name": "core-sw-01", "address": "10.20.50.1"})
+        json!({"host_id": switch, "name": "core-sw-01", "address": "10.20.50.1", "own": false})
     );
     assert_eq!(
         (&run["host"]["id"], &run["options"]),
@@ -757,4 +847,345 @@ async fn ping_and_traceroute_from_a_switch() -> Result<()> {
     .await?;
     assert_eq!(from, ["core-sw-01"; 3]);
     Ok(())
+}
+
+const OWN: &str = "/api/v2/own-credentials";
+
+/// Somebody else in the same Sentinel.
+async fn another(c: &Client, name: &str, role: i64) -> Result<(i64, Client)> {
+    let pw = SecretString::from(PASSWORD);
+    let (user, _) = c
+        .state
+        .accounts
+        .create_local(
+            &NewAccount {
+                username: name,
+                display_name: "",
+                email: None,
+                password: &pw,
+                must_change_password: false,
+            },
+            &Actor::system("test"),
+            &Origin::default(),
+        )
+        .await?;
+    let pool = c.state.store.pool().clone();
+    sqlx::query("UPDATE user_roles SET role_id = $1 WHERE user_id = $2")
+        .bind(role)
+        .bind(user.id)
+        .execute(&pool)
+        .await?;
+    let mut other = Client {
+        state: c.state.clone(),
+        cookie: String::new(),
+    };
+    let sign_in = json!({"username": name, "password": PASSWORD});
+    other.ok("POST", "/api/v2/auth/sign-in", Some(sign_in)).await?;
+    sqlx::query("UPDATE sessions SET mfa_pending = false, mfa_at = now() WHERE mfa_pending")
+        .execute(&pool)
+        .await?;
+    Ok((user.id, other))
+}
+
+fn radius(name: &str) -> Value {
+    json!({"name": name, "user": "sentinel", "password": "example-password",
+           "enable": true, "enable_password": "example-enable"})
+}
+
+/// Sends it without and then with the key that the first answer names.
+async fn say_yes(c: &mut Client, path: &str, body: &Value, at: &str) -> Result<Reply> {
+    let asked = c.send("POST", path, Some(body.clone())).await?;
+    assert_eq!(asked.status, StatusCode::CONFLICT, "{}", asked.body);
+    assert_eq!(asked.body["error"]["code"], "unknown_device", "{}", asked.body);
+    assert_eq!(asked.body["error"]["fields"]["host"], "core-sw-01");
+    let mut yes = body.clone();
+    *yes.pointer_mut(at).expect("an object") = asked.body["error"]["fields"]["fingerprint"].clone();
+    c.send("POST", path, Some(yes)).await
+}
+
+#[tokio::test]
+async fn own_credentials_are_for_their_owner_only() -> Result<()> {
+    let Some(mut s) = Setup::new().await? else {
+        return Ok(());
+    };
+    let switch = serve_ssh(Cli::cisco(), host_key(false)?).await?;
+    let core = s.host("core-sw-01", "cisco_ios", &switch).await?;
+    s.set(core, "config.backup", json!(false)).await?;
+    let (ann, mut anns) = another(&s.c, "ann", 1).await?;
+
+    let made = anns.ok("POST", OWN, Some(radius("My RADIUS login"))).await?;
+    let mine = id(&made);
+    assert_eq!(
+        (&made["user"], &made["sign_in"], &made["secrets_set"]),
+        (
+            &json!("sentinel"),
+            &json!("password"),
+            &json!(["enable_password", "password"])
+        )
+    );
+    assert!(!made.to_string().contains("example-"), "{made}");
+    let twice = anns.send("POST", OWN, Some(radius("my radius LOGIN"))).await?;
+    assert!(
+        twice.body["error"]["fields"]["name"].is_string(),
+        "{}",
+        twice.body
+    );
+
+    // An administrator neither sees, changes, deletes nor uses it.
+    assert_eq!(s.c.ok("GET", OWN, None).await?, json!([]));
+    let shared = s.c.ok("GET", "/api/v2/credentials", None).await?;
+    assert!(!shared.to_string().contains("RADIUS"), "{shared}");
+    let one = format!("{OWN}/{mine}");
+    let ping = json!({"tool": "ping", "target": "10.20.9.5",
+                      "from": {"host": core, "own_credential": mine, "device_key": null}});
+    let test = json!({"host_id": core, "credential_id": mine, "device_key": null});
+    let copy = json!({"own_credential": mine});
+    s.set(core, "config.backup", json!(true)).await?;
+    for (method, path, body) in [
+        ("PUT", one.clone(), Some(radius("x"))),
+        ("DELETE", one.clone(), None),
+        ("POST", format!("{OWN}/test"), Some(test.clone())),
+        ("POST", "/api/v2/tools/runs".to_owned(), Some(ping.clone())),
+        ("POST", format!("/api/v2/hosts/{core}/config/copy"), Some(copy)),
+    ] {
+        let r = s.c.send(method, &path, body).await?;
+        assert_eq!(r.status, StatusCode::NOT_FOUND, "{method} {path}: {}", r.body);
+    }
+    s.set(core, "config.backup", json!(false)).await?;
+    assert_eq!(switch.seen().passwords, 0);
+
+    // The device gets no password before its owner says so, once.
+    let done = say_yes(&mut anns, "/api/v2/tools/runs", &ping, "/from/device_key").await?;
+    assert_eq!(done.status, StatusCode::CREATED, "{}", done.body);
+    let run = id(&done.body);
+    let path = format!("/api/v2/tools/runs/{run}");
+    let mut now_ = Value::Null;
+    // Ten pings from a device take ten seconds, more on a busy machine.
+    for _ in 0..800 {
+        now_ = anns.ok("GET", &path, None).await?;
+        if now_["run"]["status"] != "running" {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert_eq!(now_["run"]["status"], "done", "{now_}");
+    assert_eq!(now_["run"]["from"]["own"], true);
+    let tried = anns
+        .ok("POST", &format!("{OWN}/test"), Some(test.clone()))
+        .await?;
+    assert_eq!(
+        (&tried["ok"], &tried["name"]),
+        (&json!(true), &json!("acc-sw-01"))
+    );
+    let list = anns.ok("GET", OWN, None).await?;
+    assert_eq!(list[0]["last_used"]["host"]["name"], "core-sw-01", "{list}");
+
+    // Somebody else's yes does not count for another person.
+    let theirs = id(&s.c.ok("POST", OWN, Some(radius("Mine"))).await?);
+    let sent = switch.seen().passwords;
+    let ask = json!({"host_id": core, "credential_id": theirs});
+    let r = s.c.send("POST", &format!("{OWN}/test"), Some(ask)).await?;
+    assert_eq!(r.body["error"]["code"], "unknown_device");
+    // A wrong key is no yes.
+    let ask = json!({"host_id": core, "credential_id": theirs, "device_key": "SHA256:x"});
+    let r = s.c.send("POST", &format!("{OWN}/test"), Some(ask)).await?;
+    assert_eq!(r.body["error"]["code"], "unknown_device");
+    assert_eq!(switch.seen().passwords, sent);
+
+    // The right key is a yes.
+    let ask = json!({"host_id": core, "credential_id": theirs, "device_key": r.body["error"]["fields"]["fingerprint"]});
+    s.c.ok("POST", &format!("{OWN}/test"), Some(ask)).await?;
+
+    // The audit log says that, and not which.
+    let log: Vec<String> =
+        sqlx::query_scalar("SELECT action || ' ' || detail::text FROM audit_log WHERE action LIKE 'own_%'")
+            .fetch_all(s.db.store.pool())
+            .await?;
+    assert!(
+        log.iter().any(|l| l.starts_with("own_credential.device ")),
+        "{log:?}"
+    );
+    assert!(log.iter().all(|l| !l.contains("RADIUS")), "{log:?}");
+
+    // Whoever sets another password could sign in as Ann, but finds nothing.
+    let new = json!({"password": "another long staple battery"});
+    s.c.ok("POST", &format!("/api/v2/users/{ann}/password"), Some(new))
+        .await?;
+    let left: i64 = sqlx::query_scalar(
+        "SELECT (SELECT count(*) FROM user_credentials WHERE user_id = $1)
+              + (SELECT count(*) FROM user_devices WHERE user_id = $1)",
+    )
+    .bind(ann)
+    .fetch_one(s.db.store.pool())
+    .await?;
+    assert_eq!(left, 0);
+    s.c.ok("DELETE", &format!("{OWN}/{theirs}"), None).await?;
+    Ok(s.db.drop_db().await?)
+}
+
+/// An API token of theirs does not reach them.
+#[tokio::test]
+async fn own_credentials_need_a_person() -> Result<()> {
+    let Some(mut s) = Setup::new().await? else {
+        return Ok(());
+    };
+    let switch = serve_ssh(Cli::cisco(), host_key(false)?).await?;
+    let core = s.host("core-sw-01", "cisco_ios", &switch).await?;
+    let mine = id(&s.c.ok("POST", OWN, Some(radius("Mine"))).await?);
+    let ask = json!({"name": "script", "scope": "admin"});
+    let token = s.c.ok("POST", "/api/v2/tokens", Some(ask)).await?;
+    let token = token["token"].as_str().unwrap_or_default().to_owned();
+    assert!(!token.is_empty());
+    for (method, path, body) in [
+        ("GET", OWN.to_owned(), None),
+        ("POST", OWN.to_owned(), Some(radius("x"))),
+        ("DELETE", format!("{OWN}/{mine}"), None),
+        (
+            "POST",
+            format!("{OWN}/test"),
+            Some(json!({"host_id": core, "credential_id": mine})),
+        ),
+        (
+            "POST",
+            "/api/v2/tools/runs".to_owned(),
+            Some(json!({"tool": "ping", "target": "10.20.9.5",
+                        "from": {"host": core, "own_credential": mine}})),
+        ),
+        (
+            "POST",
+            format!("/api/v2/hosts/{core}/config/copy"),
+            Some(json!({"own_credential": mine})),
+        ),
+    ] {
+        let b = Request::builder()
+            .method(method)
+            .uri(&path)
+            .header(header::HOST, "monitor.example.org")
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .header(header::CONTENT_TYPE, "application/json");
+        let mut req = b.body(body.map_or_else(Body::empty, |b| Body::from(b.to_string())))?;
+        let addr: SocketAddr = "10.20.1.50:40000".parse()?;
+        req.extensions_mut().insert(ConnectInfo(addr));
+        let res = app(s.c.state.clone()).oneshot(req).await?;
+        assert_eq!(res.status(), StatusCode::FORBIDDEN, "{method} {path}");
+    }
+    assert_eq!(switch.seen().passwords, 0);
+    Ok(s.db.drop_db().await?)
+}
+
+/// A copy with one's own, on a device for which nothing shared is meant. The
+/// nights do not use it.
+#[tokio::test]
+async fn a_copy_with_ones_own() -> Result<()> {
+    let Some(mut s) = Setup::new().await? else {
+        return Ok(());
+    };
+    s.c.ok("DELETE", "/api/v2/folders/1/settings/ssh.credentials", None)
+        .await?;
+    let switch = serve_ssh(Cli::cisco(), host_key(false)?).await?;
+    let core = s.host("core-sw-01", "cisco_ios", &switch).await?;
+    assert_eq!(s.config(core).await?["state"], "no_sign_in");
+    let places = "/api/v2/tools/places";
+    assert_eq!(s.c.ok("GET", places, None).await?, json!([]));
+    let mine = id(&s.c.ok("POST", OWN, Some(radius("Mine"))).await?);
+    assert_eq!(s.c.ok("GET", places, None).await?[0]["shared"], false);
+    let ping = json!({"tool": "ping", "target": "10.20.9.5", "from": {"host": core}});
+    let r = s.c.send("POST", "/api/v2/tools/runs", Some(ping)).await?;
+    assert!(r.body["error"]["fields"]["from"].is_string(), "{}", r.body);
+
+    let copy = format!("/api/v2/hosts/{core}/config/copy");
+    assert_eq!(s.c.send("POST", &copy, None).await?.status, StatusCode::CONFLICT);
+    let body = json!({"own_credential": mine, "device_key": null});
+    let r = say_yes(&mut s.c, &copy, &body, "/device_key").await?;
+    assert!(r.status.is_success(), "{}", r.body);
+    assert_eq!(s.config(core).await?["state"], "waiting");
+    s.round(now()).await?;
+    let c = s.config(core).await?;
+    assert_eq!(c["versions"], 1, "{c}");
+    let sent = switch.seen().passwords;
+    assert!(sent > 0);
+    // Nobody misses the nights of a device that never had any.
+    assert_eq!(s.problems(core).await?, []);
+
+    // Not at night.
+    sqlx::query("UPDATE config_copies SET tried_at = now() - interval '1 day'")
+        .execute(s.db.store.pool())
+        .await?;
+    s.round(now()).await?;
+    assert_eq!(switch.seen().passwords, sent);
+
+    // Another device there gets nothing, also when the yes is older.
+    let other = serve_ssh(Cli::cisco(), host_key(false)?).await?;
+    s.set(core, "ssh.port", json!(other.addr.port())).await?;
+    let again = json!({"own_credential": mine});
+    s.c.ok("POST", &copy, Some(again.clone())).await?;
+    s.round(now()).await?;
+    assert_eq!(other.seen().passwords, 0);
+
+    // Once somebody accepts its key for Sentinel, the person is asked too.
+    let c = s.config(core).await?;
+    let new = json!({"fingerprint": c["new_key"]["fingerprint"]});
+    s.c.ok("POST", &format!("/api/v2/hosts/{core}/config/key"), Some(new))
+        .await?;
+    let r = s.c.send("POST", &copy, Some(again)).await?;
+    assert_eq!(r.body["error"]["code"], "unknown_device", "{}", r.body);
+    assert_eq!(r.body["error"]["fields"]["changed"], "true");
+    assert_eq!(other.seen().passwords, 0);
+    Ok(s.db.drop_db().await?)
+}
+
+/// Somebody asks with their own while a try with a shared one goes on, which
+/// the device refuses.
+#[tokio::test]
+async fn ones_own_waits_for_a_try_that_runs() -> Result<()> {
+    let Some(mut s) = Setup::new().await? else {
+        return Ok(());
+    };
+    // The device answers the shared one only after somebody has asked.
+    let held = Arc::new(tokio::sync::Mutex::new(()));
+    let hold = held.clone().lock_owned().await;
+    let device = Cli {
+        held: Some(held),
+        ..Cli::cisco()
+    };
+    let switch = serve_ssh(device, host_key(false)?).await?;
+    let core = s.host("core-sw-01", "cisco_ios", &switch).await?;
+    let mine = id(&s.c.ok("POST", OWN, Some(radius("Mine"))).await?);
+    let shared = s.c.ok("GET", "/api/v2/credentials", None).await?;
+    let wrong = json!({"name": "config-backup", "kind": "ssh", "user": "sentinel", "password": "another",
+                       "enable": false, "folders": [1]});
+    s.c.ok(
+        "PUT",
+        &format!("/api/v2/credentials/{}", id(&shared[0])),
+        Some(wrong),
+    )
+    .await?;
+    let mut copier = Copier::new(s.db.store.clone(), s.c.state.settings.key_ring());
+    let runs = tokio::spawn(async move { copier.all(now()).await });
+    for _ in 0..2000 {
+        if s.config(core).await?["state"] == "running" {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    assert_eq!(s.config(core).await?["state"], "running");
+    let copy = format!("/api/v2/hosts/{core}/config/copy");
+    let body = json!({"own_credential": mine, "device_key": null});
+    let r = say_yes(&mut s.c, &copy, &body, "/device_key").await?;
+    assert!(r.status.is_success(), "{}", r.body);
+    assert_eq!(s.config(core).await?["state"], "running");
+    drop(hold);
+    runs.await??;
+    s.round(now()).await?;
+    let c = s.config(core).await?;
+    assert_eq!(c["versions"], 1, "{c}");
+
+    // A try that was planned before somebody asked does not take its place.
+    s.c.ok("POST", &copy, Some(body)).await?;
+    let mut conn = s.db.store.pool().acquire().await?;
+    let begun = sentinel_store::device_configs::begins(&mut conn, core, None).await?;
+    assert!(!begun);
+    assert!(sentinel_store::device_configs::begins(&mut conn, core, Some(mine)).await?);
+    drop(conn);
+    Ok(s.db.drop_db().await?)
 }

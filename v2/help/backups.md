@@ -96,12 +96,11 @@ why. To update without a backup, set `SENTINEL_BACKUP_BEFORE_UPDATE` to `off`.
 ## Installed before December 26, 2026?
 
 Backups need a volume that older copies of `compose.yaml` do not have. Get
-the new one; your settings are in `.env` and stay:
+the new one, in the folder of Sentinel; your settings are in `.env` and stay:
 
 ```
-cd ~/sentinel
 cp compose.yaml compose.old.yaml
-curl -fsSLO https://raw.githubusercontent.com/Stevy2191/Sentinel/v2/v2/deploy/compose.yaml
+curl -fsSLO https://raw.githubusercontent.com/Stevy2191/Sentinel/main/v2/deploy/compose.yaml
 docker compose pull
 docker compose up -d
 ```

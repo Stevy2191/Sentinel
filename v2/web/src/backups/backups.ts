@@ -22,7 +22,7 @@ export interface Backup {
 export interface Backups {
   no_place: string | null
   key_saved: boolean
-  job: { what: 'backup' | 'restore'; started_at: number; running: boolean; error: string | null } | null
+  job: { what: 'backup' | 'restore' | 'update'; started_at: number; running: boolean; error: string | null } | null
   last: { reason: Reason; started_at: number; finished_at: number; bytes: number | null; error: string | null } | null
   /** Null while they are off or none was tried. */
   copies: { place: string; ok_at: number | null; files: number; bytes: number; error: string | null } | null

@@ -12,10 +12,32 @@ use sentinel_ssh::{Answer, Limits, SshError, reach, read_config};
 use sentinel_store::{Store, StoreError, credentials as saved, hosts};
 use zeroize::Zeroizing;
 
+use crate::own_credentials;
+
 use super::plan::{self, Plan, Plans};
 use crate::credentials::ssh_login_of;
 use crate::secrets::KeyRing;
 use crate::ssh::{Before, PORT, note};
+
+/// Whose sign-in it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum With {
+    /// The shared ones that are meant for the host, the one that worked last
+    /// (if any) first.
+    Shared(Option<i64>),
+    /// This one of a person's own, and no other.
+    Own(i64),
+}
+
+impl With {
+    /// The person's own.
+    pub fn own(self) -> Option<i64> {
+        match self {
+            Self::Own(id) => Some(id),
+            Self::Shared(_) => None,
+        }
+    }
+}
 
 /// Why there is no use in a sign-in.
 pub const NO_SYSTEM: &str = "Sentinel does not know what this device runs.";
@@ -52,7 +74,11 @@ fn lock_of(host: i64) -> Arc<Lock> {
 }
 
 /// Where a host answers.
-async fn address(store_: &Store, plans: &Plans, host: i64) -> Result<Result<SocketAddr, String>, StoreError> {
+pub(crate) async fn address(
+    store_: &Store,
+    plans: &Plans,
+    host: i64,
+) -> Result<Result<SocketAddr, String>, StoreError> {
     let mut conn = store_.pool().acquire().await?;
     let to = hosts::get(&mut conn, host, false).await?;
     drop(conn);
@@ -68,17 +94,17 @@ async fn address(store_: &Store, plans: &Plans, host: i64) -> Result<Result<Sock
         .map_err(|e| format!("{e}.")))
 }
 
-/// Does a task on a device: tries its sign-ins until one works, the one that
-/// worked last (`last`) first. Answers with the credential, or why not.
+/// Does a task on a device: tries its sign-ins until one works. Answers with
+/// the shared credential that did (none for a person's own), or why not.
 pub async fn signed_in(
     store_: &Store,
     keys: &Arc<KeyRing>,
     plans: &Plans,
     host: i64,
     plan: &Plan,
-    last: Option<i64>,
+    with: With,
     task: &mut Task<'_>,
-) -> Result<Result<i64, String>, StoreError> {
+) -> Result<Result<Option<i64>, String>, StoreError> {
     let Some(system) = plan.system else {
         return Ok(Err(NO_SYSTEM.to_owned()));
     };
@@ -89,15 +115,29 @@ pub async fn signed_in(
     let lock = lock_of(host);
     let _session = lock.lock().await;
     let mut conn = store_.pool().acquire().await?;
-    let before = Before::load(&mut conn, &plans.eval, host).await?;
-    let logins = plan::sealed(&mut conn, plan, last).await?;
+    let mut before = Before::load(&mut conn, &plans.eval, host).await?;
+    let logins: Vec<(i64, Result<sentinel_ssh::Login, String>)> = match with {
+        With::Shared(last) => plan::sealed(&mut conn, plan, last)
+            .await?
+            .iter()
+            .map(|c| (c.id, ssh_login_of(keys, c).map_err(|e| e.to_string())))
+            .collect(),
+        With::Own(id) => match own_credentials::ready(&mut conn, keys, id, host).await? {
+            Ok((login, key)) => {
+                before = before.must_be(key);
+                vec![(id, Ok(login))]
+            }
+            Err(why) => return Ok(Err(why)),
+        },
+    };
+    let own = matches!(with, With::Own(_));
     drop(conn);
     let mut why = "No SSH credential is meant for this device.".to_owned();
-    for c in logins {
-        let login = match ssh_login_of(keys, &c) {
+    for (id, login) in logins {
+        let login = match login {
             Ok(login) => login,
             Err(e) => {
-                why = e.to_string();
+                why = e;
                 continue;
             }
         };
@@ -116,14 +156,22 @@ pub async fn signed_in(
         };
         let mut conn = store_.pool().acquire().await?;
         note(&mut conn, host, &answer).await?;
+        if own {
+            let error = answer.got.as_ref().err().map(ToString::to_string);
+            own_credentials::used(&mut conn, id, host, error.as_deref()).await?;
+        }
         let e = match answer.got {
+            Ok(()) if own => return Ok(Ok(None)),
             Ok(()) => {
-                saved::worked(&mut conn, c.id, host).await?;
-                return Ok(Ok(c.id));
+                saved::worked(&mut conn, id, host).await?;
+                return Ok(Ok(Some(id)));
             }
             Err(e) => e,
         };
         why = e.to_string();
+        if own {
+            break;
+        }
         // Another sign-in may do better only where this one was the trouble.
         // That also keeps passwords from a stranger.
         let its_own = matches!(
@@ -137,7 +185,7 @@ pub async fn signed_in(
         if !its_own {
             break;
         }
-        saved::failed(&mut conn, c.id, host, &why).await?;
+        saved::failed(&mut conn, id, host, &why).await?;
     }
     Ok(Err(why))
 }

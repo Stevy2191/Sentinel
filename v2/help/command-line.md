@@ -22,7 +22,7 @@ the account out everywhere. The next sign-in asks for a password of their own.
 
 | Add | When |
 | --- | --- |
-| `--second-step` | They also lost their authenticator app or passkey. The next sign-in sets up a new one |
+| `--second-step` | They also lost their authenticator app or passkey. The next sign-in sets up a new one, if the account needs one |
 | `--only-second-step` | Only that is lost; the password stays. Also for people who sign in with Microsoft |
 | `--turn-on` | The account was turned off |
 
@@ -65,7 +65,6 @@ For a complete copy of Sentinel, with everything in it, use a
 | `restore` | [Restore a backup](restore.md), or undo that |
 | `migrate` | Brings the database up to this version without starting the server, after a backup. The server does the same when it starts |
 | `verify-audit-log` | Checks the [audit log](audit-log.md) |
-| `compare-v1` | Compares with Sentinel 1 while both run |
 | `healthcheck` | Exits with an error unless the server answers |
 | `version`, `help` | |
 

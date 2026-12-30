@@ -19,8 +19,27 @@ one to see how busy it is.
 
 1. Choose **without a position** above the map, then the site. Or edit it under
    **Configure > Folders and sites**.
-2. Fill in **Latitude** and **Longitude**. Many maps on the web copy both at once, such as
+2. Type the **Address**, choose **Search**, and pick the right place.
+3. Or fill in **Latitude** and **Longitude** yourself. Many maps on the web copy both at once, such as
    `30.27, -97.74`: paste that into **Latitude**, and both fields are filled in.
+
+### Search for an address
+
+**Search** beside the address of a site asks OpenStreetMap for places that fit. It is sent
+only when you choose Search, never while you type.
+
+- **Nothing was found:** add the city and state, and write names in full, such as
+  `State Highway 105`.
+- **The street was found, but not the number:** OpenStreetMap does not know every
+  house. Your address is kept; check the position on the map.
+
+OpenStreetMap then sees that address and the internet address of this Sentinel server. An
+administrator can turn the search off, or use your own server that runs
+[Nominatim](https://nominatim.org/), under **Admin > Settings > Map of the sites**. The
+public server is free and shared, with
+[rules for its use](https://operations.osmfoundation.org/policies/nominatim/): Sentinel asks at
+most one question a second and keeps the answers for a day. The Sentinel server needs the
+internet for it (HTTPS to `nominatim.openstreetmap.org`).
 
 ### Streets behind the sites
 

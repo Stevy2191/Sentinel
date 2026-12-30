@@ -124,7 +124,7 @@ mod tests {
         );
         let e = |l| at(Dialect::EdgeSwitch, EDGESWITCH, l);
         assert_eq!(e("description 'Desk 3'").as_deref(), Some("interface 0/3"));
-        assert_eq!(e("ip ssh server enable"), None);
+        assert_eq!(e("network protocol none"), None);
         assert_eq!(e("vlan 20,30,99").as_deref(), Some("vlan database"));
     }
 }

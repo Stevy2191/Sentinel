@@ -4,14 +4,14 @@ import { Link } from 'react-router'
 import { Choose } from '../alerts/Choose'
 import { api } from '../api/client'
 import { fieldError } from '../api/field-error'
-import { useStepUp } from '../auth/step-up'
 import { Confirm } from '../feedback/Confirm'
 import { FormError } from '../feedback/FormError'
 import { UnsavedGuard } from '../feedback/UnsavedGuard'
 import { folderPath, useFolders } from '../inventory/queries'
-import { Button, Checkbox, Field, PasswordInput, Select, TextInput, useToast } from '../ui'
+import { Button, Checkbox, PasswordInput, Select, TextInput, useToast } from '../ui'
 import { useHostGroups } from '../users/access'
-import { AUTH, KINDS, PRIVACY, credentialDraft, credentialInput, secretsOf, type Credential, type CredentialDraft, type Secret } from './credentials'
+import { AUTH, KINDS, PRIVACY, credentialDraft, credentialInput, failing, secretsOf, type Credential, type CredentialDraft, type Secret } from './credentials'
+import { PrivateKey } from './PrivateKey'
 import { TestCredential } from './TestCredential'
 
 const SECRETS: Record<Secret, string> = { community: 'Community', auth_password: 'Auth password', privacy_password: 'Privacy password', password: 'Password', private_key: 'Private key', enable_password: 'Enable password' }
@@ -28,7 +28,6 @@ interface Props {
 /** A credential, or a new one. Its secrets go in and never come out. */
 export function CredentialEditor({ credential, onSaved, onGone, inDialog }: Props) {
   const client = useQueryClient()
-  const guard = useStepUp()
   const toast = useToast()
   const [start, setStart] = useState(() => credentialDraft(credential))
   const [draft, setDraft] = useState(start)
@@ -37,7 +36,7 @@ export function CredentialEditor({ credential, onSaved, onGone, inDialog }: Prop
   const input = credentialInput(draft)
   const dirty = JSON.stringify(input) !== JSON.stringify(credentialInput(start))
   const save = useMutation({
-    mutationFn: () => guard(() => (credential ? api<Credential>('PUT', `/credentials/${credential.id}`, input) : api<Credential>('POST', '/credentials', input))),
+    mutationFn: () => (credential ? api<Credential>('PUT', `/credentials/${credential.id}`, input) : api<Credential>('POST', '/credentials', input)),
     onSuccess: async (saved) => {
       const now = credentialDraft(saved)
       setStart(now)
@@ -48,7 +47,7 @@ export function CredentialEditor({ credential, onSaved, onGone, inDialog }: Prop
     },
   })
   const remove = useMutation({
-    mutationFn: () => guard(() => api('DELETE', `/credentials/${credential?.id}`)),
+    mutationFn: () => api('DELETE', `/credentials/${credential?.id}`),
     onSuccess: async () => {
       setStart(draft)
       onGone()
@@ -134,7 +133,7 @@ export function CredentialEditor({ credential, onSaved, onGone, inDialog }: Prop
         <fieldset className="border-t border-line pt-4">
           <legend className="float-left mb-2 w-full text-sm font-medium">Test on a host</legend>
           <div className="clear-both">
-            <TestCredential saved={credential} input={dirty || !credential ? input : undefined} />
+            <TestCredential saved={credential?.id} failed={credential && failing(credential)} input={dirty || !credential ? input : undefined} />
           </div>
         </fieldset>
       )}
@@ -145,21 +144,6 @@ export function CredentialEditor({ credential, onSaved, onGone, inDialog }: Prop
       )}
       <UnsavedGuard dirty={dirty} query />
     </form>
-  )
-}
-
-/** A key in the form of a file: too long for one line. */
-function PrivateKey({ saved, value, onChange, error }: { saved?: Credential; value: string; onChange: (key: string) => void; error?: string }) {
-  const has = saved?.secrets_set.includes('private_key') ?? false
-  return (
-    <div className="space-y-2">
-      <Field label="Private key" required={!has} error={error}>
-        {({ id, describedBy, invalid }) => (
-          <textarea id={id} rows={4} spellCheck={false} autoComplete="off" required={!has} aria-invalid={invalid || undefined} aria-describedby={describedBy} value={value} onChange={(e) => onChange(e.target.value)} placeholder={has ? 'Saved, hidden' : '-----BEGIN OPENSSH PRIVATE KEY-----'} className="w-full resize-none rounded-md border border-line bg-bg px-3 py-2 font-mono text-xs placeholder:text-muted/70" />
-        )}
-      </Field>
-      {saved?.public_key && value === '' && <p className="break-all font-mono text-xs text-muted">{saved.public_key}</p>}
-    </div>
   )
 }
 

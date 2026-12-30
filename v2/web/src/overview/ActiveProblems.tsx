@@ -1,12 +1,10 @@
 import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
-import { api } from '../api/client'
 import { can, useMe } from '../auth/session'
 import { OutsideVerdict } from '../outside/OutsideVerdict'
-import { LIVE } from '../live/live'
 import { ActionDialog } from '../problems/ActionDialog'
-import { causes, fullTitle, WORST_FIRST, type Problem, type ProblemPage } from '../problems/problems'
+import { causes, fullTitle, WORST_FIRST, type Problem } from '../problems/problems'
+import { useActiveProblems } from './active'
 import { SeverityBadge } from '../status/SeverityBadge'
 import { Lasted } from '../time/Lasted'
 import { Button, Card, ScrollBox, cx } from '../ui'
@@ -15,13 +13,14 @@ import { Chip } from '../ui/Chip'
 const EDGE: Record<string, string> = { disaster: 'border-l-crit', high: 'border-l-crit', average: 'border-l-warn', warning: 'border-l-warn' }
 
 /** Problems nobody has taken, the worst first. What another problem causes is
- * counted there; planned work is left out. */
+ * counted there; planned work is left out. Not there when nothing is active. */
 export function ActiveProblems({ site }: { site: string }) {
   const mayAct = can(useMe(), 'problems.act')
   const [taking, setTaking] = useState<Problem | null>(null)
-  const path = `/problems?acked=false&suppressed=false&symptoms=false&in_downtime=false&own_first=true&limit=50${site && `&folder_id=${site}`}`
-  const query = useQuery({ queryKey: ['problems', 'active', path], queryFn: ({ signal }) => api<ProblemPage>('GET', path, undefined, signal), meta: LIVE })
+  const query = useActiveProblems(site)
   const page = query.data
+  // While the last one is being acknowledged, its dialog stays.
+  if (!taking && (page ? page.total === 0 : !query.isError)) return null
   return (
     <Card
       title="Active problems"
@@ -49,9 +48,7 @@ export function ActiveProblems({ site }: { site: string }) {
     >
       {query.isError && !page ? (
         <p className="text-sm text-muted">Could not load them: {query.error.message}</p>
-      ) : !page ? (
-        <div className="h-32 animate-pulse rounded bg-raised" />
-      ) : page.total === 0 ? (
+      ) : !page || page.total === 0 ? (
         <p className="text-sm text-muted">None.</p>
       ) : (
         <>

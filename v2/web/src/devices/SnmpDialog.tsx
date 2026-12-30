@@ -7,7 +7,7 @@ import type { Service } from '../service/service'
 import { Button, Modal, useToast } from '../ui'
 import { DetectPanel } from './DetectPanel'
 import { useDetect } from './use-detect'
-import { offerKey, recommended, toCheck, type Detected } from './devices'
+import { offerKey, recommended, sameKey, toCheck, type Detected } from './devices'
 import { OfferList } from './OfferList'
 
 interface SnmpDialogProps {
@@ -24,7 +24,9 @@ export function SnmpDialog({ host, onClose }: SnmpDialogProps) {
   const [chosen, setChosen] = useState<Set<string>>(new Set())
   const services = useQuery({ queryKey: ['host', host.id, 'services'], queryFn: ({ signal }) => api<Service[]>('GET', `/hosts/${host.id}/services`, undefined, signal) })
   const here = new Set(services.data?.filter((s) => s.kind === 'snmp').map((s) => offerKey(s.params)))
-  const isNew = (o: { params: Record<string, unknown> }) => !here.has(offerKey(o.params))
+  // One full disk is one problem.
+  const byAgent = new Set(services.data?.filter((s) => s.kind === 'agent').map((s) => sameKey(s.params)))
+  const isNew = (o: { params: Record<string, unknown> }) => !here.has(offerKey(o.params)) && !byAgent.has(sameKey(o.params))
   const detect = useDetect({
     address: reachBy(host) ?? '',
     folder: host.folder_id,

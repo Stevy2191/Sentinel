@@ -44,20 +44,20 @@ The owner answered the first seven questions on 9 December 2026 and settled D14 
 | D2 | Scale target | 500 network devices, 300 servers, 25,000 ports, 10 sites, 20,000 services, \~150,000 metric series at 1 to 5 minute intervals on one 8-core, 32 GB server | Confirmed |
 | D3 | Deployment | One main server that everything talks to. Server agents **push** their data so the server does no polling of servers. No remote pollers (removed, 2026-12-10) | Confirmed |
 | D4 | Server coverage | Linux and Windows through one Sentinel agent. Nagios plugin support is optional (explained below) | Confirmed |
-| D5 | Sign-in and access | **Local accounts are first-class (homelabs too): 14+ characters, breached-password check, MFA always, lockout. Active Directory (LDAP) sign-in is optional and set up in Integrations, never in first-run setup. Roles limited to sites. Sign in with Microsoft (Entra ID) in phase 2; other OIDC providers later. No separate emergency sign-in (owner, 2026-12-10)** | Confirmed |
+| D5 | Sign-in and access | **Local accounts are first-class (homelabs too): 14+ characters, breached-password check, MFA on by default (off per account, and for the first one: owner, 2026-12-28) and asked for once, at sign-in (owner, 2026-12-29), lockout. Active Directory (LDAP) sign-in is optional and set up in Integrations, never in first-run setup. Roles limited to sites. Sign in with Microsoft (Entra ID) in phase 2; other OIDC providers later. No separate emergency sign-in (owner, 2026-12-10)** | Confirmed |
 | D6 | Look | New design that need not match v1: dark theme by default plus a light theme, follow-the-computer option and a per-user choice; new logo, the watchtower eye (owner, 2026-12-23; replaces the network eye) | Confirmed |
 | D7 | Notifications | Zabbix's model: actions with conditions, escalation steps, operations, recovery and update messages, time periods, per-user media with severity filters | Confirmed |
 | D8 | Templates | No template-first workflow. Device profiles are applied automatically and stay in the background; you pick checks when adding a device. Editing profiles is an advanced page most users never open | Decided from the owner's answers |
 | D9 | NetFlow | NetFlow v5/v9, IPFIX and sFlow collection with LibreNMS-style top talkers ships in v2.0 | Decided from the owner's answers |
 | D10 | Database | PostgreSQL + TimescaleDB, not the Rust draft's SQLite: 150,000 series need compression and continuous aggregates | Decided in this plan |
-| D11 | Upgrade path | v2 migrates an existing v1 database (devices, ports, sites, monitors, incidents, users, channels, dashboards) | Guess |
-| D12 | Repo | Same public repo; v2 is built on a `v2` branch in a Cargo workspace and replaces `main` at cut-over | Guess |
+| D11 | Upgrade path | v2 migrates an existing v1 database (devices, ports, sites, monitors, incidents, users, channels, dashboards). Dropped: nothing moves from v1 (owner, 2026-12-28) | Dropped |
+| D12 | Repo | Same public repo; v2 was built on a `v2` branch in a Cargo workspace and became `main` on 2026-12-28 (owner), before phase 4 was finished | Confirmed |
 | D13 | Config as code | Everything editable in the UI; folders, rules, profiles and alert actions also export and import as YAML | Decided in this plan |
 | D14 | Hypervisors | Agentless over each platform's API: Nutanix AHV and Proxmox VE are Must; VMware and Hyper-V Should. All in phase 5 | Confirmed |
 | D15 | Racks, patch panels and cables | Rackpath, the owner's documentation tool, owns them. Sentinel doesn't draw racks or cables; a two-way Rackpath connector (phase 7) reads the cable paths and sends live port status back. A CSV patch map is the fallback | Confirmed |
 | D16 | Ticketing | Vendor-neutral connector layer (e.g. Zoho Desk). One ticket per problem, routed by host tags (Network to the network admin, Servers to the systems admin, else help desk) through the desk's API, with an email fallback whose subject carries the tags. Zoho Desk, the desk in use today, is the first built-in connector, in phase 2. PRISM (the owner's own ticketing system, still in development) follows when it is in production (phase 8), with its contract in `docs/dev/prism-connector.md` (owner, 2026-12-23) | Confirmed |
 | D17 | Alerting for a small team | Default: alerts go to the team, each person with their own media and hours, and the first to acknowledge claims it. On-call rotations stay available but off by default | Confirmed |
-| D18 | AI assistants | Sentinel is an MCP server for any AI app the admin allows (Claude, ChatGPT, Copilot, Gemini, local models). Looking and diagnosing are allowed; changes are proposals a person approves with MFA; dangerous actions are "Explains only". Phase 6 | Confirmed |
+| D18 | AI assistants | Sentinel is an MCP server for any AI app the admin allows (Claude, ChatGPT, Copilot, Gemini, local models). Looking and diagnosing are allowed; changes are proposals a person approves; dangerous actions are "Explains only". Phase 6 | Confirmed |
 | D19 | Who it is for | Small IT teams and homelab users alike: nothing assumes a Windows domain, and first-run setup creates a local admin | Confirmed |
 | D20 | Features from other tools | The owner picked from the 15-tool comparison: 41 adds (listed in the feature list), 9 for later, 13 skipped. Config backup, Redfish/IPMI and gNMI moved up from Later | Confirmed |
 | D21 | Install options | Docker Compose, ready by the v1 cut-over (phase 4). Linux packages (`.deb`, `.rpm`) with systemd and a setup command for PostgreSQL + TimescaleDB come Later (owner, 2026-12-26). The server runs on Linux only; the agent has its own MSI and Linux packages. A VM appliance is a Later idea (owner, 2026-12-10) | Confirmed |
@@ -122,7 +122,7 @@ Sentinel holds a login for every device and can change switch ports, so it is tr
 
 - **Read-only unless you say otherwise.** Monitoring uses read-only logins (SNMPv3 read, read-only API keys). Anything that changes a device needs its own separate write login, is off by default, and is switched on per feature by an admin. One kill switch (a setting and an environment variable) turns every write feature off at once.
 - **Safe commands only.** Write actions use fixed command templates, never free text sent to a switch. Ports and VLANs are picked from the inventory and an allowed list; uplinks and trunks are locked; bulk changes have a size limit; changes go to the running config only.
-- **Strong sign-in.** AD single sign-on with MFA required for anyone who can change things; local accounts with strict password rules and MFA always, where admin sign-ins notify the other admins; site-scoped roles; a separate "network change" permission; MFA again right before any write action; short idle timeouts. Optional two-person approval for shutting ports or moving VLANs.
+- **Strong sign-in.** AD single sign-on with MFA required for anyone who can change things; local accounts with strict password rules and MFA unless it is turned off for the account, where admin sign-ins notify the other admins; site-scoped roles; a separate "network change" permission; MFA once, at sign-in, never again per action (owner, 2026-12-29); short idle timeouts. Optional two-person approval for shutting ports or moving VLANs.
 - **Secrets locked away.** Device logins encrypted with a key kept outside the database (key file or OS keyring, optional HashiCorp Vault or Azure Key Vault). Secrets are never shown back in the UI or API and never logged. Backups are encrypted.
 - **Everything audited.** Every sign-in, secret use, setting change and device action goes to an append-only, tamper-evident audit log that can also be forwarded to a SIEM or syslog server.
 - **Small attack surface.** The web UI listens only on the management network over HTTPS (TLS 1.2+). Agents connect out to the server over HTTPS and sign every report with their own key, which can be revoked (owner, 2026-12-24; mutual TLS does not pass through a reverse proxy or tunnel); agents open no listening port and run remote commands only if an admin turns that on. Agent updates are signed.
@@ -245,13 +245,13 @@ Every page has a mockup, and the owner reviewed and locked them all on 2026-12-1
 | Tools | Find a device | `/tools/find` | Search by name, IP, MAC or vendor; where it is plugged in |
 | Tools | Network tools | `/tools/net` | Ping, traceroute, DNS, port check, SNMP get/walk, from the server or an agent |
 | Tools | MIB browser | `/tools/mibs` | Now "Custom SNMP checks" under Configure: upload a MIB, see what devices answer, turn values into checks; tree browser under Advanced |
-| Configure | Add host | `/config/hosts/new` | What do you want to monitor? Then a form for that. A device is Nagios-style: address, detect, check what to monitor, save |
+| Monitor | Add host (a button on Hosts, no menu item) | `/config/hosts/new` | What do you want to monitor? Then a form for that. A device is Nagios-style: address, detect, check what to monitor, save |
 | Configure | Discovery | `/config/discovery` | Subnet scans and schedules, detection policies, results to accept, new-device alerts |
 | Configure | Folders and sites | `/config/folders` | Folder tree with inherited settings |
 | Configure | Rules | `/config/rules`, `/:set` | Page named "Thresholds and settings": rule sets by topic with matching rules |
 | Configure | Tags and labels | `/config/tags` | Tag groups and label rules |
 | Configure | Credentials | `/config/credentials` | SNMP, SSH, HTTP, API credentials |
-| Configure | Agents | `/config/agents` | Agent list, versions, install commands, self-update |
+| Monitor | Agents (a tab of Hosts) | `/hosts/agents` | Agent list, versions, install commands, self-update |
 | Configure | Device profiles (advanced) | `/config/profiles` | Built-in and custom profiles: what each offers and recommends |
 | Configure | Integrations | `/config/integrations` | Alert channels plus data integrations: ticketing (Zoho Desk), Rackpath, NetBox, SIEM, config backup, Grafana, Active Directory, Webex Calling, webhooks, AI assistants (MCP) |
 | Alerting | Actions | `/alerting/actions` | Zabbix-style actions: conditions, escalation steps, operations, recovery and update messages |
@@ -274,6 +274,7 @@ Every page has a mockup, and the owner reviewed and locked them all on 2026-12-1
 | Visualize | Status pages | /status-pages | Editor with live preview: look, what to show, who can see it |
 | Tools | Guided troubleshoot, Packet capture | /tools/troubleshoot, /tools/capture | An engineer's checks in order until the first failure; captures from a switch, agent, FortiGate or server with decode and pcap download |
 | Configure | AI assistants (MCP) | /config/integrations/mcp | Allowed AI apps, local bridge or remote connector, what the AI may do, approvals, AI activity |
+| Help | About | /about | Which build this is, whether there is a newer one and what is new in it; report a problem, source code |
 | Help | Help wiki | /help, /help/:article | Searchable how-to wiki: built-in articles plus the team's own runbooks; also opens as a side panel from any page |
 
 Mockups: 66 page mockups, grouped by area (Outside services and AI assistants added last), are on the owner's private mockup canvas (ask the owner for access).
@@ -301,11 +302,13 @@ Phases 0 to 4 rebuild what v1 already does on the new model; phases 5 to 9 go be
 
 ### Later (v2.1 and after)
 
-UniFi controller; Linux packages for the server (.deb, .rpm); VM appliance image and Proxmox container template; nmap scans and attack surface; mobile push app; predictive thresholds and anomaly detection; and the owner's "add later" picks from the tool comparison: JMX, Modbus and MQTT checks, cloud monitoring (Azure, AWS), streaming export (Kafka), plugin system, Kubernetes, pushing config to many devices, Wi-Fi heat maps.
+UniFi controller; media servers, game servers and media automation ([plan](plans/later-media-and-game-servers.md)); Linux packages for the server (.deb, .rpm); VM appliance image and Proxmox container template; nmap scans and attack surface; mobile push app; predictive thresholds and anomaly detection; and the owner's "add later" picks from the tool comparison: JMX, Modbus and MQTT checks, cloud monitoring (Azure, AWS), streaming export (Kafka), plugin system, Kubernetes, pushing config to many devices, Wi-Fi heat maps.
 
 ## Migration, testing and risks
 
 ### Migration from v1
+
+Dropped (owner, 2026-12-28): Sentinel 1 is gone and nothing moves from it. It was to be:
 
 - A `sentinel migrate-v1` command reads a v1 database (or a v1 backup file) and writes v2 objects. It runs on a copy first and prints a report of every object mapped, merged or skipped.
 - Mapping: uptime monitors → hosts with HTTP/TCP/ping/DNS/TLS services; servers → hosts with an agent; network devices → hosts with the matching template; ports → interface services (keeping roles, descriptions and alert settings); sites and site profiles → site folders; incidents → closed problems; channels → channels plus one alert rule reproducing each monitor's old routing; dashboards, reports, faceplate layouts, site maps → the same objects on new ids.

@@ -44,7 +44,10 @@ export interface Person {
   locked: boolean
   roles: Array<{ id: number; name: string }>
   scope: Array<{ id: number; path: string }>
+  /** Has an authenticator app or a passkey. */
   mfa: boolean
+  /** Needs one after the password (local accounts). */
+  second_step_required: boolean
   last_sign_in_at: string | null
 }
 

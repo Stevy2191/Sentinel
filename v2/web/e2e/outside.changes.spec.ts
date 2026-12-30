@@ -1,5 +1,8 @@
 import { expect, test } from './test'
 
+// One after the other: both add outside services, and the first counts them.
+test.describe.configure({ mode: 'default' })
+
 const shot = (page: import('@playwright/test').Page, name: string) => (process.env.SHOTS ? page.screenshot({ path: `${process.env.SHOTS}/${name}.png` }) : undefined)
 
 test('add an outside service, change it and take it off', async ({ page }) => {
@@ -45,7 +48,7 @@ test('add an outside service, change it and take it off', async ({ page }) => {
   await page.goto('/services?q=zoom.us')
   await expect(page.getByText('No service matches')).toBeVisible()
   await page.goto('/')
-  await expect(page.getByRole('region', { name: 'In short' })).toContainText(/Outside services2/)
+  await expect(page.getByRole('region', { name: 'In short' })).toContainText(/Outside services\d of 2 OK/)
   await page.keyboard.press('/')
   await page.getByRole('combobox', { name: 'Search for' }).fill('provider a')
   await page.getByRole('option', { name: /Provider A.*198\.51\.100\.1/ }).click()

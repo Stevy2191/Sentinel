@@ -39,3 +39,9 @@ export const reload = () => window.location.reload()
 
 /** An update takes away the files of the pages this tab has not opened yet. */
 export const watchMissingFiles = () => window.addEventListener('vite:preloadError', () => void checkForUpdate())
+
+/** Until `public/sw.js` has replaced the worker that Sentinel 1 left in some
+ * browsers, that one answers for the server. Ask again once it is gone. */
+export const watchOldWorker = () => {
+  if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('controllerchange', () => void checkForUpdate())
+}

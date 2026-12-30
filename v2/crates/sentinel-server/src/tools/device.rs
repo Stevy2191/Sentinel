@@ -11,7 +11,7 @@ use super::found::{Found, PathStep, PingAnswer};
 use super::job::Job;
 use super::run::{Shared, Whom, change, name};
 use crate::configs::plan::Plans;
-use crate::configs::session::{Task, signed_in};
+use crate::configs::session::{Task, With, signed_in};
 use crate::secrets::KeyRing;
 
 /// Most pings from a device: each is a command of its own.
@@ -31,6 +31,9 @@ pub struct Through {
     pub host: i64,
     /// Which of its addresses to ask from; it chooses without.
     pub from: Option<Ipv4Addr>,
+    /// The credential of the person's own to sign in with, instead of the
+    /// shared ones.
+    pub own: Option<i64>,
 }
 
 impl Through {
@@ -52,6 +55,7 @@ impl Through {
             "Sentinel could not look up how to sign in.".to_owned()
         })?;
         let plan = plans.of(self.host);
+        let with = self.own.map_or(With::Shared(last), With::Own);
         let shown = Arc::clone(&found);
         let mut heard = move |h| change(&shown, |f| add(f, to, h));
         let mut task = Task::Reach {
@@ -59,7 +63,7 @@ impl Through {
             way: Way { to, from: self.from },
             heard: &mut heard,
         };
-        signed_in(&self.store, &self.keys, &plans, self.host, &plan, last, &mut task)
+        signed_in(&self.store, &self.keys, &plans, self.host, &plan, with, &mut task)
             .await
             .map_err(|e| {
                 tracing::error!(error = %e, "a tool on a device failed");

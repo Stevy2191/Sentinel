@@ -33,8 +33,6 @@ pub const AUTHORITY: &str = "https://login.microsoftonline.com";
 pub const RETURN_PATH: &str = "/sign-in/microsoft";
 /// How long someone may take at Microsoft.
 pub const WAIT_SECONDS: i64 = 15 * 60;
-/// A sign-in at Microsoft this many seconds ago still counts as recent.
-const RECENT_SECONDS: i64 = crate::api::auth::STEP_UP_SECONDS;
 /// Clocks may differ this much.
 const SKEW_SECONDS: i64 = 60;
 
@@ -89,8 +87,6 @@ impl From<sqlx::Error> for MicrosoftError {
 pub enum Purpose {
     /// Signing in.
     SignIn,
-    /// "Confirm it is you" for a sensitive action.
-    Confirm,
     /// An administrator tries the settings.
     Test,
 }
@@ -136,16 +132,6 @@ pub struct Person {
     pub too_many_groups: bool,
     /// Microsoft says it asked for a second step.
     pub second_step: bool,
-    /// Seconds since they last proved who they are to Microsoft, if told.
-    pub signed_in_ago: Option<i64>,
-}
-
-impl Person {
-    /// Whether they proved who they are within the last minutes.
-    pub fn is_recent(&self) -> bool {
-        self.signed_in_ago
-            .is_some_and(|s| s <= RECENT_SECONDS + SKEW_SECONDS)
-    }
 }
 
 /// What is set.
@@ -288,11 +274,6 @@ impl Microsoft {
                 .append_pair("nonce", &waiting.nonce)
                 .append_pair("code_challenge", &challenge)
                 .append_pair("code_challenge_method", "S256");
-            // Ask again, even in a browser that is signed in there. The
-            // answer is checked: the address can be changed on its way.
-            if purpose == Purpose::Confirm {
-                q.append_pair("prompt", "login");
-            }
         }
         let plain = serde_json::to_string(&waiting).map_err(|e| MicrosoftError::Internal(e.to_string()))?;
         let cookie = self
@@ -456,7 +437,6 @@ fn person(claims: Claims, c: &Config, nonce: &str, issuer: &str, now: i64) -> Re
             .map(|g| g.to_ascii_lowercase())
             .collect(),
         second_step: claims.amr.iter().any(|m| m == "mfa" || m == "multipleauthn"),
-        signed_in_ago: claims.auth_time.map(|t| (now - t).max(0)),
     })
 }
 
@@ -499,7 +479,7 @@ mod tests {
             format!("{TENANT}/aaaaaaaa-2222-4333-8444-555555555555")
         );
         assert_eq!(p.email.as_deref(), Some("alex@example.org"));
-        assert!(!p.second_step && !p.is_recent() && !p.too_many_groups);
+        assert!(!p.second_step && !p.too_many_groups);
         let bad: [fn(&mut Claims); 6] = [
             |c| c.aud = "other".to_owned(),
             |c| c.iss = "https://evil".to_owned(),
@@ -520,16 +500,14 @@ mod tests {
     fn what_microsoft_says_about_the_sign_in() {
         let mut c = claims();
         c.amr = vec!["pwd".to_owned(), "mfa".to_owned()];
-        c.auth_time = Some(940);
         c.hasgroups = true;
         let p = check(c, 950).expect("fine");
-        assert!(p.second_step && p.is_recent() && p.too_many_groups);
+        assert!(p.second_step && p.too_many_groups);
         let mut c = claims();
         c.amr = vec!["pwd".to_owned()];
-        c.auth_time = Some(0);
         c.groups = Some(vec!["AB".to_owned()]);
         let p = check(c, 950).expect("fine");
-        assert!(!p.second_step && !p.is_recent() && !p.too_many_groups);
+        assert!(!p.second_step && !p.too_many_groups);
         assert_eq!(p.groups, ["ab"]);
     }
 }

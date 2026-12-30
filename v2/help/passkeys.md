@@ -24,7 +24,7 @@ name.
   device's prompt. Sentinel names it after the device. Save the 10 recovery codes
   Sentinel shows; they are shown only once.
 - **Later:** in [Your profile](your-profile.md), next to **Passkeys**, choose
-  **Add** and give it a name such as "Work laptop". Sentinel may ask you to confirm it is you first.
+  **Add** and give it a name such as "Work laptop".
 
 Add a passkey on each device you use, or one in a password manager that
 syncs between them.
@@ -37,10 +37,9 @@ syncs between them.
 
 ## Removing one
 
-In [Your profile](your-profile.md), choose **Remove** next to the passkey. Sentinel asks
-you to confirm it is you if you have not in the last 5 minutes. You cannot
-remove your only second step; add another passkey or an authenticator app
-first.
+In [Your profile](your-profile.md), choose **Remove** next to the passkey. If your
+account needs a second step you cannot remove the only one; add another
+passkey or an authenticator app first.
 
 ## Lost device
 

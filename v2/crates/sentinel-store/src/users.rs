@@ -36,6 +36,8 @@ pub struct User {
     pub disabled: bool,
     /// Bumped to revoke every session and token at once.
     pub token_version: i64,
+    /// Signing in with a password needs a second step (local accounts).
+    pub second_step_required: bool,
 }
 
 /// What sign-in needs: the user, the password hash and the lock state.
@@ -98,7 +100,7 @@ pub async fn get(conn: &mut PgConnection, id: i64) -> Result<Option<User>, Store
     let row = sqlx::query_as!(
         User,
         "SELECT id, username, display_name, email, source, must_change_password, disabled,
-                token_version
+                token_version, second_step_required
          FROM users WHERE id = $1",
         id
     )
@@ -114,7 +116,7 @@ pub async fn sign_in_record(
 ) -> Result<Option<SignInRecord>, StoreError> {
     let row = sqlx::query!(
         r#"SELECT id, username, display_name, email, source, must_change_password, disabled,
-                  token_version, password_hash,
+                  token_version, second_step_required, password_hash,
                   CASE WHEN locked_until > now()
                        THEN ceil(extract(epoch FROM locked_until - now()))::bigint END
                     AS locked_for_seconds
@@ -133,10 +135,27 @@ pub async fn sign_in_record(
             must_change_password: r.must_change_password,
             disabled: r.disabled,
             token_version: r.token_version,
+            second_step_required: r.second_step_required,
         },
         password_hash: r.password_hash,
         locked_for_seconds: r.locked_for_seconds,
     }))
+}
+
+/// Sets whether the account needs a second step after its password.
+pub async fn set_second_step_required(
+    conn: &mut PgConnection,
+    id: i64,
+    required: bool,
+) -> Result<(), StoreError> {
+    sqlx::query!(
+        "UPDATE users SET second_step_required = $2, updated_at = now() WHERE id = $1",
+        id,
+        required
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
 }
 
 /// Counts a failed password. The `limit`-th failure in a row locks the

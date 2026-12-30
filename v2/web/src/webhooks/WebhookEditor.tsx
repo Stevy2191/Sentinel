@@ -3,7 +3,6 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { HeaderFields } from '../alerts/HeaderFields'
 import { api } from '../api/client'
 import { fieldError } from '../api/field-error'
-import { useStepUp } from '../auth/step-up'
 import { Confirm } from '../feedback/Confirm'
 import { FormError } from '../feedback/FormError'
 import { UnsavedGuard } from '../feedback/UnsavedGuard'
@@ -22,7 +21,6 @@ interface Props {
 /** The settings of a webhook, or a new one. */
 export function WebhookEditor({ webhook: w, onKey, onGone }: Props) {
   const client = useQueryClient()
-  const guard = useStepUp()
   const toast = useToast()
   const [start, setStart] = useState(() => webhookDraft(w))
   const [draft, setDraft] = useState(start)
@@ -37,13 +35,12 @@ export function WebhookEditor({ webhook: w, onKey, onGone }: Props) {
   }
 
   const save = useMutation({
-    mutationFn: () =>
-      guard(async () => {
-        if (w) return settle(await api<Webhook>('PUT', `/webhooks/${w.id}`, webhookInput(draft)))
-        const made = await api<WebhookKey>('POST', '/webhooks', webhookInput(draft))
-        settle(made.webhook)
-        return made
-      }),
+    mutationFn: async () => {
+      if (w) return settle(await api<Webhook>('PUT', `/webhooks/${w.id}`, webhookInput(draft)))
+      const made = await api<WebhookKey>('POST', '/webhooks', webhookInput(draft))
+      settle(made.webhook)
+      return made
+    },
     onSuccess: async (made) => {
       if (made) onKey(made)
       toast.push({ kind: 'success', title: 'Webhook saved' })
@@ -61,7 +58,7 @@ export function WebhookEditor({ webhook: w, onKey, onGone }: Props) {
     onError: (e) => toast.push({ kind: 'error', title: 'Could not send a test', detail: e.message }),
   })
   const renew = useMutation({
-    mutationFn: () => guard(() => api<WebhookKey>('POST', `/webhooks/${w?.id}/key`)),
+    mutationFn: () => api<WebhookKey>('POST', `/webhooks/${w?.id}/key`),
     onSuccess: (made) => {
       setAsking(undefined)
       onKey(made)
@@ -69,7 +66,7 @@ export function WebhookEditor({ webhook: w, onKey, onGone }: Props) {
     gcTime: 0,
   })
   const remove = useMutation({
-    mutationFn: () => guard(() => api('DELETE', `/webhooks/${w?.id}`)),
+    mutationFn: () => api('DELETE', `/webhooks/${w?.id}`),
     onSuccess: async () => {
       setStart(draft)
       onGone()

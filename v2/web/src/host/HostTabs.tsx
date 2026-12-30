@@ -1,4 +1,7 @@
+import type { ReactNode } from 'react'
 import { Link } from 'react-router'
+import type { Server } from '../agents/server'
+import { AgentCard } from '../agents/AgentCard'
 import { can, useMe } from '../auth/session'
 import { BusiestPorts } from '../devices/BusiestPorts'
 import { DeviceTiles } from '../devices/DeviceTiles'
@@ -12,13 +15,12 @@ import { settingName } from '../inventory/settings'
 import { FrontPanel } from '../panel/FrontPanel'
 import type { ServiceStatus } from '../status/types'
 import { Time } from '../time/Time'
-import { Button, Card, cx } from '../ui'
+import { Button, Card, buttonClass, cx } from '../ui'
 import { DayGraphs } from './DayGraphs'
 import { changeLines, hostCheckText, reachBy, type ConfigChange, type Host } from './host'
 import { hostKind, isDevice } from './host-kinds'
 import { PastBox } from './PastBox'
 import { ProblemTable } from './Problems'
-import { QuickActions } from './QuickActions'
 import { RelativesCard } from './RelativesCard'
 import { ServiceTable } from './ServiceTable'
 import { SettingsCard } from './SettingsCard'
@@ -43,7 +45,6 @@ export function OverviewTab({ host, services, device, onTab, onAdd, onSnmp }: Ov
   const ports = !!device && host.kind === 'network'
   return (
     <div className="grid gap-4">
-      <QuickActions host={host} services={services} />
       {device && <DeviceTiles host={host.id} device={device} printer={host.kind === 'printer'} />}
       {device && host.kind === 'network' && <FrontPanel host={host} device={device} />}
       <div className="grid gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
@@ -107,9 +108,9 @@ export function OverviewTab({ host, services, device, onTab, onAdd, onSnmp }: Ov
 }
 
 /** `short` leaves out what the top of the page says. */
-function AboutCard({ host, device, short, onEdit }: { host: Host; device?: KnownDevice | null; short?: boolean; onEdit?: () => void }) {
+function AboutCard({ host, device, server, short, onEdit }: { host: Host; device?: KnownDevice | null; server?: boolean; short?: boolean; onEdit?: () => void }) {
   const rows: Array<[string, string | null]> = [
-    ['Type', hostKind(host.kind).title],
+    ['Type', server && host.kind === 'device' ? 'Server' : hostKind(host.kind).title],
     ['Model', device && !short ? modelText(device.facts) || null : null],
     ['Version', device && !short ? versionText(device.facts) || null : null],
     ['Serial number', device?.facts.serial ?? null],
@@ -165,12 +166,20 @@ interface ServicesTabProps {
   error: unknown
   onRetry: () => void
   onAdd?: () => void
+  /** Where checks of a server are added. */
+  addAt?: string
+  /** To what else is known, beside Add service. */
+  links?: ReactNode
 }
 
-export function ServicesTab({ services, error, onRetry, onAdd }: ServicesTabProps) {
+export function ServicesTab({ services, error, onRetry, onAdd, addAt, links }: ServicesTabProps) {
   if (!services && error) return <ErrorState error={error} what="the services" onRetry={onRetry} />
   if (!services) return <div className="h-40 animate-pulse rounded-xl bg-raised" />
-  const add = onAdd && (
+  const add = addAt ? (
+    <Link to={addAt} className={buttonClass('primary')}>
+      Add a check
+    </Link>
+  ) : onAdd && (
     <Button variant="primary" onClick={onAdd}>
       Add service
     </Button>
@@ -182,7 +191,16 @@ export function ServicesTab({ services, error, onRetry, onAdd }: ServicesTabProp
       </EmptyState>
     )
   return (
-    <Card title="Services" detail="the worst first" actions={add}>
+    <Card
+      title={links ? 'What Sentinel checks' : 'Services'}
+      detail="the worst first"
+      actions={
+        <>
+          {links}
+          {add}
+        </>
+      }
+    >
       <ServiceTable services={services} times />
     </Card>
   )
@@ -234,13 +252,25 @@ function ChangesCard({ host }: { host: number }) {
   )
 }
 
-export function SettingsTab({ host, onEdit }: { host: Host; onEdit: () => void }) {
+interface SettingsTabProps {
+  host: Host
+  /** Its agent, when it has one. Its page says here what others say on their
+   * Overview. */
+  server: Server | null | undefined
+  device?: KnownDevice | null
+  onEdit: () => void
+}
+
+export function SettingsTab({ host, server, device, onEdit }: SettingsTabProps) {
   const mayEdit = can(useMe(), 'inventory.edit')
   return (
     <div className="grid gap-5">
       <div className="grid items-start gap-5 xl:grid-cols-2">
-        <AboutCard host={host} onEdit={mayEdit ? onEdit : undefined} />
+        <AboutCard host={host} device={server ? device : undefined} server={!!server} onEdit={mayEdit ? onEdit : undefined} />
+        {server && <AgentCard host={host.id} server={server} />}
         <TagsCard host={host.id} />
+        {server && !['none', 'self'].includes(host.check_mode) && <RelativesCard host={host} />}
+        {server && <HostFieldsCard host={host.id} />}
       </div>
       <SettingsCard host={host.id} kind={host.kind} />
       <p className="text-sm text-muted">

@@ -1,11 +1,12 @@
 import { useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useSearchParams } from 'react-router'
+import { AddSeveralDialog } from '../add/AddSeveralDialog'
 import { AddTabs } from '../add/AddTabs'
 import { errorOf, titleOf, toService, withCheck, type Pick } from '../add/picks'
 import { PickRow } from '../add/PickRow'
-import { WHATS, fitting, mainOf, proposedName, targetOf, type What } from '../add/whats'
+import { MEDIA, SERVER, WHATS, fitting, mainOf, proposedName, targetOf, type What } from '../add/whats'
 import { api, ApiError } from '../api/client'
 import { fieldError } from '../api/field-error'
 import { PageHeader } from '../app/PageHeader'
@@ -14,15 +15,21 @@ import { DetectPanel } from '../devices/DetectPanel'
 import { OfferList } from '../devices/OfferList'
 import { offerKey, recommended, toCheck, type Detected } from '../devices/devices'
 import { useDetect } from '../devices/use-detect'
+import { ErrorState } from '../feedback/ErrorState'
 import { FormError } from '../feedback/FormError'
+import { Loading } from '../feedback/Loading'
 import { UnsavedGuard } from '../feedback/UnsavedGuard'
-import type { CheckMode, Host } from '../host/host'
+import { AroundTable } from '../host/AroundTable'
+import { NO_CHOICE, candidates, connections, putBehind, toSend, type Around } from '../host/around'
+import { useHost, type CheckMode, type Host } from '../host/host'
 import { hostKind, isDevice, readsSnmp } from '../host/host-kinds'
 import { folderPath, useFolders, useTagGroups } from '../inventory/queries'
 import { KINDS, kindDef } from '../service/kinds'
 import { PushUrlsDialog } from '../service/PushUrlsDialog'
 import { ServiceFields } from '../service/ServiceFields'
 import type { Service } from '../service/service'
+import { AddMedia } from './AddMedia'
+import { AddServer } from './AddServer'
 import { Button, Card, Popover, Select, TextInput, buttonClass, cx, useToast } from '../ui'
 
 type Made = Host & { services: Service[] }
@@ -30,12 +37,22 @@ type Made = Host & { services: Service[] }
 /** First what to monitor, then a form for just that. */
 export function AddHost() {
   const [params] = useSearchParams()
+  const on = Number(params.get('host'))
+  if (params.get('what') === SERVER.id) return on ? <AgentFor id={on} /> : <AddServer back={hrefOf(params)} />
+  if (params.get('what') === MEDIA.id) return <AddMedia back={hrefOf(params)} />
   const what = WHATS.find((w) => w.id === params.get('what'))
   return what ? <AddForm key={what.id} what={what} /> : <Choose />
 }
 
+/** The agent for a host that is there already. */
+function AgentFor({ id }: { id: number }) {
+  const host = useHost(id)
+  if (host.error) return <ErrorState error={host.error} what="the host" onRetry={() => void host.refetch()} />
+  return host.data ? <AddServer on={host.data} back={`/hosts/${id}`} /> : <Loading full />
+}
+
 /** This page with another answer (or none yet), in the same folder. */
-function hrefOf(params: URLSearchParams, what?: What): string {
+function hrefOf(params: URLSearchParams, what?: { id: string }): string {
   const next = new URLSearchParams(params)
   if (what) next.set('what', what.id)
   else next.delete('what')
@@ -54,7 +71,7 @@ function Choose() {
       <AddTabs at="one" />
       <Card title="What do you want to monitor?">
         <ul aria-label="What to monitor" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          {WHATS.map((w) => (
+          {[SERVER, MEDIA, ...WHATS].map((w) => (
             <li key={w.id}>
               <Link to={hrefOf(params, w)} className="block h-full rounded-lg border border-line px-4 py-3 hover:border-brand hover:bg-raised">
                 <span className="block font-medium">{w.title}</span>
@@ -100,6 +117,10 @@ function AddForm({ what }: { what: What }) {
   const [picks, setPicks] = useState(what.picks)
   const [folder, setFolder] = useState(params.get('folder') ?? '')
   const [tags, setTags] = useState<Record<number, string>>({})
+  const card = useRef<HTMLDivElement>(null)
+  const [choice, setChoice] = useState(NO_CHOICE)
+  const [asking, setAsking] = useState(false)
+  const [more, setMore] = useState<{ host: Made; again: boolean } | null>(null)
   const [made, setMade] = useState<{ host: Made; again: boolean } | null>(null)
   const [saved, setSaved] = useState(false)
   const back = backOf(params)
@@ -112,6 +133,7 @@ function AddForm({ what }: { what: What }) {
   const onFound = (d: Detected | null) => {
     setFound(d)
     setChosen(d ? recommended(d.offers) : new Set())
+    setChoice(NO_CHOICE)
   }
 
   const { address, dns_name } = targetOf(what, target)
@@ -131,6 +153,25 @@ function AddForm({ what }: { what: What }) {
   // and saving again adds it without SNMP.
   const lookFirst = expected && !found && !detect.look.isError && detect.ready
 
+  // Who its neighbors are, once it is known how to ask.
+  const askAround = (d: Detected | null) => ({
+    queryKey: ['around-new', address ?? dns_name, folderId, d?.credential?.id],
+    queryFn: () =>
+      api<Around>('POST', '/devices/around', {
+        address: address ?? dns_name,
+        folder_id: folderId,
+        credential_id: d?.credential?.id,
+        leads: (d?.kind ?? what.id) === 'network' && d?.role !== 'wireless_ap',
+      }),
+    retry: false,
+    // Asked again for each device, not each time the window gets the focus.
+    staleTime: Infinity,
+    gcTime: 0,
+  })
+  const around = useQuery({ ...askAround(found), enabled: !!found?.ok && !!found.credential && !detect.barred })
+  const near = (found?.ok && around.data?.near) || []
+  const connected = toSend(near, choice)
+
   const save = useMutation({
     mutationFn: async ({ again, found, read }: { again: boolean; found: Detected | null; read: Detected['offers'] }) => {
       const n = Number(port)
@@ -147,6 +188,10 @@ function AddForm({ what }: { what: What }) {
       })
       // The device is in: a tag that fails is set on its page instead.
       const set = await Promise.allSettled(Object.entries(tags).flatMap(([group, choice]) => (choice ? [api('PUT', `/hosts/${host.id}/tags/${group}`, { choice_id: Number(choice) })] : [])))
+      // The same for how it is connected.
+      const { body } = connected
+      const placed = body.near.length > 0 || body.first ? await api('PUT', `/hosts/${host.id}/around`, body).then(() => null, (e: Error) => e) : null
+      if (placed) toast.push({ kind: 'error', title: 'How it is connected was not saved', detail: `${placed.message} Set it on the page of ${host.name}.` })
       return { host, again, untagged: set.some((r) => r.status === 'rejected') }
     },
     onSuccess: async ({ host, again, untagged }) => {
@@ -154,7 +199,7 @@ function AddForm({ what }: { what: What }) {
       void client.invalidateQueries()
       // A push check's address shows this once.
       if (host.services.some((s) => s.push?.path)) setMade({ host, again })
-      else await finish(host, again)
+      else await addMore(host, again)
     },
   })
 
@@ -162,13 +207,30 @@ function AddForm({ what }: { what: What }) {
     if (!lookFirst) return save.mutate({ again, found, read })
     const d = await detect.look.mutateAsync().catch(() => null)
     if (!d?.ok) return
+    // Its neighbors are shown before it is added: that is the time to say.
+    // A UPS or a printer hardly knows any, and would only be slower to add.
+    setAsking(true)
+    const its = d.credential && d.kind === 'network' ? await client.fetchQuery(askAround(d)).catch(() => null) : null
+    setAsking(false)
+    if (its?.near.some((n) => n.host_id !== null)) {
+      card.current?.scrollIntoView({ block: 'nearest' })
+      toast.push({ kind: 'info', title: 'Look at how it is connected, then save' })
+      return
+    }
     const wanted = recommended(d.offers)
     save.mutate({ again, found: d, read: d.offers.filter((o) => wanted.has(offerKey(o.params))) })
   }
 
+  // Then its neighbors that are to be added too.
+  const addMore = async (host: Made, again: boolean) => {
+    setMade(null)
+    if (candidates(near, choice).length > 0) setMore({ host, again })
+    else await finish(host, again)
+  }
+
   const finish = async (host: Made, again: boolean) => {
     toast.push({ kind: 'success', title: `${host.name} was added`, detail: again ? undefined : 'First results show here in about a minute.' })
-    setMade(null)
+    setMore(null)
     if (again) {
       // The next one is often alike: same folder, tags and checks.
       setTarget('')
@@ -185,7 +247,7 @@ function AddForm({ what }: { what: What }) {
     await navigate(back ?? `/hosts/${host.id}`, { replace: true })
   }
 
-  const busy = save.isPending || detect.look.isPending
+  const busy = save.isPending || detect.look.isPending || asking
   const taken = save.error instanceof ApiError && save.error.status === 409 ? `${save.error.message} Choose another, or add a service to that host instead.` : undefined
   const shown = save.error instanceof ApiError ? Object.keys(save.error.fields).filter((f) => ['name', 'address', 'dns_name', 'check_mode', 'check_port', 'folder_id'].includes(f) || f.startsWith('services.')) : []
   const wrong = [...going.map(titleOf), ...read.map((o) => o.name)].filter((_, n) => errorOf(save.error, n))
@@ -291,6 +353,19 @@ function AddForm({ what }: { what: What }) {
       />
       <UnsavedGuard query dirty={!saved && !made && (target !== (params.get('address') ?? '') || (name ?? '') !== (params.get('name') ?? ''))} />
       {!main && about}
+      <div ref={card} className="empty:hidden">
+        {found?.ok && (around.isFetching || near.length > 0) && (
+          <Card title="How it is connected" detail={near.length > 0 ? 'Its neighbors, as it reports them. Change what is not right.' : undefined}>
+            {near.length > 0 ? (
+              <AroundTable near={near} choice={choice} onChange={setChoice} />
+            ) : (
+              <p role="status" className="text-sm text-muted">
+                Asking who its neighbors are…
+              </p>
+            )}
+          </Card>
+        )}
+      </div>
       <div className="grid items-start gap-5 xl:grid-cols-[3fr_2fr]">
         <div className="grid gap-5">
           {main && about}
@@ -354,6 +429,7 @@ function AddForm({ what }: { what: What }) {
             </details>
             <p className="rounded-lg bg-raised px-4 py-3 text-sm">
               <strong className="font-semibold">On save:</strong> {lookFirst ? 'Sentinel asks the device what it is, and starts the recommended checks.' : summary(mode !== 'none', count)}
+              {connected.count > 0 && ` ${connections(connected.count)} ${connected.count === 1 ? 'is' : 'are'} set.`}
               {expected && !lookFirst && !found?.ok && ' It will not be read over SNMP.'}
             </p>
             {!taken && <FormError error={save.error} shown={shown} />}
@@ -373,7 +449,15 @@ function AddForm({ what }: { what: What }) {
           </div>
         </Card>
       </div>
-      {made && <PushUrlsDialog name={made.host.name} services={made.host.services} onDone={() => void finish(made.host, made.again)} />}
+      {made && <PushUrlsDialog name={made.host.name} services={made.host.services} onDone={() => void addMore(made.host, made.again)} />}
+      {more && (
+        <AddSeveralDialog
+          candidates={candidates(near, choice)}
+          folder={more.host.folder_id}
+          onAdded={(added) => putBehind(more.host.id, near, choice, added).catch((e: Error) => toast.push({ kind: 'error', title: 'They were added, but not put behind it', detail: e.message }))}
+          onClose={() => void finish(more.host, more.again)}
+        />
+      )}
     </form>
   )
 }

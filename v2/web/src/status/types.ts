@@ -28,6 +28,8 @@ export interface HostStatus {
   dns_name: string | null
   folder_id: number
   site: SiteRef | null
+  /** What it is, in a word or two: "Server". */
+  kind: string
   state: HostState
   soft: boolean
   since: string | null
@@ -68,6 +70,8 @@ export interface ServiceStatus {
   id: number
   name: string
   kind: string
+  /** Sentinel adds and removes it: nobody edits or deletes it. */
+  automatic: boolean
   host: { id: number; name: string }
   in_downtime: boolean
   site: SiteRef | null

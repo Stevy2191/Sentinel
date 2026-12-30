@@ -3,93 +3,132 @@
 # Sentinel
 
 **Self-hosted network and server monitoring, written in Rust.** Switches, routers,
-firewalls, Wi-Fi, UPSes, Linux and Windows servers, websites and business services, in
-one place, with alerts that reach the right person and reports you can hand to
-leadership.
+firewalls, Wi-Fi, UPSes, printers, Linux and Windows servers, containers and websites, in
+one place, with alerts that reach the right person.
 
-[![CI](https://github.com/Stevy2191/Sentinel/actions/workflows/ci.yml/badge.svg)](https://github.com/Stevy2191/Sentinel/actions/workflows/ci.yml)
-[![v2 (Rust)](https://github.com/Stevy2191/Sentinel/actions/workflows/v2.yml/badge.svg?branch=v2)](https://github.com/Stevy2191/Sentinel/actions/workflows/v2.yml)
+[![Checks](https://github.com/Stevy2191/Sentinel/actions/workflows/v2.yml/badge.svg?branch=main)](https://github.com/Stevy2191/Sentinel/actions/workflows/v2.yml)
 ![Status: in development](https://img.shields.io/badge/status-in%20development-orange)
 ![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)
 
-![The Overview: a one-line verdict, the active problems and how many there were over the day](v2/docs/screenshots/overview.png)
+![The Overview: a one-line verdict, hosts and services in trouble, and the active problems](v2/docs/screenshots/overview.png)
 
-Sentinel 2 takes the best ideas from Zabbix, LibreNMS, Nagios, Checkmk and OpenNMS and
+Sentinel takes the best ideas from Zabbix, LibreNMS, Nagios, Checkmk and OpenNMS and
 keeps them simple: add a device, pick what to watch, and get sensible defaults without
 working through templates. One central server does the polling; a small Rust agent on
 each Linux or Windows server pushes its data in. It runs on your own hardware, and works
 just as well for a homelab as for a multi-site organization.
 
-> **Sentinel 2 is being built now, on the [`v2`](https://github.com/Stevy2191/Sentinel/tree/v2)
-> branch.** The core (phase 1) is built, and its screenshots here show the real app with
-> made-up sample data. Pages that arrive in later phases are shown as design previews and
-> labeled that way. The current release is Sentinel 1 (Go) on
-> `main`: see **[GETTING_STARTED.md](GETTING_STARTED.md)** and the
-> **[Sentinel 1 README](docs/README-v1.md)**.
+> **Sentinel is still being built.** What is listed under
+> [What it does today](#what-it-does-today) works now. Do not open it to the internet yet:
+> its security testing is still to come. There is no numbered release; an install follows
+> the newest state of `main`.
 
-## Download
+## Install
 
-There is no Sentinel 2 release yet. It will ship as a Docker Compose stack
-(server, web UI, PostgreSQL with TimescaleDB); `.deb` and `.rpm` packages that run
-the server without Docker are planned for later. Agents come as a
-Windows installer and Linux packages. Progress
-by phase is in the **[plan](v2/docs/plan.md)**.
+You need a 64-bit Linux machine with 2 CPUs, 4 GB of memory and 20 GB of disk, and
+[Docker with the Compose plugin](https://docs.docker.com/engine/install/). Then run:
 
-Sentinel 1 is available today: **[GETTING_STARTED.md](GETTING_STARTED.md)** has the
-install steps.
+```sh
+curl -fsSLO https://raw.githubusercontent.com/Stevy2191/Sentinel/main/v2/deploy/setup.sh
+sh setup.sh
+```
 
-## Your first device in five steps
+Does it say that Docker does not answer? Put `sudo` before `sh`.
 
-1. **Run first-time setup**: create your local admin account (Active Directory and
-   Microsoft sign-in are optional, added later under Integrations).
-2. **Add a device**: type its name or address, or paste a list, or scan a subnet.
-   Sentinel shows what it found and you **pick what to monitor** before saving.
-3. **Install the agent** on your servers with the one-line command Sentinel gives you,
-   and approve it if its token wasn't pre-trusted.
-4. **Say who gets alerts**: each person sets their own media (email, Teams, Webex, SMS,
-   phone call) and hours; the first to acknowledge a problem claims it.
-5. **Watch it work**: the Overview, the network map and the Problems page fill in on
-   their own, and the TV wall dashboard is ready for the NOC screen.
+The script asks where to install, and offers the folder you are in. Then it asks how people and servers will reach Sentinel:
 
-## Highlights
+| Choice | When |
+|---|---|
+| **1. Your own proxy** | You have Nginx Proxy Manager, Traefik, Caddy or another one, and it takes care of HTTPS |
+| **2. Caddy, next to Sentinel** | You have no proxy. HTTPS with a certificate that each computer and server has to trust once |
+| **3. Only http** | A quick look. Nothing is encrypted, and agents cannot be installed on servers |
 
-**Monitoring**
-- SNMP, ping, HTTP, DNS, TCP, certificate and SSH checks, agent metrics for Linux and
-  Windows, and the Nagios plugins you already have.
-- Device profiles that know what to collect, with a preview before anything is imported.
-- Hypervisors (Nutanix and Proxmox first), UPSes, Wi-Fi, firewalls and HA pairs.
-- Custom SNMP checks from a MIB file, without a tree browser unless you want one.
+It starts Sentinel and its database, and shows the address
+and a **setup code**. Run it again to choose something else; your data and settings stay.
 
-**Problems and alerting**
-- One problem per real fault: a downed site becomes "Site unreachable", not 200 alerts.
-- Event rules with a test against the last 7 or 30 days, a dry run, versions and a
-  "Why did or didn't this alert?" trace.
-- Alerts by email, Teams, Webex, SMS, voice call and webhooks; on-call rotations are
-  optional.
-- Vendor-neutral ticketing: one ticket per problem, routed by tags to the right person.
+The full guide, with Proxmox, proxy settings and an install without the script, is
+**[Install with Docker Compose](v2/help/install-with-docker-compose.md)**.
+
+### Update
+
+In the folder of Sentinel (`docker compose ls` shows it):
+
+```sh
+docker compose pull
+docker compose up -d
+```
+
+Sentinel makes a backup of its database before an update changes it.
+
+## First steps
+
+1. **Make your account.** Open the address, enter the setup code and follow
+   [first-run setup](v2/help/first-run-setup.md).
+2. **Save the backup key.** Sentinel backs itself up every night, encrypted; without the
+   key nobody can open those backups. See [Backups](v2/help/backups.md).
+3. **Add a device.** Choose **Hosts > Add host**, or let
+   [Discovery](v2/help/discovery.md) look through a subnet. Sentinel shows what it found,
+   and you pick what to monitor.
+4. **Add your servers.** **Hosts > Add host > Server** gives you one command to run on a
+   Linux or Windows server. See [Install the agent](v2/help/install-the-agent.md).
+5. **Say who gets alerts.** Each person chooses how and when they are reached. See
+   [Alerts](v2/help/alerts.md).
+
+## What it does today
 
 **Network**
-- Automatic network maps (organization and site level) with a layout that never
-  overlaps.
-- NetFlow, sFlow and IPFIX traffic with application names.
-- Find a device: who is signed in, which port and wall jack, and its history.
-- Network tools, guided troubleshooting and packet capture with a decoded view.
-- Redundancy watch: know when traffic moves to a backup link or HA member.
+- Switches, routers, firewalls, access points, UPSes and printers over SNMP, with
+  [profiles](v2/help/device-profiles.md) that know what to read from Cisco, FortiGate,
+  Ubiquiti, Aruba, HP, APC, Eaton, Tripp Lite and others.
+- A [network map](v2/help/network-map.md) that draws itself, [front panels](v2/help/front-panels.md)
+  of switches, and a page for each port.
+- [Find a device](v2/help/find-a-device.md): which switch, port and wall jack something is
+  plugged into.
+- Nightly [configuration backup](v2/help/config-backup.md) of switches and firewalls, with
+  what changed and rules that a configuration must follow.
+- [Latency](v2/help/latency.md) graphs, VPN tunnels, IP SLA and QoS, address use, and
+  [network tools](v2/help/network-tools.md) such as ping and traceroute.
 
-**Reports**
-- Incident reports for leadership, with an editable summary and root cause over locked
-  facts, exported to PDF or Word.
-- Availability, SLA and capacity reports, scheduled or on demand.
+**Servers**
+- An [agent](v2/help/install-the-agent.md) for Linux and Windows: CPU, memory, disks,
+  network and system services. It opens no port and does not run as root. Sentinel can
+  [update it](v2/help/agents.md#update-the-agents).
+- [Docker containers](v2/help/docker.md) on Linux servers, when you turn it on.
 
-**Security**
-- Sentinel is treated as a tier-0 system: read-only by default, a write kill switch,
-  MFA everywhere, secrets outside the database, mutual TLS for agents and a
-  tamper-evident audit log.
-- Switch port actions (bounce, shut, PoE, VLAN) exist but are off by default and need
-  their own login.
+**Websites and services**
+- [Websites](v2/help/website-checks.md), [ports](v2/help/ping-and-port-checks.md),
+  [DNS](v2/help/dns-checks.md), [certificates](v2/help/certificate-checks.md) and
+  [domain names](v2/help/domain-expiry.md) before they expire.
+- [Push checks](v2/help/push-checks.md) that notice when a backup or scheduled job did not run.
+- [Outside services](v2/help/outside-services.md), such as Zoom or GitHub: is it them or us?
 
-The full list is in **[v2/docs/feature-list.md](v2/docs/feature-list.md)**, and the phases
-are in the **[plan](v2/docs/plan.md)**.
+**Problems and alerts**
+- [One outage, one alert](v2/help/one-outage-one-alert.md): you hear about the switch, not
+  about everything behind it.
+- Alerts by email, text message, Teams, Webex, Slack, Discord, ntfy, Pushover, PagerDuty
+  and [more](v2/help/alert-channels.md), with escalation, planned
+  [downtime](v2/help/downtime.md) and optional [on-call](v2/help/on-call.md).
+- Tickets in [Zoho Desk](v2/help/zoho-desk.md), one for each problem.
+
+**Security and care**
+- Two-step sign-in, on or off per person, with an authenticator app or a
+  [passkey](v2/help/passkeys.md); [sign-in with Microsoft](v2/help/sign-in-with-microsoft.md)
+  is optional.
+- [Roles](v2/help/users-and-roles.md) for each site, an [audit log](v2/help/audit-log.md),
+  and [earlier versions](v2/help/earlier-versions.md) of the configuration to go back to.
+- It only reads from your network devices and never changes them.
+- Encrypted nightly [backups](v2/help/backups.md), and a way to
+  [restore](v2/help/restore.md) them.
+- [Import from Nagios](v2/help/moving-from-nagios.md), a [REST API](v2/help/api.md) and
+  [webhooks](v2/help/webhooks.md).
+
+### Coming later
+
+Active Directory sign-in, hypervisors (Proxmox and Nutanix), Windows roles, Nagios plugins,
+waiting updates and known vulnerabilities per server, NetFlow and sFlow traffic, syslog
+and SNMP traps, business services, and reports for leadership. The
+**[plan](v2/docs/plan.md)** has the phases and the
+**[feature list](v2/docs/feature-list.md)** has everything.
 
 ## Screenshots
 
@@ -97,28 +136,31 @@ The real app, running with made-up sites, devices and people.
 
 <table>
   <tr>
-    <td colspan="2"><a href="v2/docs/screenshots/sign-in.png"><img src="v2/docs/screenshots/sign-in.png" alt="Sign-in page with the watchtower eye above the form and circuit lines behind it"></a><br><sub>Sign in, with a password or a passkey</sub></td>
+    <td colspan="2"><a href="v2/docs/screenshots/network-map.png"><img src="v2/docs/screenshots/network-map.png" alt="Network map: internet, firewall, core switches and the annex behind a broken link"></a><br><sub>Network map, drawn by itself, with the use of each link</sub></td>
   </tr>
   <tr>
-    <td colspan="2"><a href="v2/docs/screenshots/problems.png"><img src="v2/docs/screenshots/problems.png" alt="Problems list, the worst first, with who is working on what"></a><br><sub>Problems, the worst first</sub></td>
+    <td width="50%"><a href="v2/docs/screenshots/host-detail.png"><img src="v2/docs/screenshots/host-detail.png" alt="A switch with its numbers, front panel and graphs"></a><br><sub>A switch, with its front panel</sub></td>
+    <td width="50%"><a href="v2/docs/screenshots/server.png"><img src="v2/docs/screenshots/server.png" alt="A server with CPU, memory, its fullest disk and network, and a day of graphs"></a><br><sub>A server with the agent</sub></td>
   </tr>
   <tr>
-    <td colspan="2"><a href="v2/docs/screenshots/problem.png"><img src="v2/docs/screenshots/problem.png" alt="A switch that is down: what happened, quick actions and a graph with the start marked"></a><br><sub>One problem, with everything known about it</sub></td>
+    <td width="50%"><a href="v2/docs/screenshots/hosts.png"><img src="v2/docs/screenshots/hosts.png" alt="Hosts list with states, kinds, services and the last 24 hours"></a><br><sub>Hosts, whatever is wrong at the top</sub></td>
+    <td width="50%"><a href="v2/docs/screenshots/add-host.png"><img src="v2/docs/screenshots/add-host.png" alt="Choosing what to monitor: server, network device, UPS, printer, website and more"></a><br><sub>Choose what to monitor, then fill in a short form</sub></td>
   </tr>
   <tr>
-    <td width="50%"><a href="v2/docs/screenshots/hosts.png"><img src="v2/docs/screenshots/hosts.png" alt="Hosts list grouped by site, with states and labels"></a><br><sub>Hosts, grouped by site</sub></td>
-    <td width="50%"><a href="v2/docs/screenshots/host-detail.png"><img src="v2/docs/screenshots/host-detail.png" alt="One host with its services, quick actions and recent events"></a><br><sub>Host detail with quick actions</sub></td>
+    <td width="50%"><a href="v2/docs/screenshots/problems.png"><img src="v2/docs/screenshots/problems.png" alt="Problems list, the worst first"></a><br><sub>Problems, the worst first</sub></td>
+    <td width="50%"><a href="v2/docs/screenshots/problem.png"><img src="v2/docs/screenshots/problem.png" alt="A switch that is down: what happened, quick actions and a graph with the start marked"></a><br><sub>One problem, with everything known about it</sub></td>
   </tr>
   <tr>
-    <td width="50%"><a href="v2/docs/screenshots/service-detail.png"><img src="v2/docs/screenshots/service-detail.png" alt="A ping check with graphs of round trip and packet loss"></a><br><sub>Service detail with graphs</sub></td>
-    <td width="50%"><a href="v2/docs/screenshots/add-host.png"><img src="v2/docs/screenshots/add-host.png" alt="Choosing what to monitor"></a><br><sub>Choose what to monitor, then fill in a short form</sub></td>
+    <td width="50%"><a href="v2/docs/screenshots/dashboards.png"><img src="v2/docs/screenshots/dashboards.png" alt="Surveillance: every site, the servers and the worst problems"></a><br><sub>Surveillance, for a screen on the wall</sub></td>
+    <td width="50%"><a href="v2/docs/screenshots/service-detail.png"><img src="v2/docs/screenshots/service-detail.png" alt="A ping check with graphs of round trip and packet loss"></a><br><sub>One check, with graphs</sub></td>
   </tr>
   <tr>
     <td width="50%"><a href="v2/docs/screenshots/folders.png"><img src="v2/docs/screenshots/folders.png" alt="Folders and sites with the settings their hosts take from them"></a><br><sub>Folders and sites</sub></td>
     <td width="50%"><a href="v2/docs/screenshots/audit.png"><img src="v2/docs/screenshots/audit.png" alt="Audit log of who changed what, and from where"></a><br><sub>Audit log</sub></td>
   </tr>
   <tr>
-    <td colspan="2"><a href="v2/docs/screenshots/help.png"><img src="v2/docs/screenshots/help.png" alt="Help wiki home with search and articles by topic"></a><br><sub>Built-in Help wiki</sub></td>
+    <td width="50%"><a href="v2/docs/screenshots/help.png"><img src="v2/docs/screenshots/help.png" alt="Help wiki home with search and articles by topic"></a><br><sub>Built-in Help wiki</sub></td>
+    <td width="50%"><a href="v2/docs/screenshots/sign-in.png"><img src="v2/docs/screenshots/sign-in.png" alt="Sign-in page with the watchtower eye above the form"></a><br><sub>Sign in, with a password or a passkey</sub></td>
   </tr>
 </table>
 
@@ -127,26 +169,16 @@ The real app, running with made-up sites, devices and people.
 
 <table>
   <tr>
-    <td colspan="2"><a href="v2/docs/screenshots/previews/network-map.png"><img src="v2/docs/screenshots/previews/network-map.png" alt="Design preview: organization network map with every site and its links"></a><br><sub>Design preview: network map, the whole organization (phase 4)</sub></td>
+    <td width="50%"><a href="v2/docs/screenshots/previews/flows.png"><img src="v2/docs/screenshots/previews/flows.png" alt="Design preview: traffic flows by application and talker"></a><br><sub>Traffic flows (phase 6)</sub></td>
+    <td width="50%"><a href="v2/docs/screenshots/previews/event-rules.png"><img src="v2/docs/screenshots/previews/event-rules.png" alt="Design preview: event rule builder with a plain-words summary and test results"></a><br><sub>Event rules (phase 7)</sub></td>
   </tr>
   <tr>
-    <td colspan="2"><a href="v2/docs/screenshots/previews/tv-wall.png"><img src="v2/docs/screenshots/previews/tv-wall.png" alt="Design preview: TV wall dashboard with one row per site"></a><br><sub>Design preview: TV wall dashboard (later phase)</sub></td>
-  </tr>
-  <tr>
-    <td width="50%"><a href="v2/docs/screenshots/previews/network-map-site.png"><img src="v2/docs/screenshots/previews/network-map-site.png" alt="Design preview: site network map in tiers"></a><br><sub>Design preview: network map, one site (phase 4)</sub></td>
-    <td width="50%"><a href="v2/docs/screenshots/previews/find-a-device.png"><img src="v2/docs/screenshots/previews/find-a-device.png" alt="Design preview: finding a device by user, port, wall jack and history"></a><br><sub>Design preview: Find a device (phase 4)</sub></td>
-  </tr>
-  <tr>
-    <td width="50%"><a href="v2/docs/screenshots/previews/flows.png"><img src="v2/docs/screenshots/previews/flows.png" alt="Design preview: traffic flows by application and talker"></a><br><sub>Design preview: traffic flows (phase 6)</sub></td>
-    <td width="50%"><a href="v2/docs/screenshots/previews/event-rules.png"><img src="v2/docs/screenshots/previews/event-rules.png" alt="Design preview: event rule builder with a plain-words summary and test results"></a><br><sub>Design preview: event rules (phase 7)</sub></td>
-  </tr>
-  <tr>
-    <td colspan="2"><a href="v2/docs/screenshots/previews/incident-report.png"><img src="v2/docs/screenshots/previews/incident-report.png" alt="Design preview: incident report ready for leadership"></a><br><sub>Design preview: incident report (later phase)</sub></td>
+    <td colspan="2"><a href="v2/docs/screenshots/previews/incident-report.png"><img src="v2/docs/screenshots/previews/incident-report.png" alt="Design preview: incident report ready for leadership"></a><br><sub>Incident report (phase 5)</sub></td>
   </tr>
 </table>
 
-<sub>Drawn from the approved page designs with sample data. The built pages will follow
-them closely but may differ in detail.</sub>
+<sub>Drawn from the approved page designs with sample data. The built pages may differ in
+detail.</sub>
 
 </details>
 
@@ -160,26 +192,26 @@ Report security problems privately: see [SECURITY.md](SECURITY.md).
 ## Building from source
 
 ```sh
-git clone -b v2 https://github.com/Stevy2191/Sentinel
+git clone https://github.com/Stevy2191/Sentinel
 cd Sentinel/v2
+(cd web && npm ci && npm run build)
 cargo build --release          # server and agent
-cd web && npm ci && npm run build
 ```
 
-Needs a recent stable Rust (1.88 or newer) and Node 20. Checks, layout and the rules for
+Needs Rust 1.100 or newer and Node 22. Checks, layout and the rules for
 contributors are in **[v2/README.md](v2/README.md)** and **[v2/CLAUDE.md](v2/CLAUDE.md)**.
 
 ## Documentation
 
+The **[Help articles](v2/help)** are also in Sentinel itself, behind the **?** on every page,
+and on the **[website](https://stevy2191.github.io/Sentinel/)**, where you can search them.
+
 | Read this | For |
 |---|---|
-| [v2/docs/plan.md](v2/docs/plan.md) | The Sentinel 2 plan: goals, design decisions, security design, the 10 build phases |
-| [v2/docs/feature-list.md](v2/docs/feature-list.md) | Every planned feature, with its phase and priority |
+| [v2/docs/plan.md](v2/docs/plan.md) | The plan: goals, design decisions, security design, the 10 build phases |
+| [v2/docs/feature-list.md](v2/docs/feature-list.md) | Every feature, with its phase and priority |
 | [v2/README.md](v2/README.md) | The Rust workspace and web UI layout, and how to run the checks |
-| [v2/CLAUDE.md](v2/CLAUDE.md) | Build rules for everyone working on Sentinel 2 |
-| [v2/spikes/README.md](v2/spikes/README.md) | Phase 0 findings on the SNMP, flow and syslog libraries |
-| [GETTING_STARTED.md](GETTING_STARTED.md) | Installing and running Sentinel 1 (the current release) |
-| [docs/README-v1.md](docs/README-v1.md) | Sentinel 1 features, API and deployment |
+| [v2/CLAUDE.md](v2/CLAUDE.md) | Build rules for everyone working on Sentinel |
 | [SECURITY.md](SECURITY.md) | Reporting a vulnerability privately |
 
 ## License

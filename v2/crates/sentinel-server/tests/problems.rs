@@ -1182,3 +1182,124 @@ async fn the_overview_counts_planned_work_apart() -> Result<()> {
     );
     Ok(db.drop_db().await?)
 }
+
+/// Under the totals are the names of what is in trouble, and whether
+/// somebody is on it.
+#[tokio::test]
+async fn the_overview_names_what_is_in_trouble() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let pool = db.store.pool().clone();
+    let nas = host(&mut c, "nas-01", 1).await?;
+    let app = host(&mut c, "app-01", 1).await?;
+    let site = host(&mut c, "www.example.org", 1).await?;
+    host(&mut c, "fine-01", 1).await?;
+    sqlx::query("UPDATE hosts SET check_mode = 'icmp', address = '10.20.0.2' WHERE id <> $1")
+        .bind(site)
+        .execute(&pool)
+        .await?;
+    for (host, service, state) in [
+        (nas, "", "DOWN"),
+        (nas, "Ping", "CRITICAL"),
+        (nas, "SMART", "UNKNOWN"),
+        (app, "", "UP"),
+        (app, "CPU", "WARNING"),
+        (app, "Disk", "CRITICAL"),
+        (app, "SSH", "OK"),
+        (site, "Web page", "WARNING"),
+    ] {
+        if !service.is_empty() {
+            sqlx::query("INSERT INTO services (host_id, name, kind) VALUES ($1, $2, 'icmp')")
+                .bind(host)
+                .bind(service)
+                .execute(&pool)
+                .await?;
+        }
+        sqlx::query(
+            "INSERT INTO check_status (host_id, service, state, state_type, output, last_check, status)
+             VALUES ($1, $2, $3, 'hard', '', now(), '{}')
+             ON CONFLICT (host_id, service) DO UPDATE SET state = $3",
+        )
+        .bind(host)
+        .bind(service)
+        .bind(state)
+        .execute(&pool)
+        .await?;
+    }
+    let o = c.ok("GET", "/api/v2/overview", None).await?;
+    let t = &o["trouble"];
+    let brief = |list: &Value| -> Vec<String> {
+        list["items"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|i| {
+                format!(
+                    "{} {} {}/{}",
+                    i["host"]["name"].as_str().unwrap_or_default(),
+                    i["state"].as_str().unwrap_or_default(),
+                    i["acknowledged"],
+                    i["checks"]
+                )
+            })
+            .collect()
+    };
+    assert_eq!(
+        brief(&t["hosts"]),
+        ["nas-01 down 0/1", "www.example.org warning 0/1"],
+        "{o}"
+    );
+    assert_eq!(
+        brief(&t["services"]),
+        [
+            "nas-01 down 0/2",
+            "app-01 critical 0/2",
+            "www.example.org warning 0/1"
+        ],
+        "{o}"
+    );
+    assert_eq!(t["outside"], json!({"items": [], "total": 0}));
+
+    // Somebody is on the NAS, which covers what is on it, and on one of two.
+    let down = open(&db, nas, "", "", "high").await?;
+    let disk = open(&db, app, "Disk", "", "high").await?;
+    open(&db, app, "CPU", "", "warning").await?;
+    act(
+        &mut c,
+        json!({"ids": [down, disk], "action": "acknowledge", "note": ""}),
+    )
+    .await?;
+    let o = c.ok("GET", "/api/v2/overview", None).await?;
+    let t = &o["trouble"];
+    assert_eq!(
+        brief(&t["hosts"]),
+        ["nas-01 down 1/1", "www.example.org warning 0/1"],
+        "{o}"
+    );
+    assert_eq!(
+        brief(&t["services"])[..2],
+        ["nas-01 down 2/2", "app-01 critical 1/2"],
+        "{o}"
+    );
+    // A second problem on the same check that nobody took.
+    open(&db, app, "Disk", "Fills up", "warning").await?;
+    let o = c.ok("GET", "/api/v2/overview", None).await?;
+    assert_eq!(brief(&o["trouble"]["services"])[1], "app-01 critical 0/2", "{o}");
+
+    // Planned work is no trouble.
+    sqlx::query(
+        "WITH d AS (INSERT INTO downtimes (reason, starts_at, ends_at, author)
+                    VALUES ('Patching', now() - INTERVAL '1 hour', now() + INTERVAL '1 hour', 'noc') RETURNING id)
+         INSERT INTO downtime_hosts (downtime_id, host_id, starts_at, ends_at)
+         SELECT id, $1, now() - INTERVAL '1 hour', now() + INTERVAL '1 hour' FROM d",
+    )
+    .bind(nas)
+    .execute(&pool)
+    .await?;
+    let o = c.ok("GET", "/api/v2/overview", None).await?;
+    assert_eq!(o["trouble"]["hosts"]["total"], 1, "{o}");
+    assert_eq!(o["trouble"]["services"]["total"], 2, "{o}");
+    Ok(db.drop_db().await?)
+}

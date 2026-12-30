@@ -37,8 +37,7 @@ Saving a webhook or testing it ends the pause.
   redirects, 10 seconds, secrets cut out of answers.
 - Diffs come from `config_changes`, which holds no secrets
   ([audit-log.md](audit-log.md)). `quiet` and scopes do not limit a webhook:
-  it sees every host, which is why it needs *Manage settings* and a recent
-  MFA code.
+  it sees every host, which is why it needs *Manage settings*.
 
 ## The page
 

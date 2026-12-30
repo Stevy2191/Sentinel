@@ -56,8 +56,8 @@ Admin-facing reference: `v2/help/configuration.md`. Code:
 ### API and pages
 
 `GET`/`PUT /api/v2/settings` and `POST /settings/test-mail`
-(`src/api/settings.rs`). Reads need `settings.manage`; changes a recent
-second step too. A secret's `value` is always null, `set` says whether it
+(`src/api/settings.rs`). Reads need `settings.manage`; changes a person
+too. A secret's `value` is always null, `set` says whether it
 has one. `GET /auth/me` gives every signed-in page the server's name and
 default look (`server`).
 

@@ -246,22 +246,7 @@ async fn tokens_act_for_their_owner_within_their_scope() -> Result<()> {
     let (_, mut noc) = admin(&state).await?;
     let (hq, _, hq_host, _) = sites(&mut noc).await?;
 
-    // Made only after a recent second step, shown once.
-    sqlx::query("UPDATE sessions SET mfa_at = now() - interval '1 day'")
-        .execute(state.store.pool())
-        .await?;
-    let r = noc
-        .send(
-            "POST",
-            "/api/v2/tokens",
-            Some(json!({"name": "late", "scope": "read"})),
-        )
-        .await?;
-    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
-    assert_eq!(r.body["error"]["code"], "mfa_step_up_required");
-    sqlx::query("UPDATE sessions SET mfa_at = now()")
-        .execute(state.store.pool())
-        .await?;
+    // Shown once.
     let (read_id, read) = token(&mut noc, "inventory export", "read").await?;
     assert!(read.starts_with("sntl_") && read.len() == 48, "{read}");
     let list = noc.send("GET", "/api/v2/tokens", None).await?;

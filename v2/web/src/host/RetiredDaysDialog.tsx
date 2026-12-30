@@ -2,7 +2,6 @@ import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api/client'
 import { fieldError } from '../api/field-error'
-import { useStepUp } from '../auth/step-up'
 import { FormError } from '../feedback/FormError'
 import { Button, Modal, TextInput } from '../ui'
 
@@ -11,10 +10,9 @@ const KEY = 'hosts.retired_after_days'
 /** After how many days down a host is offered for removal. */
 export function RetiredDaysDialog({ days, onClose }: { days: number; onClose: () => void }) {
   const client = useQueryClient()
-  const guard = useStepUp()
   const [value, setValue] = useState(String(days))
   const save = useMutation({
-    mutationFn: () => guard(() => api('PUT', '/settings', { changes: { [KEY]: Number(value) } })),
+    mutationFn: () => api('PUT', '/settings', { changes: { [KEY]: Number(value) } }),
     onSuccess: async () => {
       await Promise.all([client.invalidateQueries({ queryKey: ['hosts', 'retired'] }), client.invalidateQueries({ queryKey: ['settings'] })])
       onClose()

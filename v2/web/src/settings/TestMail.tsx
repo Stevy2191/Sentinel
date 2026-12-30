@@ -4,7 +4,6 @@ import { useMutation } from '@tanstack/react-query'
 import { api } from '../api/client'
 import { fieldError } from '../api/field-error'
 import { useMe } from '../auth/session'
-import { useStepUp } from '../auth/step-up'
 import { FormError } from '../feedback/FormError'
 import { Button, Modal, TextInput, useToast } from '../ui'
 
@@ -12,10 +11,9 @@ import { Button, Modal, TextInput, useToast } from '../ui'
  * button stands inside the page's own form. */
 export function TestMail({ onClose }: { onClose: () => void }) {
   const toast = useToast()
-  const guard = useStepUp()
   const [to, setTo] = useState(useMe().user.email ?? '')
   const send = useMutation({
-    mutationFn: () => guard(() => api('POST', '/settings/test-mail', { to })),
+    mutationFn: () => api('POST', '/settings/test-mail', { to }),
     onSuccess: () => {
       onClose()
       toast.push({ kind: 'success', title: `The mail server took the test for ${to}`, detail: 'Look in the inbox, and in the junk folder.' })

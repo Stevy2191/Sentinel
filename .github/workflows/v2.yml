@@ -6,7 +6,7 @@ on:
   pull_request:
     paths: ["v2/**", ".github/workflows/v2.yml"]
   push:
-    branches: [main, dev, v2]
+    branches: [main]
     paths: ["v2/**", ".github/workflows/v2.yml"]
 
 permissions:
@@ -19,8 +19,8 @@ concurrency:
 jobs:
   rust:
     runs-on: ubuntu-latest
-    # About 18 without a cache, and then saving that takes a few more.
-    timeout-minutes: 35
+    # About 30 without a cache, and then saving that takes a few more.
+    timeout-minutes: 50
     defaults:
       run:
         working-directory: v2
@@ -181,7 +181,7 @@ jobs:
       - run: npm audit --omit=dev
       - run: npm audit --audit-level=high
       - run: npx tsc --noEmit
-      - run: npx eslint src build e2e --max-warnings 0
+      - run: npx eslint src build e2e site --max-warnings 0
       - run: npx vitest run
       - run: npx vite build --logLevel error
 

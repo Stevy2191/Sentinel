@@ -29,7 +29,7 @@ use crate::settings::SettingDef;
 
 /// What we know about the client, after trusted-proxy handling. Added to
 /// every request's extensions.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ClientInfo {
     /// The client's address: the connection's peer, or, behind a trusted
     /// proxy, the nearest untrusted address in `X-Forwarded-For`.
@@ -283,7 +283,10 @@ pub async fn csrf_layer(State(state): State<AppState>, req: Request, next: Next)
         .iter()
         .any(|p| req.uri().path().starts_with(p))
         && header_str(req.headers(), &header::CONTENT_TYPE) == Some("application/octet-stream");
-    if has_body(&req) && !is_json(req.headers()) && !is_upload {
+    // What agents send is signed, and not by a browser.
+    let is_agent = req.uri().path() == super::agent::PATH
+        && header_str(req.headers(), &header::CONTENT_TYPE) == Some(super::agent::FRAME);
+    if has_body(&req) && !is_json(req.headers()) && !is_upload && !is_agent {
         return ApiError::UnsupportedMediaType.into_response();
     }
     next.run(req).await

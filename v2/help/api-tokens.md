@@ -15,8 +15,7 @@ Open [Your profile](your-profile.md) from your name at the top right. Under
   token expires; make a new one before then. The list says so when one has
   two weeks or less left.
 
-Sentinel asks you to confirm with your second step first, then shows the
-token **once**. Copy it into your script's secret store right away:
+Sentinel shows the token **once**. Copy it into your script's secret store right away:
 Sentinel keeps only a fingerprint (hash) of it and cannot show it again.
 Tokens start with `sntl_`, so secret scanners can spot one pasted
 somewhere it should not be.
@@ -33,7 +32,7 @@ only looks: such a token reads, and changes nothing.
 | Choice | The token can |
 | --- | --- |
 | **Read** (`read`, default) | Read what you can read. No changes of any kind |
-| **Read and change** (`write`) | Do what you can do, except managing users, changing server settings and reading the audit log |
+| **Read and change** (`write`) | Do what you can do, except managing users, changing server settings, reading the audit log, and seeing secrets in configurations or who watches what on media servers |
 | **Everything** (`admin`) | Do everything you can do |
 
 A token **never does more than you can do now**. It works only in the
@@ -45,8 +44,8 @@ choose a new password, they wait until you have.
 If you sign in with Microsoft, your tokens also stop when you have not
 signed in for 30 days, until you do again.
 
-Some actions always need a person: making tokens, and the changes that ask
-for your second step again (such as changing someone's role). Tokens are
+Some actions always need a person: making tokens, and changing accounts,
+roles, settings, stored passwords and alert channels, for example. Tokens are
 refused for those, whatever their scope.
 
 ## Using a token

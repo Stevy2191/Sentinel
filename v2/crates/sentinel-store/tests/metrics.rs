@@ -321,6 +321,10 @@ const NO_RETENTION: &[(&str, &str)] = &[
     ("passkeys", "a few per account"),
     ("api_tokens", "a few per account"),
     ("breached_passwords", "offline list an admin loads"),
+    ("agent_server_key", "one row"),
+    ("agent_tokens", "purged hourly, 30 days after they end"),
+    ("agents", "a few per server; those that wait are purged hourly"),
+    ("agent_runs", "at most 20 per agent"),
     // Purged every hour by `Store::purge_sessions`.
     ("state_changes", "purged hourly (`retention.state_history_days`)"),
     ("sessions", "purged hourly"),
@@ -331,6 +335,8 @@ const NO_RETENTION: &[(&str, &str)] = &[
     ("links_changed", "one row"),
     ("station_names", "one row per address"),
     ("ssh_keys", "one row per device; goes with its host"),
+    ("user_credentials", "written by people; at most 20 each"),
+    ("user_devices", "one row per person and device they sign in to"),
     ("config_copies", "one row per device; goes with its host"),
     (
         "device_configs",
@@ -360,6 +366,7 @@ const NO_RETENTION: &[(&str, &str)] = &[
     ),
     ("problem_events", "part of the problem"),
     ("comments", "notes people write; deleted with their host"),
+    ("first_at_site", "one row per site at most"),
     (
         "host_pauses",
         "availability history; a few rows per host per year",

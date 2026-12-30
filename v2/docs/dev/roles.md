@@ -94,15 +94,15 @@ pub async fn update(State(s): State<AppState>, user: Caller, ...) -> Result<...,
 | `GET`, `POST /roles`; `PUT`, `DELETE /roles/{id}` | built-ins: only `start_page` can change, else 409 |
 | `GET /users` | accounts with role, scope (with paths), MFA, last sign-in |
 | `POST /users` | a local account with a first password its owner must change (`{username, display_name, email, password, role_ids, scope}`) |
-| `PUT /users/{id}` | `{display_name, email, disabled}`; name and email only on local accounts |
+| `PUT /users/{id}` | `{display_name, email, disabled, second_step_required}`; name, email and second step only on local accounts; `second_step_required` can be left out |
 | `DELETE /users/{id}` | 409 unless the account is disabled; 204 |
 | `POST /users/{id}/password` | a new first password; ends sessions, lockout and open reset links |
 | `POST /users/{id}/second-step/reset` | deletes the authenticator app, passkeys and recovery codes; ends sessions |
 | `PUT /users/{id}/access` | `{role_ids, scope: [folder ids]}` (`role_id` accepted for one) |
 | `GET`, `POST /users/invitations`; `DELETE /users/invitations/{id}` | invite with `{username, display_name, email, role_ids, scope}` |
 
-Reads need `users.manage`; changes also need a second step in the last
-`STEP_UP_SECONDS` (403 `mfa_step_up_required`).
+Reads need `users.manage`; changes also need a person: API
+tokens get 403.
 
 Rules (in `roles::Roles`):
 

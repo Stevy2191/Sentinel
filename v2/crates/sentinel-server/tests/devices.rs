@@ -1328,9 +1328,24 @@ async fn a_restart_is_noticed_after_sentinel_was_off() -> Result<()> {
     let got = lab.collector().collect(&spec, LIMIT).await;
     assert_eq!(
         of(&got, "Restarted"),
-        "Restarted a minute ago, after 14 days.",
+        "It started again, after 14 days.",
         "it is told until some minutes later"
     );
+    // With an agent on it, it is a server: only good to know.
+    let verdict = |got: &Collected| {
+        let found = got.results.iter().find(|r| r.service == "Restarted");
+        found.map(|r| r.verdict)
+    };
+    assert_eq!(verdict(&got), Some(Verdict::Service(ServiceState::Warning)));
+    sqlx::query(
+        "INSERT INTO agents (public_key, state, host_id, version, hostname, os, os_name, kernel, arch)
+         VALUES (decode(repeat('01', 32), 'hex'), 'trusted', $1, '0.1.0', 'sw', 'linux', '', '', '')",
+    )
+    .bind(lab.host)
+    .execute(lab.db.store.pool())
+    .await?;
+    let got = lab.collector().collect(&spec, LIMIT).await;
+    assert_eq!(verdict(&got), Some(Verdict::Notice));
     let mut conn = lab.db.store.pool().acquire().await?;
     let up = sentinel_store::snmp_devices::uptime(&mut conn, lab.host).await?;
     let known = sentinel_store::snmp_devices::get(&mut conn, lab.host).await?;
@@ -1811,7 +1826,7 @@ async fn things_come_and_go() -> Result<()> {
     assert!(first.is_new, "nobody was asked: {first:?}");
     assert!(!second.is_new && second.service_id.is_some(), "{second:?}");
     let named = [("part_state".to_owned(), "Power supply 1".to_owned())];
-    device_offers::ignore(&mut conn, lab.host, &named, "sam", "A spare").await?;
+    device_offers::ignore(&mut conn, lab.host, device_offers::SNMP, &named, "sam", "A spare").await?;
 
     // A read that fails says nothing about what is there.
     let parts: sentinel_snmp::Oid = "1.3.6.1.2.1.131".parse().expect("an OID");

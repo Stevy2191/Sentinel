@@ -33,8 +33,7 @@ details, and a maintainer will reach out.
 
 | Version | Security fixes |
 | --- | --- |
-| `main` (current release) | Yes |
-| Sentinel 2 (`v2` branch, in development) | Yes, before its first release |
+| `main` (in development) | Yes |
 | Older commits and forks | No; please update to `main` |
 
 ## In scope

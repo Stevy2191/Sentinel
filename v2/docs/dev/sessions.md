@@ -53,9 +53,9 @@ hourly task in `main.rs` deletes expired and revoked sessions.
 
 | Route | What |
 | --- | --- |
-| `POST /api/v2/auth/sign-in` | `{username, password}`; starts a session waiting for the second step (`next`: `mfa` or `mfa_setup`; `second_steps`: `{authenticator, passkey}`); 401 `invalid_credentials` for wrong, unknown or locked (one message), 403 `account_disabled` only after a right password |
+| `POST /api/v2/auth/sign-in` | `{username, password}`; starts a session waiting for the second step (`next`: `mfa` or `mfa_setup`; `done` for an account that needs none, with a full session; `second_steps`: `{authenticator, passkey}`); 401 `invalid_credentials` for wrong, unknown or locked (one message), 403 `account_disabled` only after a right password |
 | `POST /api/v2/auth/sign-out` | Ends this session (pending ones too); always 204 and clears the cookie |
-| `/api/v2/auth/mfa/*` | The second step, authenticator setup, step-up, recovery codes (see `mfa.md`) |
+| `/api/v2/auth/mfa/*` | The second step, authenticator setup, recovery codes (see `mfa.md`) |
 | `POST /api/v2/auth/sign-out-everywhere` | Deletes all of the user's sessions (API tokens are kept) |
 | `GET /api/v2/auth/sessions`, `DELETE .../{id}`, `POST /api/v2/auth/sign-out-others` | The user's own signed-in browsers (`api/profile.rs`). Never includes sessions waiting for the second step; someone else's id is 404 |
 | `GET /api/v2/auth/me` | The signed-in user, their access and preferences (works while a password change is pending) |

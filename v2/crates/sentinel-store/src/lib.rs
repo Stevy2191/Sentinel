@@ -10,6 +10,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 pub mod address_use;
+pub mod agents;
 pub mod alerts;
 pub mod api_tokens;
 pub mod audit;
@@ -91,6 +92,7 @@ pub mod tool_runs;
 pub mod triggers;
 pub mod tunnels;
 pub mod uptime;
+pub mod user_credentials;
 pub mod user_groups;
 pub mod users;
 pub mod views;

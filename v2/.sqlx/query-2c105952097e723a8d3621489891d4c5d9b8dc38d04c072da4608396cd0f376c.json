@@ -1,0 +1,140 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT o.kind, o.metric, o.instance, o.name, o.recommend, o.is_new,\n                  extract(epoch FROM o.first_seen)::BIGINT AS \"first_seen!\",\n                  extract(epoch FROM o.gone_at)::BIGINT AS gone_at,\n                  extract(epoch FROM o.ignored_at)::BIGINT AS ignored_at,\n                  o.ignored_by, o.ignored_reason, s.id AS \"service_id?\"\n           FROM device_offers o\n           LEFT JOIN LATERAL (\n               SELECT min(id) AS id FROM services\n               WHERE host_id = o.host_id AND kind = o.kind AND params ->> 'part' = 'health'\n                 AND params ->> 'metric' = o.metric AND params ->> 'instance' = o.instance) s ON true\n           WHERE o.host_id = $1 ORDER BY lower(o.name), o.kind, o.metric, o.instance",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "device_offers",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "metric",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "device_offers",
+            "name": "metric"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "instance",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "device_offers",
+            "name": "instance"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "device_offers",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "recommend",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "device_offers",
+            "name": "recommend"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "is_new",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "device_offers",
+            "name": "is_new"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "first_seen!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "gone_at",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "ignored_at",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 9,
+        "name": "ignored_by",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "device_offers",
+            "name": "ignored_by"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "ignored_reason",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "device_offers",
+            "name": "ignored_reason"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "service_id?",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      null,
+      null,
+      null,
+      true,
+      false,
+      null
+    ]
+  },
+  "hash": "2c105952097e723a8d3621489891d4c5d9b8dc38d04c072da4608396cd0f376c"
+}

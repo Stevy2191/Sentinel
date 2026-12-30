@@ -7,6 +7,10 @@ configuration over SSH. You find them under
 They are stored encrypted. A community or password is never shown again after
 saving, not even to an administrator.
 
+Everyone with the permission sees that these exist, and others can have Sentinel use them.
+For a sign-in that only you use, add it to
+[your profile](your-credentials.md) instead.
+
 ## Add one
 
 1. Choose **+ Credential** and give it a name, such as `network-ro`.
@@ -21,8 +25,7 @@ saving, not even to an administrator.
    send it to an address of their own. See below.
 5. Under **Test on a host**, choose a host and **Test**. This works before you
    save, too. It shows what the device says it is, or what went wrong.
-6. **Save**. Sentinel asks for your second step if you gave it more than five
-   minutes ago.
+6. **Save**.
 
 | SNMPv3 setting | What it is |
 | --- | --- |

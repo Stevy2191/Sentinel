@@ -58,12 +58,12 @@ One shape everywhere:
 | `AccountDisabled` | 403 | `account_disabled` |
 | `PasswordChangeRequired` | 403 | `password_change_required` |
 | `MfaRequired` | 401 | `mfa_required` |
-| `StepUpRequired` | 403 | `mfa_step_up_required` |
 | `Forbidden` | 403 | `forbidden` |
 | `CrossSite` | 403 | `cross_site_request` (CSRF defense, see `security.md`) |
 | `NotFound(msg)` | 404 | `not_found` |
 | `MethodNotAllowed` | 405 | `method_not_allowed` |
 | `Conflict(msg)` | 409 | `conflict` |
+| `UnknownDevice(fields)` | 409 | `unknown_device`; `fields` say which device (see [credentials.md](credentials.md#a-persons-own)) |
 | `PayloadTooLarge` | 413 | `payload_too_large` |
 | `UnsupportedMediaType` | 415 | `unsupported_media_type` |
 | `RateLimited` | 429 | `rate_limited` |

@@ -1,16 +1,17 @@
 # Add something to monitor
 
-**Configure > Add host** (or **Add host** on the Hosts page) starts with one
+Open **Monitor > Hosts** and choose **Add host**. It starts with one
 question: **What do you want to monitor?** Choose an answer and you get a
 short form for just that. Everything you add becomes a **host** in the Hosts
 list, and what Sentinel checks about it are its **services**.
 
 | Choose | For | You type |
 | --- | --- | --- |
+| Server | A Linux or Windows server: CPU, memory, disks and more, from a small program on it | One command, on the server |
 | Network device | A switch, router, firewall or access point, read over SNMP | Its address, then pick what to watch |
 | UPS | A battery backup with a network card, read over SNMP | The same |
 | Printer | A printer or copier, read over SNMP | The same |
-| Device on the network | A server, NAS, camera, phone: anything else with an address | Its address, then pick the checks |
+| Device on the network | A NAS, camera, phone, a server without the agent: anything else with an address | Its address, then pick the checks |
 | Website | A page loads, in time and with the right content | Its web address |
 | Domain name | Its registration is about to run out | The domain |
 | Certificate | A TLS (SSL) certificate is about to end or is not valid | Where it is |
@@ -26,6 +27,21 @@ server? Open that host and use **Add service** instead: see
 
 To add many at once, use [a list](add-several.md) or
 [scan your subnets](discovery.md).
+
+## A server
+
+1. Choose the **folder** it goes in, and whether you add one server or several.
+2. **Show the command** shows one line. Copy it and run it
+   on the server. See [Install the agent](install-the-agent.md) for what it needs.
+3. The page waits, and says when the server has arrived. Its name, address and checks
+   come from the server itself.
+4. Check what to watch. What fits the server is checked already; more is under **More**.
+   **Save** opens the host.
+
+You can leave the page after step 2: the server is added with the checks that fit it.
+
+The command works for 24 hours, for one server or for up to 50. An agent that comes too
+late waits under **Hosts > Agents**; see [Agents](agents.md).
 
 ## A network device, UPS or printer
 
@@ -47,7 +63,10 @@ addresses that may ask, add the Sentinel server.
 4. **Choose what to watch.** What most people want is checked. The line under
    each shows how it is right now. **SNMP answers** always comes along: when
    the device goes quiet you get one problem, not one for each check.
-5. **Save.**
+5. **How it is connected.** For a network device, its neighbors show here too: say
+   which one it is reached through and which are behind it, or leave it as Sentinel
+   filled it in. See [Parents found for you](parents-found-for-you.md).
+6. **Save.**
 
 The state, traffic and errors of every port are kept without choosing them.
 They show on the host's page under **Interfaces**, the traffic after about ten
@@ -94,7 +113,7 @@ Every setting is explained with its kind of check:
 
 A domain is not a device that is up or down, so in the Hosts list these
 show how their services are, such as **OK** or **WARN**. Their page offers
-only what fits; see [A host's page](host-page.md#quick-actions).
+only what fits; see [A host's page](host-page.md#check-now-and-tools).
 
 For a job, saving shows the address the job must call, **once**. Copy it.
 

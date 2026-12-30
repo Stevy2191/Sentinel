@@ -17,7 +17,7 @@
 //! refuses [`Ingest::submit`] (counted) or makes [`Ingest::submit_wait`]
 //! wait: that is the back-pressure. Developer notes: `v2/docs/dev/ingest.md`.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
@@ -36,7 +36,9 @@ use sqlx::PgConnection;
 use tokio::sync::{mpsc, oneshot};
 use utoipa::ToSchema;
 
+use crate::agents::silence;
 use crate::devices;
+use crate::media;
 use crate::parents;
 use crate::rules::{Check, Evaluator};
 use crate::scheduler::ProbeKind;
@@ -48,6 +50,9 @@ pub enum Verdict {
     Host(HostState),
     /// A service check.
     Service(ServiceState),
+    /// A WARNING of a service check that is only good to know: a problem of
+    /// severity Information.
+    Notice,
     /// What a service check looks at is not there any more: its problem
     /// closes, and the check waits.
     Gone,
@@ -254,6 +259,21 @@ impl Ingest {
         Ok(())
     }
 
+    /// Room for what an agent sent, before it is told that it was taken.
+    /// Refused when the channel is full; the agent then keeps it.
+    pub fn room(&self) -> Result<Room<'_>, Full> {
+        match self.tx.try_reserve() {
+            Ok(permit) => Ok(Room {
+                permit,
+                counters: &self.shared.counters,
+            }),
+            Err(_) => {
+                self.shared.counters.refused.fetch_add(1, Ordering::Relaxed);
+                Err(Full)
+            }
+        }
+    }
+
     /// Waits until everything submitted so far is judged and written.
     pub async fn flush(&self) {
         let (done, wait) = oneshot::channel();
@@ -287,6 +307,21 @@ impl Ingest {
             last_flush_ms: c.last_ms.load(Ordering::Relaxed),
             errors: c.errors.load(Ordering::Relaxed),
         }
+    }
+}
+
+/// A place in the channel; given back when it is dropped.
+pub struct Room<'a> {
+    permit: mpsc::Permit<'a, Msg>,
+    counters: &'a Counters,
+}
+
+impl Room<'_> {
+    /// Hands results over, as [`Ingest::submit_all`] does. Cannot fail.
+    pub fn fill(self, results: Vec<CheckResult>) {
+        let n = results.len() as u64;
+        self.permit.send(Msg::Together(results));
+        self.counters.accepted.fetch_add(n, Ordering::Relaxed);
     }
 }
 
@@ -338,6 +373,8 @@ pub enum Skipped {
 fn timed_as<'a>(service: &'a str, kind: &'a str) -> Check<'a> {
     if kind == devices::ASKED.kind {
         devices::ASKED
+    } else if kind == media::ASKED.kind {
+        media::ASKED
     } else {
         Check {
             name: service,
@@ -472,9 +509,21 @@ impl Judge {
         if let Some(s) = warning {
             cfg.severity.warning = s;
         }
-        let events = match (r.verdict, r.service.is_empty()) {
+        let verdict = match r.verdict {
+            Verdict::Notice => {
+                cfg.severity.warning = Severity::Information;
+                Verdict::Service(ServiceState::Warning)
+            }
+            v => v,
+        };
+        let events = match (verdict, r.service.is_empty()) {
             (Verdict::Host(s), true) => {
-                let (s, output) = parents::judged(&mut *tx, r.host_id, s, r.output.clone()).await?;
+                let output = if s == HostState::Down {
+                    silence::because(&mut *tx, r.host_id, r.output.clone()).await?
+                } else {
+                    r.output.clone()
+                };
+                let (s, output) = parents::judged(&mut *tx, r.host_id, s, output).await?;
                 judge(&mut *tx, &cfg, r.host_id, "", Input::new(ts(r.at), s, output)).await?
             }
             (Verdict::Service(s), false) => {
@@ -564,7 +613,9 @@ impl Judge {
             .shortest_interval()
             .and_then(|n| u32::try_from(n).ok())
             .unwrap_or(1);
-        let rows = services::quiet(&mut conn, now - limit(shortest)).await?;
+        // Agents have a time of their own.
+        let longest = limit(shortest).min(silence::AT_LEAST);
+        let mut rows = services::quiet(&mut conn, now - longest).await?;
         if rows.is_empty() {
             return Ok(0);
         }
@@ -574,12 +625,38 @@ impl Judge {
             .map(|w| ((w.host_id, w.name.clone()), w))
             .collect();
         drop(conn);
+        let is_reports = |q: &services::Quiet| {
+            q.service.is_empty()
+                || enabled
+                    .get(&(q.host_id, q.service.clone()))
+                    .is_some_and(|s| silence::is(&s.kind, &s.params))
+        };
+        // The agent itself first: it is what causes the others.
+        rows.sort_by_key(|q| (q.host_id, !is_reports(q)));
+        let gone: HashSet<i64> = rows
+            .iter()
+            .filter(|q| is_reports(q) && now - q.last_check >= silence::after(&eval, q.host_id))
+            .map(|q| q.host_id)
+            .collect();
         let mut n = 0;
         for q in rows {
+            let reports = is_reports(&q);
             let (host_id, service) = (q.host_id, q.service);
             // Most have a longer interval than the shortest one: no need to
             // look closer.
-            if q.kind.as_deref() != Some("push") {
+            // What it finds is as old as its last report.
+            let agent = service.is_empty() || q.kind.as_deref() == Some("agent");
+            let silent = now - q.last_check;
+            let after = silence::after(&eval, host_id);
+            if agent {
+                // What it finds was measured before the report came, and would be
+                // quiet a little earlier: a problem of its own for each check.
+                // Only what a reporting agent does not find any more counts alone.
+                let known = reports || gone.contains(&host_id);
+                if silent < if known { after } else { 2 * after } {
+                    continue;
+                }
+            } else if q.kind.as_deref() != Some("push") {
                 let check = q.kind.as_deref().map(|kind| timed_as(&service, kind));
                 let every = eval
                     .value_of(host_id, check, "check.interval_seconds")
@@ -606,7 +683,7 @@ impl Judge {
             if host.state != "enabled" {
                 continue;
             }
-            let cfg = Config {
+            let mut cfg = Config {
                 max_attempts: 1,
                 ..self
                     .config(&mut tx, host_id, &service, svc.map(|s| s.kind.as_str()))
@@ -615,6 +692,16 @@ impl Judge {
             let Some(stored) = problems::status(&mut tx, host_id, &service).await? else {
                 continue;
             };
+            let mut said = None;
+            if agent {
+                cfg.check_interval =
+                    u32::try_from(after).unwrap_or(u32::MAX) / cfg.stale_after_intervals.max(1);
+                said = Some(if reports {
+                    silence::why(&mut tx, host_id, silent).await?
+                } else {
+                    "Not known: the agent does not report.".to_owned()
+                });
+            }
             let judged = match svc {
                 None => {
                     if host.check_mode != "agent" {
@@ -623,6 +710,7 @@ impl Judge {
                     let status: Status<HostState> = serde_json::from_value(stored).unwrap_or_default();
                     match stale(&cfg, &status, ts(now), HostState::Down) {
                         Some(mut input) => {
+                            input.output = said.unwrap_or(input.output);
                             (input.state, input.output) =
                                 parents::judged(&mut tx, host_id, input.state, input.output).await?;
                             judge(&mut tx, &cfg, host_id, "", input).await?;
@@ -635,6 +723,16 @@ impl Judge {
                     let status: Status<ServiceState> = serde_json::from_value(stored).unwrap_or_default();
                     let verdict = if svc.kind == "push" {
                         push_late(svc, &status, now)
+                    } else if let Some(said) = said {
+                        let state = if reports {
+                            ServiceState::Critical
+                        } else {
+                            ServiceState::Unknown
+                        };
+                        stale(&cfg, &status, ts(now), state).map(|input| Input {
+                            output: said,
+                            ..input
+                        })
                     } else {
                         stale(&floored(cfg, &svc.kind), &status, ts(now), ServiceState::Unknown)
                     };
@@ -936,7 +1034,10 @@ impl Worker {
         let ids = self.series_ids(r).await;
         for (m, id) in r.values.iter().zip(ids) {
             let Some(id) = id else { continue };
-            if let Ok(mut latest) = self.shared.latest.write() {
+            if let Ok(mut latest) = self.shared.latest.write()
+                // What an agent sends late is not how it is now.
+                && latest.get(&id).is_none_or(|l| l.at <= r.at)
+            {
                 latest.insert(
                     id,
                     Latest {

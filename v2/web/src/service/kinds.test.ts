@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { SNMP_VALUE, applies, draftToParams, kindDef, limitsOf, paramText, paramsToDraft, type KindDef } from './kinds'
+import { SNMP_VALUE, applies, draftToParams, isAutomatic, isMeasured, kindDef, limitsOf, paramText, paramsToDraft, type KindDef } from './kinds'
 
 const def = (kind: string) => kindDef(kind) as KindDef
 
@@ -57,4 +57,11 @@ describe('service settings', () => {
     expect(warn && paramText(warn, {})).toEqual({ text: '100 ms', own: false })
     expect(warn && paramText(warn, { warn_rtt_ms: 40 })).toEqual({ text: '40 ms', own: true })
   })
+})
+
+it('treats what an agent reports like other checks, but whether it reports', () => {
+  const reports = { kind: 'agent', params: { part: 'reports' } }
+  const storage = { kind: 'agent', params: { part: 'health', metric: 'storage_pct', instance: '/' } }
+  expect([isAutomatic(reports), isMeasured(reports)]).toEqual([true, false])
+  expect([isAutomatic(storage), isMeasured(storage)]).toEqual([false, true])
 })

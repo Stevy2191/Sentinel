@@ -44,11 +44,14 @@ export function formatTime(at: Date, zone: string, style: TimeStyle = 'short'): 
 /** Today's times need no date; older ones need no time. */
 export const dayStyle = (at: Date, now: Date, zone: string): TimeStyle => (formatTime(at, zone, 'date') === formatTime(now, zone, 'date') ? 'clock' : at.getTime() > now.getTime() - 300 * 86_400_000 ? 'monthday' : 'date')
 
+/** The clocks of the server and of this computer may differ by this much (seconds). */
+const CLOCKS = 10
+
 /** "12 min ago", "in 3 h", "just now". */
 export function relative(at: Date, now: Date): string {
   const s = Math.round((now.getTime() - at.getTime()) / 1000)
   const abs = Math.abs(s)
-  if (abs < 45) return s >= 0 ? 'just now' : 'in a moment'
+  if (abs < 45) return s >= -CLOCKS ? 'just now' : 'in a moment'
   const text =
     abs < 3570 ? `${Math.max(1, Math.round(abs / 60))} min`
     : abs < 86_400 ? `${Math.round(abs / 3600)} h`

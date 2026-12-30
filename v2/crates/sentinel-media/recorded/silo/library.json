@@ -1,0 +1,71 @@
+{
+  "from": "2026-11-30T00:00:00.000Z",
+  "to": "2026-12-29T01:37:17.296Z",
+  "tz": "UTC",
+  "oldest_history_at": null,
+  "summary": {
+    "titles": 2,
+    "played_titles": 0,
+    "played_share": 0,
+    "never_started": 2,
+    "added_titles": 2,
+    "added_played": 0,
+    "median_days_to_first_play": null
+  },
+  "libraries": [
+    {
+      "library_id": "1",
+      "name": "Movies",
+      "titles": 2,
+      "played_titles": 0,
+      "played_share": 0,
+      "never_started": 2,
+      "added_titles": 2
+    }
+  ],
+  "genres": [],
+  "decades": [],
+  "content_ratings": [],
+  "time_to_first_play": [
+    {
+      "key": "day",
+      "sessions": 0
+    },
+    {
+      "key": "week",
+      "sessions": 0
+    },
+    {
+      "key": "month",
+      "sessions": 0
+    },
+    {
+      "key": "later",
+      "sessions": 0
+    },
+    {
+      "key": "not_yet",
+      "sessions": 2
+    }
+  ],
+  "recently_added_unplayed": [
+    {
+      "content_id": "local-a2c1e3fdf79553b1beea529047e5",
+      "kind": "movie",
+      "title": "Example One",
+      "year": 2020,
+      "added_at": "2026-12-29T01:37:14.610Z",
+      "library_id": "1",
+      "library_name": "Movies"
+    },
+    {
+      "content_id": "local-111a024444871b337fd1cd404362",
+      "kind": "movie",
+      "title": "Example Two",
+      "year": 2021,
+      "added_at": "2026-12-29T01:37:14.609Z",
+      "library_id": "1",
+      "library_name": "Movies"
+    }
+  ]
+}

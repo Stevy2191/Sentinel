@@ -53,7 +53,13 @@ without a host check is down while its page, port, DNS, ping or push check is
 critical. **—** means that nothing on the host tells whether it is up, that it
 is disabled, or that it is the Sentinel server.
 
-**Tags** and **Labels** show the first two of each. **+2** opens the
+**Kind** says what a host is: its [Role](tags-and-labels.md), such as Server,
+Access switch or Printer. A host without a Role shows what it was added as,
+such as Website or Device, and a server with the agent is a Server. If a kind
+is wrong, change the host's Role.
+
+**Tags** and **Labels**, two columns that are hidden to begin with, show the
+first two of each. **+2** opens the
 rest, with where each comes from. A filled tag was set on the host itself. One
 with only an outline comes from its folder, from Sentinel or from a default.
 
@@ -65,17 +71,21 @@ with only an outline comes from its folder, from Sentinel or from a default.
   everything in the folders below it.
 - **Tags** shows hosts with certain [tags](tags-and-labels.md), such as
   every switch in the test environment.
-- **Group by** puts rows under headings. Hosts are grouped by site, the site
-  with the worst problem first; services can be grouped by host or site.
+- On Hosts these are all behind **Filters**, which says how many are set.
+- **Group by** puts rows under headings, the group with the worst problem
+  first: hosts by kind or site, services by host or site.
 - Click a column's name to sort by it, again to turn the order around, and
   once more to go back to "worst first".
-- **Columns** picks what the list shows, in this browser.
+- **Columns** picks what the list shows, in this browser. On Hosts it is under
+  **View**, with the saved views and **Export CSV**. Site, Checked, Output,
+  Tags and Labels are there too.
 
-The line under the list says how many there are in all. A list shows 50 at
-a time; use **Next** for more.
+The line under the list says how many there are in all; on Hosts the tab
+**All hosts** does, with filters as in **3 of 21**. A list shows 50 at a time;
+use **Next** for more.
 
 On a phone each row is a card and the whole page scrolls. The filters,
-**Columns** and the order (**Sort**) are behind **Filters**, which says how
+**Columns** (on Hosts **View**) and the order (**Sort**) are behind **Filters**, which says how
 many are set. Tick cards, and what you can do with them stays at the bottom of
 the screen.
 
@@ -98,10 +108,10 @@ colleague; they see the same list, limited to the sites they have access to.
   tab. Where it leads is the **Device web page** setting (see
   [Thresholds and settings](thresholds-and-settings.md)).
 - **Bulk edit** changes the hosts you tick: folder, tags, labels and
-  settings, after a preview. Tick the box at the top for the whole page,
-  then **Select all** for everything that matches. See
+  settings, after a preview. It appears above the list as soon as one is
+  ticked. Tick the box at the top for the whole page, then **Select all** for everything that matches. See
   [Bulk edit and Clone host](bulk-edit-and-clone.md).
-- **Export CSV** downloads everything that matches, on all pages, for a
+- **Export CSV** (on Hosts under **View**) downloads everything that matches, on all pages, for a
   spreadsheet. Times in the file are in UTC.
 
 ## Saved views

@@ -22,13 +22,15 @@ test('a host is cloned, changed, paused and deleted', async ({ page }) => {
   await expect(page.getByRole('link', { name: 'SSH', exact: true })).toBeVisible()
 
   // Traceroute needs no privileges, so it works everywhere.
+  await page.getByRole('main').getByRole('button', { name: 'Tools', exact: true }).click()
   await page.getByRole('button', { name: 'Traceroute' }).click()
   await expect(page.getByText('Traceroute to 127.0.0.1')).toBeVisible()
   // The demo server runs no checks, and says so.
   await page.getByRole('button', { name: 'Check now' }).click()
   await expect(page.getByText('Checks are not running on this server.')).toBeVisible()
 
-  await page.getByRole('button', { name: 'Edit', exact: true }).click()
+  await page.getByRole('button', { name: 'More', exact: true }).click()
+  await page.getByRole('button', { name: 'Edit…' }).click()
   await dialog.getByLabel('IP address').fill('not an address')
   await dialog.getByRole('button', { name: 'Save' }).click()
   await expect(dialog.getByLabel('IP address')).toHaveAttribute('aria-invalid', 'true')

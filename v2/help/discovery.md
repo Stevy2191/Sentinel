@@ -57,6 +57,10 @@ what Sentinel will monitor.
   shown.
 - **Review** opens one device. You can change its name, type, folder and
   checks before you add it.
+- **Remove from list** clears devices from the inbox, for example to see better
+  what the next scan finds. A later scan shows them again if they are still
+  there. To clear the whole inbox, check one, choose **Select all**, then
+  **Remove from list**.
 - **Ignore** takes devices out of the inbox, with a reason if you like. Later
   scans do not propose them again. To undo it, open **Ignored** and choose
   **Do not ignore**.
@@ -65,7 +69,8 @@ A device goes into the site whose networks have its address (see
 [Folders and sites](folders-and-sites.md)). If there is none, it goes into the
 folder that is set for the scan.
 
-A device with many addresses, such as a router, is listed once.
+A device with many addresses, such as a router, is listed once. A device that
+no scan has seen for 30 days leaves the inbox by itself.
 
 ## Add devices automatically
 

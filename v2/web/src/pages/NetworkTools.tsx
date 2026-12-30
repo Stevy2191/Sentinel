@@ -4,12 +4,13 @@ import type { MenuIcon } from '../app/NavIcon'
 import { PageHeader } from '../app/PageHeader'
 import { SubMenu } from '../app/SubMenu'
 import { Loading } from '../feedback/Loading'
+import { signInFor, useOwnCredentials } from '../own-credentials/own'
 import { History } from '../tools/History'
 import { MakerTool } from '../tools/MakerTool'
 import { RunView } from '../tools/RunView'
 import { SubnetTool } from '../tools/SubnetTool'
 import { ToolForm } from '../tools/ToolForm'
-import { useRun, useStart, type From, type Options, type Run, type Tool } from '../tools/tools'
+import { useRun, usePlaces, useStart, type From, type Options, type Run, type Tool } from '../tools/tools'
 
 type Item = Tool | 'subnet' | 'maker' | 'history'
 
@@ -51,6 +52,9 @@ function Runner({ tool }: { tool: Tool }) {
   const shown = useRun(id)
   const start = useStart()
   const [typed, setTyped] = useState(params.get('target'))
+  const [signIn, setSignIn] = useState('')
+  const own = useOwnCredentials().data ?? []
+  const places = usePlaces(tool).data
   // A run that is opened fills in the form; one that is started came from it.
   const run = shown.data?.run
   const [opened] = useState(id)
@@ -58,10 +62,17 @@ function Runner({ tool }: { tool: Tool }) {
   const target = typed ?? run?.target ?? ''
   const go = (what: string, options: Options, from?: From) =>
     start.mutate({ tool, target: what, options, ...(from && { from }) }, { onSuccess: (r) => setParams({ tool, target: what, run: String(r.id) }, { replace: id !== null }) })
+  // Which one it was is not kept with the run.
+  const again = (r: Run) => {
+    const from = placeOf(r)
+    const shared = places?.find((p) => p.host.id === from?.host)?.shared ?? true
+    const own_credential = from && signInFor(signIn, own, shared, r.mine && r.from?.own)
+    go(r.target, r.options, from && { ...from, ...(own_credential && { own_credential }) })
+  }
   return (
     <>
-      <ToolForm tool={tool} target={target} options={run?.options ?? {}} from={run && placeOf(run)} busy={start.isPending} error={start.error} onRun={go} onTarget={setTyped} />
-      {id !== null && <RunView key={id} id={id} onAgain={(r) => go(r.target, r.options, placeOf(r))} />}
+      <ToolForm tool={tool} target={target} options={run?.options ?? {}} from={run && placeOf(run)} signIn={signIn} before={(run?.mine && run.from?.own) ?? false} onSignIn={setSignIn} busy={start.isPending} error={start.error} onRun={go} onTarget={setTyped} />
+      {id !== null && <RunView key={id} id={id} onAgain={again} />}
     </>
   )
 }

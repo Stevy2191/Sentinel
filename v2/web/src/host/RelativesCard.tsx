@@ -9,7 +9,9 @@ import type { Picked } from '../list/picking'
 import { LIVE } from '../live/live'
 import { StateBadge } from '../status/StateBadge'
 import type { HostState } from '../status/states'
-import { Button, Card, Modal, ScrollBox } from '../ui'
+import { Button, Card, Checkbox, Modal, ScrollBox } from '../ui'
+import { AroundDialog } from './AroundDialog'
+import { connections, useAround, waiting } from './around'
 import type { Host } from './host'
 
 interface Relative {
@@ -26,6 +28,14 @@ interface Relatives {
   hidden: number
 }
 
+/** What to leave out when choosing. */
+interface Choices {
+  not_parents: number[]
+  not_children: number[]
+  /** Behind another host already, and not behind this one. */
+  elsewhere: { id: number; behind: string[] }[]
+}
+
 type Side = 'parents' | 'children'
 
 const TEXTS: Record<Side, { title: string; about: string; most: number }> = {
@@ -38,6 +48,9 @@ export function RelativesCard({ host }: { host: Host }) {
   const mayEdit = can(useMe(), 'inventory.edit')
   const [editing, setEditing] = useState<Side | null>(null)
   const next = useQuery({ queryKey: ['host', host.id, 'relatives'], queryFn: ({ signal }) => api<Relatives>('GET', `/hosts/${host.id}/relatives`, undefined, signal), meta: LIVE })
+  const around = useAround(host.id, mayEdit)
+  const [looking, setLooking] = useState(false)
+  const found = waiting(around.data)
   const list = (side: Side) => (
     <div>
       <div className="mb-1 flex items-baseline gap-3">
@@ -80,9 +93,17 @@ export function RelativesCard({ host }: { host: Host }) {
             {list('parents')}
             {list('children')}
           </div>
+          {!!around.data?.near.length && (
+            <div className="mt-3">
+              <Button size="sm" variant={found > 0 ? 'primary' : 'secondary'} onClick={() => setLooking(true)}>
+                {found > 0 ? `${connections(found)} found. Look at ${found === 1 ? 'it' : 'them'}` : 'How it is connected'}
+              </Button>
+            </div>
+          )}
           {next.data.hidden > 0 && <p className="mt-3 text-sm text-muted">{next.data.hidden} more outside your sites</p>}
         </>
       )}
+      {looking && around.data && <AroundDialog host={host} around={around.data} onClose={() => setLooking(false)} />}
       {editing && next.data && <RelativesDialog host={host} side={editing} now={next.data[editing]} onClose={() => setEditing(null)} />}
     </Card>
   )
@@ -91,6 +112,11 @@ export function RelativesCard({ host }: { host: Host }) {
 function RelativesDialog({ host, side, now, onClose }: { host: Host; side: Side; now: Relative[]; onClose: () => void }) {
   const client = useQueryClient()
   const [picked, setPicked] = useState<Picked[]>(() => now.map(({ id, name }) => ({ id, name })))
+  const [all, setAll] = useState(false)
+  const choices = useQuery({ queryKey: ['host', host.id, 'relatives', 'choices'], queryFn: ({ signal }) => api<Choices>('GET', `/hosts/${host.id}/relatives/choices`, undefined, signal) })
+  const elsewhere = new Map(side === 'children' ? choices.data?.elsewhere.map((e) => [e.id, e.behind]) : [])
+  const loops = side === 'parents' ? choices.data?.not_parents : choices.data?.not_children
+  const without = [host.id, ...(loops ?? []), ...(all ? [] : elsewhere.keys())]
   const text = TEXTS[side]
   const save = useMutation({
     mutationFn: () => api('PUT', `/hosts/${host.id}/relatives`, { [side]: picked.map((p) => p.id) }),
@@ -115,7 +141,31 @@ function RelativesDialog({ host, side, now, onClose }: { host: Host; side: Side;
       }
     >
       <div className="space-y-3">
-        <Picker of="hosts" label="Find a host" picked={picked} onChange={setPicked} without={[host.id]} most={text.most} />
+        {choices.isPending ? (
+          <div className="h-52 animate-pulse rounded bg-raised" />
+        ) : (
+          <Picker
+            of="hosts"
+            label="Find a host"
+            picked={picked}
+            onChange={setPicked}
+            without={without}
+            most={text.most}
+            none={() => (elsewhere.size > 0 && !all ? 'Nothing found that is not behind another host yet.' : 'Nothing found.')}
+            note={(h) => {
+              const behind = elsewhere.get(h.id)
+              return behind && `behind ${behind.join(' and ') || 'another host'}`
+            }}
+          />
+        )}
+        {elsewhere.size > 0 && (
+          <Checkbox
+            label={`Show hosts that are already behind another (${elsewhere.size.toLocaleString('en-US')})`}
+            help="Only for a host with two ways in, such as one plugged into two switches."
+            checked={all}
+            onChange={(e) => setAll(e.target.checked)}
+          />
+        )}
         <FormError error={save.error} />
       </div>
     </Modal>

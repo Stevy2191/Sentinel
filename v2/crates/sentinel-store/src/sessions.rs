@@ -40,8 +40,6 @@ pub struct ActiveSession {
     pub stale: bool,
     /// Waiting for the second step.
     pub mfa_pending: bool,
-    /// Seconds since the second step was last passed in this session.
-    pub mfa_age_seconds: Option<i64>,
 }
 
 /// One of a user's sessions, for their list of signed-in browsers.
@@ -94,9 +92,8 @@ impl Store {
         let row = sqlx::query!(
             r#"SELECT s.id AS session_id, s.last_seen_at < now() - interval '1 minute' AS "stale!",
                       s.mfa_pending,
-                      floor(extract(epoch FROM now() - s.mfa_at))::bigint AS mfa_age_seconds,
                       u.id, u.username, u.display_name, u.email, u.source,
-                      u.must_change_password, u.disabled, u.token_version
+                      u.must_change_password, u.disabled, u.token_version, u.second_step_required
                FROM sessions s JOIN users u ON u.id = s.user_id
                WHERE s.token_hash = $1
                  AND s.expires_at > now()
@@ -112,7 +109,6 @@ impl Store {
             id: r.session_id,
             stale: r.stale,
             mfa_pending: r.mfa_pending,
-            mfa_age_seconds: r.mfa_age_seconds,
             user: User {
                 id: r.id,
                 username: r.username,
@@ -122,6 +118,7 @@ impl Store {
                 must_change_password: r.must_change_password,
                 disabled: r.disabled,
                 token_version: r.token_version,
+                second_step_required: r.second_step_required,
             },
         }))
     }
@@ -138,15 +135,6 @@ impl Store {
         )
         .execute(self.pool())
         .await?;
-        Ok(())
-    }
-
-    /// Records that the second step was passed again in this session
-    /// (step-up).
-    pub async fn mark_session_mfa(&self, id: i64) -> Result<(), StoreError> {
-        sqlx::query!("UPDATE sessions SET mfa_at = now() WHERE id = $1", id)
-            .execute(self.pool())
-            .await?;
         Ok(())
     }
 
@@ -244,6 +232,7 @@ impl Store {
         let mut conn = self.pool().acquire().await?;
         crate::passkeys::purge_ceremonies(&mut conn).await?;
         crate::links::purge(&mut conn).await?;
+        crate::agents::purge(&mut conn).await?;
         drop(conn);
         let done = sqlx::query!(
             "DELETE FROM sessions s USING users u

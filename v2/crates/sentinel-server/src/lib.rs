@@ -1,15 +1,15 @@
-//! Sentinel 2 central server: configuration, secrets, settings, the HTTP API
+//! Sentinel central server: configuration, secrets, settings, the HTTP API
 //! and the web UI. `main.rs` wires them together.
 
 pub mod access;
 pub mod accounts;
+pub mod agents;
 pub mod alerts;
 pub mod api;
 pub mod api_tokens;
 pub mod backups;
 pub mod bulk;
 pub mod command;
-pub mod compare_v1;
 pub mod config;
 pub mod configs;
 pub mod connections;
@@ -34,11 +34,13 @@ pub mod machine;
 pub mod mail;
 pub mod maps;
 pub mod markdown;
+pub mod media;
 pub mod mibs;
 pub mod microsoft;
 pub mod nagios;
 pub mod on_call;
 pub mod outside;
+pub mod own_credentials;
 pub mod parents;
 pub mod probes;
 pub mod problems;
@@ -61,6 +63,7 @@ pub mod tickets;
 pub mod time_periods;
 pub mod tools;
 pub mod triggers;
+pub mod updates;
 pub mod user_groups;
 pub mod versions;
 pub mod web;

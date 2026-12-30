@@ -111,7 +111,7 @@ media, and whether its settings alone say where messages go.
   that is left out of a change stays, `""` removes it.
 - **A kept secret cannot move to another server** (`merge`): otherwise
   someone could read a token by pointing the channel at a server of theirs.
-- Changes need `settings.manage` everywhere and a recent MFA code, and are in
+- Changes need `settings.manage` everywhere and a person, and are in
   the audit log without secrets.
 - `deliver::send_due` reads the channels once per batch and picks the
   sender. `Retry::After` can only make the wait longer.

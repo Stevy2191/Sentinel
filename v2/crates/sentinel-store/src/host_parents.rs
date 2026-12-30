@@ -99,6 +99,72 @@ pub async fn is_behind(conn: &mut PgConnection, parent: i64, host: i64) -> Resul
     .await?)
 }
 
+/// A host and every host behind it, any number of steps away, with
+/// their folders.
+pub async fn below(conn: &mut PgConnection, host: i64) -> Result<Vec<(i64, i64)>, StoreError> {
+    Ok(sqlx::query!(
+        r#"WITH RECURSIVE down (id) AS (
+               SELECT $1::bigint
+               UNION
+               SELECT hp.host_id FROM down JOIN host_parents hp ON hp.parent_id = down.id
+           )
+           SELECT h.id, h.folder_id FROM down JOIN hosts h ON h.id = down.id ORDER BY h.id"#,
+        host
+    )
+    .fetch_all(&mut *conn)
+    .await?
+    .into_iter()
+    .map(|r| (r.id, r.folder_id))
+    .collect())
+}
+
+/// A host and every host it is reached through, any number of steps away, with
+/// their folders.
+pub async fn above(conn: &mut PgConnection, host: i64) -> Result<Vec<(i64, i64)>, StoreError> {
+    Ok(sqlx::query!(
+        r#"WITH RECURSIVE up (id) AS (
+               SELECT $1::bigint
+               UNION
+               SELECT hp.parent_id FROM up JOIN host_parents hp ON hp.host_id = up.id
+           )
+           SELECT h.id, h.folder_id FROM up JOIN hosts h ON h.id = up.id ORDER BY h.id"#,
+        host
+    )
+    .fetch_all(&mut *conn)
+    .await?
+    .into_iter()
+    .map(|r| (r.id, r.folder_id))
+    .collect())
+}
+
+/// A host that is behind another one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Behind {
+    /// The host.
+    pub host_id: i64,
+    /// Its folder.
+    pub folder_id: i64,
+    /// The name of its parent.
+    pub parent: String,
+    /// The parent's folder.
+    pub parent_folder: i64,
+}
+
+/// The hosts that have parents, but not this one; a row for each parent, by
+/// host, then the parent's name.
+pub async fn behind_others(conn: &mut PgConnection, host: i64) -> Result<Vec<Behind>, StoreError> {
+    Ok(sqlx::query_as!(
+        Behind,
+        r#"SELECT h.id AS host_id, h.folder_id, p.name AS parent, p.folder_id AS parent_folder
+           FROM host_parents hp JOIN hosts h ON h.id = hp.host_id JOIN hosts p ON p.id = hp.parent_id
+           WHERE NOT EXISTS (SELECT 1 FROM host_parents o WHERE o.host_id = h.id AND o.parent_id = $1)
+           ORDER BY h.id, lower(p.name)"#,
+        host
+    )
+    .fetch_all(&mut *conn)
+    .await?)
+}
+
 /// Whether every parent of the host that says something is down.
 pub async fn cut_off(conn: &mut PgConnection, host: i64) -> Result<bool, StoreError> {
     Ok(sqlx::query_scalar!(r#"SELECT host_cut_off($1) AS "x!""#, host)

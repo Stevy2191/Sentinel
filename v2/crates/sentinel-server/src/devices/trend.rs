@@ -58,14 +58,23 @@ pub struct Graph {
     pub factor: f64,
 }
 
+/// Whether there is enough history to speak of a pace.
+fn enough(points: &[(i64, f64)]) -> bool {
+    let long = points
+        .first()
+        .zip(points.last())
+        .is_some_and(|(first, last)| last.0 - first.0 >= SHORTEST);
+    long && points.len() >= 24
+}
+
 /// How much it goes up in a day: a line through the points, and through
 /// those of the last day; the slower one counts. A file that was copied
 /// once is no pace.
 fn pace(points: &[(i64, f64)]) -> Option<f64> {
-    let (first, last) = (points.first()?.0, points.last()?.0);
-    if last - first < SHORTEST || points.len() < 24 {
+    if !enough(points) {
         return None;
     }
+    let last = points.last()?.0;
     let day = points.partition_point(|(at, _)| *at < last - DAY);
     let slope = slope(points)?.min(slope(&points[day..])?);
     (slope > 0.0).then_some(slope)
@@ -266,6 +275,38 @@ impl Past {
         };
         Some((ServiceState::Warning, format!("{word} {}", number(base))))
     }
+}
+
+/// How long a disk has room at the pace of the last week.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Filling {
+    /// There is not enough history yet.
+    NotKnown,
+    /// It does not get fuller.
+    No,
+    /// Days until it is full.
+    Days(f64),
+}
+
+/// The same pace as that of the checks, for a graph of percent.
+pub async fn filling(
+    conn: &mut PgConnection,
+    host: i64,
+    (metric, instance): (&str, &str),
+    value: f64,
+    at: i64,
+) -> Result<Filling, StoreError> {
+    let hour = at - at.rem_euclid(HOUR);
+    let ids: Vec<i64> = metrics::find(conn, host, DEVICE, metric, instance)
+        .await?
+        .into_iter()
+        .collect();
+    let points = history(conn, &ids, hour - WEEK, hour, Resolution::Hour).await?;
+    Ok(match pace(&points) {
+        Some(pace) => Filling::Days((100.0 - value).max(0.0) / pace),
+        None if enough(&points) => Filling::No,
+        None => Filling::NotKnown,
+    })
 }
 
 /// The highest of the graphs at each moment, oldest first.

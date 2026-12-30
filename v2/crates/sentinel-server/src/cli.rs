@@ -6,7 +6,6 @@
 use std::sync::Arc;
 
 use anyhow::Context;
-use secrecy::ExposeSecret as _;
 use sentinel_backup::file::{Contents, Reason};
 use sentinel_backup::key::BackupKey;
 use sentinel_backup::shelf::Shelf;
@@ -44,7 +43,6 @@ Maintenance
   migrate                    bring the database up to this version
   verify-audit-log
   healthcheck
-  compare-v1 [DAYS]          compare with Sentinel 1
   version
 
 Without a command, the server starts.";
@@ -74,7 +72,6 @@ pub async fn run(config: &Config, command: &str, args: &[String]) -> anyhow::Res
         "backups" => list_backups(config).await,
         "backup-key" => backup_key(config),
         "restore" => restore_command(config, args).await,
-        "compare-v1" => compare_v1(config, args).await,
         other => anyhow::bail!("there is no command {other:?}; see: sentinel help"),
     }
 }
@@ -233,6 +230,11 @@ pub async fn back_up_before_update(
     }
     if let Err(e) = backups.check_place() {
         tracing::warn!(error = %e, "no backup before this update");
+        return Ok(None);
+    }
+    let schema = store.schema_version().await?.unwrap_or_default();
+    if backups::update::is_backed_up(backups, schema) {
+        tracing::info!("this version changes the database; it was backed up for this update");
         return Ok(None);
     }
     tracing::info!("this version changes the database; backing it up first");
@@ -427,29 +429,6 @@ async fn load_breached_passwords(config: &Config, file: Option<&str>) -> anyhow:
 
 async fn connect_for_command(config: &Config) -> anyhow::Result<Store> {
     Ok(Store::connect(&db_config(config, 2)).await?)
-}
-
-/// `sentinel compare-v1 [DAYS]`: what Sentinel 1 and this server say
-/// of the same devices, and where they differ. Changes nothing.
-async fn compare_v1(config: &Config, args: &[String]) -> anyhow::Result<()> {
-    let days = match args {
-        [] => 7,
-        [days] => days
-            .parse()
-            .ok()
-            .filter(|d| (1..=365).contains(d))
-            .context("how many days to compare: a number from 1 to 365")?,
-        _ => anyhow::bail!("usage: sentinel compare-v1 [DAYS]"),
-    };
-    let v1 = config
-        .v1_database_url
-        .as_ref()
-        .context("set SENTINEL_V1_DATABASE_URL to the address of Sentinel 1's database")?;
-    let store = connect_for_command(config).await?;
-    let mut conn = store.pool().acquire().await?;
-    let report = sentinel_server::compare_v1::compare(v1.expose_secret(), &mut conn, days).await?;
-    print!("{report}");
-    Ok(())
 }
 
 /// `sentinel verify-audit-log`: checks the audit log's hash chain and

@@ -1,0 +1,43 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH plain AS (\n               SELECT h.id, lower(h.name) = lower($1) AS whole,\n                      trim('-' FROM regexp_replace(lower(split_part($1, '.', 1)), '[^[:alnum:]]+', '-', 'g')) AS said,\n                      trim('-' FROM regexp_replace(lower(split_part(h.name, '.', 1)), '[^[:alnum:]]+', '-', 'g')) AS name,\n                      split_part(h.dns_name, '.', 1) AS dns,\n                      COALESCE(host(h.address) = host($2::INET) OR $2::INET = ANY(h.addresses), false) AS placed\n               FROM hosts h),\n           alike AS (\n               SELECT id, whole, placed,\n                      whole OR (said <> '' AND (name = said OR COALESCE(dns = said, false))) AS named\n               FROM plain)\n           SELECT id, named AS \"same_name!\", placed AS \"same_address!\"\n           FROM alike a\n           WHERE named OR (placed AND NOT EXISTS (\n               SELECT 1 FROM agents g WHERE g.host_id = a.id AND g.state = 'trusted'))\n           ORDER BY whole DESC, id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "hosts",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "same_name!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "same_address!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Inet"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "17496f8976e151039df812de82a7a4267d88bcfff45fabfafe61efd46bc5abe0"
+}

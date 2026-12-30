@@ -1,3 +1,6 @@
+import { useQuery } from '@tanstack/react-query'
+import { api } from '../api/client'
+import { LIVE } from '../live/live'
 import type { Severity } from './host'
 
 export interface TriggerFields {
@@ -23,6 +26,15 @@ export interface Trigger extends TriggerFields {
     calls: Array<{ call: string; value: number | null }>
   } | null
 }
+
+export const useTriggers = (host: number) =>
+  useQuery({
+    queryKey: ['host', host, 'triggers'],
+    queryFn: ({ signal }) => api<Trigger[]>('GET', `/hosts/${host}/triggers`, undefined, signal),
+    meta: LIVE,
+    // Looked at every 30 s; what they saw is no change that is announced.
+    refetchInterval: 30_000,
+  })
 
 export interface MetricFound {
   metric: string

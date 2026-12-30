@@ -11,9 +11,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use utoipa::ToSchema;
 
-use super::auth::{CurrentUser, RecentMfa, audit, field_error, idle_seconds};
+use super::auth::{CurrentUser, audit, field_error, idle_seconds};
 use super::{ApiError, ApiJson, AppState};
-use crate::accounts::mfa::TotpSetup;
+use crate::accounts::mfa::{AuthenticatorChange, TotpSetup};
 use crate::accounts::preferences::{Preferences, PreferencesChange, PreferencesError};
 
 /// The routes, merged into `/api/v2/auth`.
@@ -148,19 +148,18 @@ pub async fn sign_out_others(
 }
 
 /// Starts adding an authenticator app, or replacing the one you have,
-/// which keeps working until the new one is confirmed. Needs a recent
-/// second step.
+/// which keeps working until the new one is confirmed.
 #[utoipa::path(
     post, path = "/api/v2/auth/authenticator", tag = "auth",
     responses(
         (status = 200, description = "A new secret to scan", body = TotpSetup),
         (status = 401, description = "Not signed in", body = super::ErrorBody),
-        (status = 403, description = "Pass the second step again first (`mfa_step_up_required`)", body = super::ErrorBody),
+              (status = 403, body = super::ErrorBody),
     )
 )]
 pub async fn authenticator_start(
     State(state): State<AppState>,
-    RecentMfa(session): RecentMfa,
+    CurrentUser(session): CurrentUser,
 ) -> Result<Json<TotpSetup>, ApiError> {
     state
         .accounts
@@ -177,33 +176,41 @@ pub struct AuthenticatorCode {
     pub code: String,
 }
 
-/// Puts the new authenticator app in use. Recovery codes stay the same.
+/// The new authenticator app is in use.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct AuthenticatorDone {
+    /// When this was the account's first second step: ten recovery codes,
+    /// shown only now. Otherwise the ones it has stay.
+    pub recovery_codes: Option<Vec<String>>,
+}
+
+/// Puts the new authenticator app in use. As the account's first second
+/// step, sign-in asks for it from now on.
 #[utoipa::path(
     post, path = "/api/v2/auth/authenticator/confirm", tag = "auth",
     request_body = AuthenticatorCode,
     responses(
-        (status = 204, description = "The new app is in use"),
+        (status = 200, description = "The new app is in use; save any recovery codes", body = AuthenticatorDone),
         (status = 401, description = "Not signed in", body = super::ErrorBody),
-        (status = 403, description = "Pass the second step again first (`mfa_step_up_required`)", body = super::ErrorBody),
+              (status = 403, body = super::ErrorBody),
         (status = 422, description = "Wrong code", body = super::ErrorBody),
     )
 )]
 pub async fn authenticator_confirm(
     State(state): State<AppState>,
-    RecentMfa(session): RecentMfa,
+    CurrentUser(session): CurrentUser,
     ApiJson(body): ApiJson<AuthenticatorCode>,
-) -> Result<StatusCode, ApiError> {
-    if state
+) -> Result<Json<AuthenticatorDone>, ApiError> {
+    match state
         .accounts
         .confirm_authenticator_change(&session.user, &body.code, &session.origin())
         .await
         .map_err(ApiError::internal)?
     {
-        Ok(StatusCode::NO_CONTENT)
-    } else {
-        Err(field_error(
+        AuthenticatorChange::Done(recovery_codes) => Ok(Json(AuthenticatorDone { recovery_codes })),
+        AuthenticatorChange::WrongCode => Err(field_error(
             "code",
             "That code does not match. Check that the app's clock is right and enter the current code.",
-        ))
+        )),
     }
 }

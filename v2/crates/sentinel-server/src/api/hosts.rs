@@ -8,6 +8,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
+use sentinel_core::agent::messages::What;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use utoipa::{IntoParams, ToSchema};
@@ -17,12 +18,13 @@ use super::changes::{Op, hold};
 use super::{ApiError, ApiJson, AppState};
 use crate::access::Permission;
 use crate::bulk::{BulkEdit, BulkEdits, BulkError, BulkResult};
+use crate::connections::around::{self as near_by, Around, AroundRequest};
 use crate::folders::EffectiveSetting;
 use crate::hosts::{
     CheckMode, CheckTarget, CloneInput, HostError, HostFilter, HostInput, HostKind, HostState, HostView,
     Hosts, Link, PauseView,
 };
-use crate::parents::{self, ParentError, RelativesRequest, RelativesView};
+use crate::parents::{self, ParentError, RelativeChoicesView, RelativesRequest, RelativesView};
 use crate::services::{ServiceInput, ServiceView, Services};
 
 /// The `/api/v2/hosts` routes.
@@ -39,11 +41,15 @@ pub fn routes() -> Router<AppState> {
         .route("/{id}/pauses", get(pauses))
         .route("/{id}/alerts", put(set_alerts))
         .route("/{id}/relatives", get(relatives).put(set_relatives))
+        .route("/{id}/around", get(around).put(set_around))
+        .route("/{id}/relatives/choices", get(relative_choices))
         .route("/{id}/settings", get(settings))
         .route("/{id}/settings/{key}", put(set_setting).delete(unset_setting))
         .merge(super::devices::host_routes())
         .merge(super::offers::host_routes())
         .merge(super::ports::host_routes())
+        .merge(super::server_page::host_routes())
+        .merge(super::media::host_routes())
         .merge(super::connected::host_routes())
         .merge(super::configs::host_routes())
         .merge(super::tunnels::host_routes())
@@ -120,6 +126,28 @@ pub async fn relatives(
         .map_err(parent_error)
 }
 
+/// What to leave out when choosing a host's parents or children: hosts that
+/// would be behind themselves, and hosts that are behind another already.
+#[utoipa::path(
+    get, path = "/api/v2/hosts/{id}/relatives/choices", tag = "hosts",
+    params(("id" = i64, Path, description = "Host id")),
+    responses(
+        (status = 200, description = "What to leave out", body = RelativeChoicesView),
+        (status = 404, description = "No such host", body = super::ErrorBody),
+    )
+)]
+pub async fn relative_choices(
+    State(state): State<AppState>,
+    caller: Caller,
+    Path(id): Path<i64>,
+) -> Result<Json<RelativeChoicesView>, ApiError> {
+    let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
+    parents::choices(&mut conn, &caller.access.scope, id)
+        .await
+        .map(Json)
+        .map_err(parent_error)
+}
+
 /// Sets a host's parents, its children, or both. When all of a host's
 /// parents are down it is UNREACHABLE instead of DOWN, and problems on it
 /// are symptoms nobody is told about.
@@ -165,6 +193,80 @@ pub async fn set_relatives(
     .await
     .map(Json)
     .map_err(parent_error)
+}
+
+/// How a device is connected: the neighbors it is reached through and those
+/// behind it, as they are set, or else as Sentinel proposes.
+#[utoipa::path(
+    get, path = "/api/v2/hosts/{id}/around", tag = "hosts",
+    params(("id" = i64, Path, description = "Host id")),
+    responses(
+        (status = 200, description = "Its neighbors and where they are", body = Around),
+        (status = 404, description = "No such host", body = super::ErrorBody),
+    )
+)]
+pub async fn around(
+    State(state): State<AppState>,
+    caller: Caller,
+    Path(id): Path<i64>,
+) -> Result<Json<Around>, ApiError> {
+    let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
+    near_by::of_host(&mut conn, &caller.access.scope, id)
+        .await
+        .map(Json)
+        .map_err(parent_error)
+}
+
+/// Says how a device is connected. Sentinel keeps it up to date when a cable
+/// moves, unless it is against what the links say.
+#[utoipa::path(
+    put, path = "/api/v2/hosts/{id}/around", tag = "hosts",
+    params(("id" = i64, Path, description = "Host id")),
+    request_body = AroundRequest,
+    responses(
+        (status = 200, description = "Its neighbors and where they are", body = Around),
+        (status = 403, description = "Needs inventory.edit on every host whose parents change", body = super::ErrorBody),
+        (status = 404, description = "No such host", body = super::ErrorBody),
+        (status = 422, description = "One would be behind itself, or is there twice", body = super::ErrorBody),
+    )
+)]
+pub async fn set_around(
+    State(state): State<AppState>,
+    caller: Caller,
+    Path(id): Path<i64>,
+    ApiJson(body): ApiJson<AroundRequest>,
+) -> Result<Json<Around>, ApiError> {
+    caller.require(Permission::InventoryEdit)?;
+    if body.near.len() > near_by::MOST {
+        return Err(field_error("near", "Choose 1,000 hosts at most."));
+    }
+    let scope = &caller.access.scope;
+    let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
+    for n in &body.near {
+        sentinel_store::hosts::get(&mut conn, n.host_id, false)
+            .await
+            .map_err(ApiError::internal)?
+            .filter(|h| scope.sees_folder(h.folder_id))
+            .ok_or_else(|| field_error("near", "A host was not found."))?;
+    }
+    let edited = near_by::edited(&mut conn, id, &body)
+        .await
+        .map_err(ApiError::internal)?;
+    drop(conn);
+    caller
+        .require_on_hosts(&state.store, Permission::InventoryEdit, &edited)
+        .await?;
+    near_by::set(
+        &state.store,
+        id,
+        &body,
+        &caller.actor(),
+        &caller.origin(),
+        crate::triggers::now(),
+    )
+    .await
+    .map_err(parent_error)?;
+    around(State(state), caller, Path(id)).await
 }
 
 pub(super) fn host_error(e: HostError) -> ApiError {
@@ -518,7 +620,8 @@ pub async fn set_state(
 /// How many checks Check now queued.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct CheckNowReply {
-    /// Checks queued (the host check and its services). Checks already
+    /// Checks queued (the host check and its services, and one for a host
+    /// whose agent is connected). Checks already
     /// running, and hosts that are paused or disabled, add nothing.
     pub queued: usize,
 }
@@ -545,7 +648,16 @@ pub async fn check_now(
             "Checks are not running on this server.".to_owned(),
         ));
     };
-    let queued = checks.check_now(id).await;
+    let mut queued = checks.check_now(id).await;
+    // The agent looks too; what it finds comes as a report.
+    let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
+    let host = sentinel_store::hosts::get(&mut conn, id, false).await;
+    let enabled = host
+        .map_err(ApiError::internal)?
+        .is_some_and(|h| h.state == "enabled");
+    if enabled && state.push.calls.ask(id, What::CheckNow, 30).is_ok() {
+        queued += 1;
+    }
     Ok((StatusCode::ACCEPTED, Json(CheckNowReply { queued })))
 }
 

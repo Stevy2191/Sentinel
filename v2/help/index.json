@@ -10,6 +10,17 @@
     ["problem-page", "how-to"],
     ["add-a-device", "how-to"],
     ["add-several", "how-to"],
+    ["install-the-agent", "how-to"],
+    ["agent-group-policy", "how-to"],
+    ["server-checks", "how-to"],
+    ["files-and-folders", "how-to"],
+    ["scheduled-jobs", "how-to"],
+    ["programs", "how-to"],
+    ["log-files", "how-to"],
+    ["own-scripts", "how-to"],
+    ["docker", "how-to"],
+    ["media-servers", "how-to"],
+    ["agents", "how-to"],
     ["discovery", "how-to"],
     ["moving-from-nagios", "how-to"],
     ["hosts", "how-to"],
@@ -74,6 +85,7 @@
   ],
   "Accounts": [
     ["your-profile", "how-to"],
+    ["your-credentials", "how-to"],
     ["users-and-roles", "how-to"],
     ["user-groups", "how-to"],
     ["local-accounts", "reference"],
@@ -83,6 +95,7 @@
     ["invitations-and-password-reset", "how-to"]
   ],
   "Server": [
+    ["about-sentinel", "how-to"],
     ["settings", "how-to"],
     ["configuration", "reference"],
     ["system-health", "reference"],
@@ -100,5 +113,9 @@
     ["pending-changes", "how-to"],
     ["api", "reference"],
     ["api-tokens", "how-to"]
+  ],
+  "Hidden": [
+    ["easter-eggs", "reference"],
+    ["it-was-not-the-network", "how-to"]
   ]
 }

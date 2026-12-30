@@ -43,7 +43,7 @@ change, a secret that is left out stays.
 ## API
 
 Everything needs `credentials.manage` and access to every site, except
-`choices`. Changes also ask for a second step of the last 5 minutes, because
+`choices`. Changes also need a person, not an API token, because
 whoever sets a place can have a secret sent there.
 
 | Request | What |
@@ -113,12 +113,43 @@ For `ssh`, it signs in at `ssh.port`, takes the name from the prompt and
 remembers who answered ([config-backup.md](config-backup.md)). With `ok: false`, `message` says what is wrong and the last three are null. The
 address and `snmp.port` are the host's, never from the request, and the host
 must be in one of the credential's places (422 on `host_id` otherwise). A
-`credential` in the request asks for a recent second step, as saving it would:
+`credential` in the request needs a person, as saving it would:
 its places say where a saved secret goes. It needs no name.
 
 Only a try of a saved credential as it is, and every poll, fill `last_worked`
 and `last_failed` (`store::worked`, `store::failed`). New secrets clear both.
 Tries are in the audit log as `credential.test`.
+
+## A person's own
+
+SSH only, in tables of their own (migration 0230) so that no list, setting, version or
+export of the shared ones can reach them. Code: `crate::own_credentials`,
+`sentinel_store::user_credentials`, `src/api/own_credentials.rs`. Tests: `own_credentials_*` and
+`a_copy_with_ones_own` in `tests/configs.rs`. Page: `web/src/own-credentials/` and
+`pages/ProfileCredentials.tsx`, tested in `e2e/own-credentials.changes.spec.ts`.
+User-facing: `v2/help/your-credentials.md`.
+
+| Request | What |
+| --- | --- |
+| `GET /own-credentials` | The caller's |
+| `POST /own-credentials`, `PUT`, `DELETE /own-credentials/{id}` | Change them. At most 20 |
+| `POST /own-credentials/test` | `{host_id, credential_id?, credential?, device_key?}`, answers like the test above. Needs *Use tools* or *Work on problems* on the host |
+| `POST /tools/runs` | `from.own_credential`, `from.device_key` |
+| `POST /hosts/{id}/config/copy` | `{own_credential, device_key}` |
+
+All need a session (`Caller::require_person`): API tokens get 403. They are sealed for
+`user-credential:<user>:<id>`.
+
+**`own_credentials::meet` decides whether a device may get one.** It compares the key that
+Sentinel knows for the host (`ssh_keys`) with the one this person said yes to
+(`user_devices`). Where none is known, `sentinel_ssh::identity` asks the device, without a user name or
+password. Unless they are the same, the answer is 409 `unknown_device` with `host`, `address`, `kind`,
+`fingerprint` and `changed` in `fields`. The same request with that fingerprint as
+`device_key` says yes. The sign-in itself then takes no
+other key (`Before::must_be`). In the web app, `useMeetDevice` does the asking.
+
+`user_credentials::forget` deletes all of a person's when somebody else sets their password, and
+when a reset link does.
 
 ## In the web app
 

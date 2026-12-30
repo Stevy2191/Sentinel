@@ -64,36 +64,13 @@ test('an administrator sets up Microsoft and says who gets in', async ({ page })
 
 test('the test says what is missing at Microsoft', async ({ page }) => {
   await page.route('**/api/v2/auth/microsoft/finish', (r) =>
-    r.fulfill({ json: { result: 'test', username: 'alex@example.org', name: 'Alex Morgan', email: null, groups: [OBJECT], too_many_groups: false, matched: ['Network team'], second_step: false, time_known: true } }),
+    r.fulfill({ json: { result: 'test', username: 'alex@example.org', name: 'Alex Morgan', email: null, groups: [OBJECT], too_many_groups: false, matched: ['Network team'], second_step: false } }),
   )
   await page.goto('/sign-in/microsoft?code=c&state=s')
   await expect(page.getByText('Through Network team')).toBeVisible()
   await expect(page.getByText(/optional claim “amr”/)).toBeVisible()
-  await expect(page.getByText('Can be confirmed with Microsoft')).toBeVisible()
   await page.getByRole('link', { name: 'Back to Authentication' }).click()
   await expect(page).toHaveURL('/admin/auth')
-})
-
-test('someone from Microsoft confirms there', async ({ page }) => {
-  let recent = false
-  await page.route('**/api/v2/auth/mfa', (r) => r.fulfill({ json: { authenticator: false, passkeys: 0, recovery_codes_left: 0, recent, microsoft: true } }))
-  await page.route('**/api/v2/auth/microsoft/confirm', (r) => r.fulfill({ json: { url: '/health' } }))
-  await page.route('**/api/v2/settings', (r) =>
-    r.request().method() === 'PUT' && !recent ? r.fulfill({ status: 403, json: { error: { code: 'mfa_step_up_required', message: 'Confirm it’s you.' } } }) : r.fallback(),
-  )
-  await page.goto('/admin/auth')
-  await page.getByLabel('Check new passwords online').click()
-  await page.getByRole('button', { name: 'Save', exact: true }).click()
-  const confirm = page.getByRole('dialog', { name: 'Confirm it’s you' })
-  const opened = page.waitForEvent('popup')
-  await confirm.getByRole('button', { name: 'Confirm with Microsoft' }).click()
-  await expect(confirm.getByRole('status')).toContainText('other window')
-  await (await opened).close()
-  recent = true
-  await expect(page.getByText('Settings saved')).toBeVisible()
-  await page.getByLabel('Check new passwords online').click()
-  await page.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
 })
 
 test.describe('at the sign-in page', () => {

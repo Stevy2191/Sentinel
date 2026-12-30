@@ -366,8 +366,15 @@ impl Accounts {
                 id: None,
                 name: shown.to_owned(),
             };
-            self.audit_sign_in(&actor, origin, Outcome::Failure, "unknown_user", json!({}))
-                .await?;
+            self.audit_password(
+                "auth.password",
+                &actor,
+                origin,
+                Outcome::Failure,
+                "unknown_user",
+                json!({}),
+            )
+            .await?;
             return Ok(PasswordSignIn::Failed);
         };
         let user = record.user;
@@ -376,8 +383,15 @@ impl Accounts {
             // Same time as a wrong password, so a lockout does not show
             // that the name exists.
             self.hasher.verify_dummy(password).await?;
-            self.audit_sign_in(&actor, origin, Outcome::Denied, "locked", json!({}))
-                .await?;
+            self.audit_password(
+                "auth.password",
+                &actor,
+                origin,
+                Outcome::Denied,
+                "locked",
+                json!({}),
+            )
+            .await?;
             return Ok(PasswordSignIn::Locked(seconds));
         }
         let stored = record.password_hash.unwrap_or_default();
@@ -390,8 +404,15 @@ impl Accounts {
                 LOCK_SECONDS,
             )
             .await?;
-            self.audit_sign_in(&actor, origin, Outcome::Failure, "wrong_password", json!({}))
-                .await?;
+            self.audit_password(
+                "auth.password",
+                &actor,
+                origin,
+                Outcome::Failure,
+                "wrong_password",
+                json!({}),
+            )
+            .await?;
             if let Some(seconds) = count.locked_for_seconds {
                 self.store
                     .audit(
@@ -409,8 +430,15 @@ impl Accounts {
             return Ok(PasswordSignIn::Failed);
         }
         if user.disabled {
-            self.audit_sign_in(&actor, origin, Outcome::Denied, "disabled", json!({}))
-                .await?;
+            self.audit_password(
+                "auth.password",
+                &actor,
+                origin,
+                Outcome::Denied,
+                "disabled",
+                json!({}),
+            )
+            .await?;
             return Ok(PasswordSignIn::Disabled);
         }
         if verified.needs_rehash {
@@ -418,13 +446,21 @@ impl Accounts {
             users::upgrade_password_hash(&mut *connect().await?, user.id, &stored, &new).await?;
         }
         users::record_sign_in(&mut *connect().await?, user.id).await?;
-        self.audit_sign_in(&actor, origin, Outcome::Success, "password", json!({}))
-            .await?;
+        self.audit_password(
+            "auth.password",
+            &actor,
+            origin,
+            Outcome::Success,
+            "password",
+            json!({}),
+        )
+        .await?;
         Ok(PasswordSignIn::Ok(user))
     }
 
-    async fn audit_sign_in(
+    async fn audit_password(
         &self,
+        action: &str,
         actor: &Actor,
         origin: &Origin,
         outcome: Outcome,
@@ -432,13 +468,19 @@ impl Accounts {
         mut detail: serde_json::Value,
     ) -> Result<(), StoreError> {
         detail["reason"] = json!(reason);
+        if action == "auth.mfa" {
+            detail["method"] = json!("password");
+            if outcome == Outcome::Success {
+                detail["reason"] = json!("ok");
+            }
+        }
         let target = actor.id.map(|id| id.to_string());
         self.store
             .audit(
                 actor,
                 origin,
                 &AuditEvent {
-                    action: "auth.password",
+                    action,
                     outcome,
                     target: target.as_deref().map(|id| ("user", id)),
                     detail,
@@ -483,6 +525,11 @@ impl Accounts {
             return Err(AccountError::Password(problems));
         }
         users::set_password(&mut tx, user_id, &hash, must_change, PASSWORD_HISTORY).await?;
+        // Whoever chose it could sign in as this person, and use what is theirs.
+        let by_self = actor.kind == ActorKind::User && actor.id == Some(user_id);
+        if !by_self {
+            sentinel_store::user_credentials::forget(&mut tx, user_id).await?;
+        }
         // A link mailed earlier must not undo this.
         sentinel_store::links::end_resets(&mut tx, user_id).await?;
         audit::audit(

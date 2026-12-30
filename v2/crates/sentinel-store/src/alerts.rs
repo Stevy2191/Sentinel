@@ -59,7 +59,7 @@ pub struct ChannelCount {
 }
 
 /// One of a person's media.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Media {
     /// Id.
     pub id: i64,
@@ -157,7 +157,7 @@ pub struct ActionFields<'a> {
 }
 
 /// A problem people are to be told about, locked.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct Problem {
     /// Id.
     pub id: i64,
@@ -899,6 +899,23 @@ pub async fn told(conn: &mut PgConnection, problem_id: i64, gone_out: bool) -> R
     )
     .fetch_all(&mut *conn)
     .await?)
+}
+
+/// What those who were told of a problem heard: the id as in [`told`], and a
+/// severity it had then. One row for each that differs.
+pub async fn told_severities(
+    conn: &mut PgConnection,
+    problem_id: i64,
+) -> Result<Vec<(i64, String)>, StoreError> {
+    let rows = sqlx::query!(
+        r#"SELECT DISTINCT coalesce(media_id, -channel_id) AS "id!", severity AS "severity!" FROM notifications
+           WHERE problem_id = $1 AND kind IN ('problem', 'repeat', 'update') AND severity IS NOT NULL
+             AND coalesce(media_id, channel_id) IS NOT NULL AND state IN ('queued', 'sending', 'sent')"#,
+        problem_id
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    Ok(rows.into_iter().map(|r| (r.id, r.severity)).collect())
 }
 
 /// Drops messages that still wait to say that a problem is open.

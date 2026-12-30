@@ -117,7 +117,7 @@ export function RetiredHosts() {
               </>
             )
           }
-          empty={<EmptyState title="No host has been down that long" />}
+          empty={<EmptyState title="No host has been down that long" joke="Nobody is ready for the rocking chair yet." />}
         />
       </div>
       {removing && (

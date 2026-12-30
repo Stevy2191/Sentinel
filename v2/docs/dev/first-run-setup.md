@@ -37,17 +37,13 @@ the upload of a backup; see [backups.md](backups.md#the-page).
 exists or the code is wrong, creates the account with
 `Accounts::create_local` (all password rules), records it and drops the
 code, all before the row lock is released, so two requests cannot both
-win. The endpoint then starts an MFA-pending session and answers like
-sign-in with `next: "mfa_setup"`. The second step and recovery codes use
-the normal endpoints (`/auth/mfa/authenticator...` or
-`/auth/passkeys/register/...`; see `mfa.md`, `passkeys.md`). Offer the
-passkey only if `register/start` succeeds (it needs the external URL or a
-host name over HTTPS).
+win. That account needs no second step (`users.second_step_required` is
+false; owner, 2026-12-28), so the endpoint starts a full session and answers
+like sign-in with `next: "done"`. See `mfa.md`.
 
 ## The optional steps
 
-`/setup/basics` and `/setup/finish` take `CurrentUser` (a full session,
-second step done) and only the recorded admin, until `completed_at`.
+`/setup/basics` and `/setup/finish` take `CurrentUser` (a full session) and only the recorded admin, until `completed_at`.
 Basics write `general.server_name` (new setting), `general.external_url`
 and the root folder's `time_zone` through the normal audited paths. Steps
 3 and 4 have no endpoints of their own: the UI uses `POST /hosts` now;

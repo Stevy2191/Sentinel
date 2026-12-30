@@ -27,6 +27,8 @@ const SERVER_SETTINGS: Record<string, string> = {
   'maps.tiles': 'Background of the site map',
   'maps.tiles_url': 'Map server',
   'maps.tiles_credit': 'Credit of the map server',
+  'maps.search': 'Address search',
+  'maps.search_url': 'Address search server',
   'smtp.host': 'Mail server',
   'smtp.port': 'Mail port',
   'smtp.security': 'Mail encryption',
@@ -34,6 +36,7 @@ const SERVER_SETTINGS: Record<string, string> = {
   'smtp.password': 'Mail password',
   'smtp.from': 'Mail sender',
   'heartbeat.url': 'Heartbeat address',
+  'updates.look': 'Look for updates once a day',
   'on_call.enabled': 'On-call',
   'hosts.retired_after_days': 'Days down until a host may be retired',
   'security.session_idle_minutes': 'Minutes until people are signed out',
@@ -46,6 +49,7 @@ const SERVER_SETTINGS: Record<string, string> = {
   'changes.review_all': 'Review every change',
   'alerts.digest_seconds': 'Seconds between two alerts',
   'alerts.ack_link_hours': 'Hours a link to acknowledge works',
+  'alerts.jokes': 'Jokes in alerts',
   'alerts.storm_messages': 'Alerts in 10 minutes before they slow down',
   'retention.metrics_raw_days': 'Days to keep every measurement',
   'retention.metrics_5m_days': 'Days to keep 5-minute averages',
@@ -69,6 +73,7 @@ const NAMES: Record<string, string> = {
   disabled: 'turned off',
   display_name: 'full name',
   must_change_password: 'must change the password',
+  second_step_required: 'asked for a second step',
   role_ids: 'roles',
   scope: 'where',
   secrets_set: 'stored secrets',
@@ -100,6 +105,7 @@ const VALUES: Record<string, Record<string, string>> = {
 const PERMISSIONS: Record<string, string> = {
   'inventory.edit': 'Edit inventory',
   'configs.view': 'See secrets in configurations',
+  'media.view': 'See who watches what',
   'problems.act': 'Work on problems',
   'tools.use': 'Use tools',
   'users.manage': 'Manage users',
@@ -282,7 +288,7 @@ const REASONS: Record<string, string> = {
   not_recent: 'Not signed in again there',
 }
 
-const METHODS: Record<string, string> = { microsoft: 'Microsoft', passkey: 'Passkey', totp: 'Authenticator app', authenticator: 'Authenticator app', recovery_code: 'Recovery code', recovery: 'Recovery code' }
+const METHODS: Record<string, string> = { password: 'Password', microsoft: 'Microsoft', passkey: 'Passkey', totp: 'Authenticator app', authenticator: 'Authenticator app', recovery_code: 'Recovery code', recovery: 'Recovery code' }
 
 const count = (n: unknown, one: string, many = `${one}s`) => `${String(n)} ${n === 1 ? one : many}`
 
@@ -315,6 +321,14 @@ export function notes(e: AuditEntry): string[] {
       return [`Can do: ${scopeName(String(d.scope) as TokenScope)}`, `Works for ${count(d.days, 'day')}`]
     case 'api_token.revoke':
       return d.owner && d.owner !== e.actor ? [`It belonged to ${String(d.owner)}`] : []
+    case 'agent.cloned':
+      return [`Heard from ${Array.isArray(d.addresses) ? d.addresses.join(' and ') : ''}; both must be approved again`]
+    case 'agent.approve':
+      return [...(d.address ? [`From ${String(d.address)}`] : []), ...(d.replaced ? ['It replaced the one before'] : [])]
+    case 'agent.enroll':
+      return [`Token: ${String(d.token)}`, ...(d.new_host === true ? ['As a new host'] : []), ...(d.replaced ? ['It replaced the one before'] : [])]
+    case 'agent_token.create':
+      return [`For ${count(d.max_uses, 'server')}`, `Works for ${count(d.hours, 'hour')}`]
     case 'hosts.clone':
       return [`Copy of ${String(d.from_name)}`]
     case 'hosts.nagios_import':
@@ -331,6 +345,9 @@ export function notes(e: AuditEntry): string[] {
     case 'tags.group.create':
     case 'tags.group.update':
       return [`Choices: ${valueText(d.choices)}`, ...(d.hidden === true ? ['Hidden'] : [])]
+    case 'own_credential.device':
+      return [...(d.to ? [`At ${String(d.to)}`] : []), ...(d.fingerprint ? [String(d.fingerprint)] : [])]
+    case 'own_credential.test':
     case 'credential.test':
       return [...(d.to ? [`To ${String(d.to)}`] : []), ...(d.error ? [String(d.error)] : [])]
     case 'tools.ping':
@@ -339,7 +356,7 @@ export function notes(e: AuditEntry): string[] {
     case 'tools.dns':
     case 'tools.ports':
     case 'tools.certificate':
-      return [...(d.to ? [`To ${String(d.to)}`] : []), ...(d.why ? [String(d.why)] : [])]
+      return [...(d.to ? [`To ${String(d.to)}`] : []), ...(d.sign_in === 'own' ? ['With their own credential'] : []), ...(d.why ? [String(d.why)] : [])]
     case 'problem.acknowledge':
     case 'problem.unacknowledge':
     case 'problem.comment':

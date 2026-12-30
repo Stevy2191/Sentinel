@@ -9,7 +9,7 @@ caught.
 
 ## Adding one
 
-**Configure > Add host > Backup or scheduled job** adds a job on its own.
+**Monitor > Hosts > Add host > Backup or scheduled job** adds a job on its own.
 To keep it with the server it runs on, add a service to that host, pick
 **Push**.
 

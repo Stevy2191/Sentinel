@@ -14,9 +14,10 @@
 
 ## The one place that starts programs
 
-`pg.rs` runs PostgreSQL's own `pg_dump` and `pg_restore`. Nothing else in Sentinel may start a
+`pg.rs` runs PostgreSQL's own `pg_dump` and `pg_restore`. Nothing else in the server may start a
 program: `clippy.toml` refuses `Command` everywhere, and only `pg.rs` has the
-exception. The arguments are fixed, there is no shell, the environment is
+exception. (On a host with the agent, its updater runs the package manager; see
+[agent.md](agent.md). It also runs the scripts that its administrator put there.) The arguments are fixed, there is no shell, the environment is
 emptied first, and the password goes in the environment, never the arguments.
 The image has the program and its libraries in `/usr/lib/sentinel/pg`
 (`SENTINEL_PG_DIR`); elsewhere it is looked up on the `PATH`.
@@ -149,8 +150,7 @@ its check has run after the restore, at most 15 minutes.
 
 ## The page
 
-- **Administrators only.** Downloading and restoring need a recent second
-  step. All of it is audited.
+- **Administrators only.** All of it is audited.
 - **A restore from the page takes only backups of a key this server has.**
   Anyone could make a file with a key of their own, administrators in it
   included, and a restore runs what is in the file as the owner of the

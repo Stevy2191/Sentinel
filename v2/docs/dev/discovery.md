@@ -100,6 +100,9 @@ what would go there. Rows whose address a host has by now are left out.
   proposed for, and deletes its row. One that fails does not hold up the others.
   A device that only answers on a port gets a host check of that port. Its other
   addresses go along, except those that another device has too.
+- **Remove** deletes the row (`store::forget`), so the next scan that sees the device
+  proposes it as new. Ignored rows are left alone: without them the device would be
+  proposed again.
 - **Ignore** keeps the row with who, when and why. The next scan finds it and updates
   it, and it stays ignored; when two rows turn out to be one device, the ignored one
   wins. Deleting a host does not ignore it, so it is found again.

@@ -431,3 +431,38 @@ async fn a_heartbeat_goes_out() -> Result<()> {
     assert_eq!(c.ok("GET", health, None).await?["heartbeat"]["state"], "off");
     Ok(db.drop_db().await?)
 }
+
+#[tokio::test]
+async fn everybody_sees_the_build_and_few_the_updates() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let (about, check) = ("/api/v2/system/about", "/api/v2/system/updates/check");
+    let a = c.ok("GET", about, None).await?;
+    assert!(
+        a["postgres"].as_str().is_some_and(|v| v.starts_with("16.")),
+        "{a}"
+    );
+    assert!(a["timescale"].as_str().is_some_and(|v| !v.is_empty()), "{a}");
+    assert_eq!(a["updates"]["look"], true, "{a}");
+    assert!(
+        a["updates"]["checked_at"].is_null() && a["updates"]["newer"].is_null(),
+        "{a}"
+    );
+    let off = json!({"changes": {"updates.look": false}});
+    c.ok("PUT", "/api/v2/settings", Some(off)).await?;
+    assert_eq!(c.ok("GET", about, None).await?["updates"]["look"], false);
+    // Tests run a build of somebody's own: there is nothing to compare.
+    assert!(a["build"].is_null(), "{a}");
+    assert_eq!(c.send("POST", check, None).await?.status, StatusCode::CONFLICT);
+
+    // A Viewer is not told that this server is behind on fixes.
+    sqlx::query("UPDATE user_roles SET role_id = (SELECT id FROM roles WHERE name = 'Viewer')")
+        .execute(c.state.store.pool())
+        .await?;
+    let a = c.ok("GET", about, None).await?;
+    assert!(a["updates"].is_null() && a["uptime_seconds"].is_u64(), "{a}");
+    assert_eq!(c.send("POST", check, None).await?.status, StatusCode::FORBIDDEN);
+    Ok(db.drop_db().await?)
+}

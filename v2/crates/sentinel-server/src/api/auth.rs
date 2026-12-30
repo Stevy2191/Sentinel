@@ -44,10 +44,6 @@ pub const SESSION_TTL_SECONDS: i64 = 30 * 24 * 3600;
 pub const DIRECTORY_SESSION_SECONDS: i64 = 12 * 3600;
 /// A session waiting for the second step lasts this long.
 pub const PENDING_TTL_SECONDS: i64 = 10 * 60;
-/// Actions that need a recent second step ([`RecentMfa`]) accept one this
-/// many seconds old.
-pub const STEP_UP_SECONDS: i64 = 5 * 60;
-
 /// The `/api/v2/auth` routes.
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -60,7 +56,6 @@ pub fn routes() -> Router<AppState> {
         .route("/mfa/verify", post(mfa_verify))
         .route("/mfa/authenticator", post(mfa_authenticator_setup))
         .route("/mfa/authenticator/confirm", post(mfa_authenticator_confirm))
-        .route("/mfa/step-up", post(mfa_step_up))
         .route("/mfa/recovery-codes", post(mfa_recovery_codes))
         .merge(super::passkeys::routes())
         .merge(super::profile::routes())
@@ -158,8 +153,6 @@ pub struct SignedIn {
     pub user: User,
     /// The session id.
     pub session_id: i64,
-    /// Seconds since the second step was last passed in this session.
-    pub mfa_age_seconds: Option<i64>,
     /// The client, after trusted-proxy handling.
     pub client: ClientInfo,
 }
@@ -227,7 +220,6 @@ where
         Ok(Self {
             user: session.user,
             session_id: session.id,
-            mfa_age_seconds: session.mfa_age_seconds,
             client,
         })
     }
@@ -293,8 +285,6 @@ pub enum Via {
     Session {
         /// The session id.
         id: i64,
-        /// Seconds since the second step was last passed in it.
-        mfa_age_seconds: Option<i64>,
     },
     /// An API token (`Authorization: Bearer ...`).
     Token {
@@ -398,17 +388,12 @@ impl Caller {
         }
     }
 
-    /// Refuses unless a person passed the second step in this session in
-    /// the last [`STEP_UP_SECONDS`] (403 `mfa_step_up_required`). API
-    /// tokens never pass: these actions need a person (403 `forbidden`).
-    pub fn require_recent_mfa(&self) -> Result<(), ApiError> {
-        match &self.via {
-            Via::Session { mfa_age_seconds, .. }
-                if mfa_age_seconds.is_some_and(|age| age <= STEP_UP_SECONDS) =>
-            {
-                Ok(())
-            }
-            Via::Session { .. } => Err(ApiError::StepUpRequired),
+    /// Refuses (403) an API token: for what only a person in a browser does,
+    /// such as changing accounts and secrets. Signing in is all it takes;
+    /// nothing asks for the second step again.
+    pub fn require_person(&self) -> Result<(), ApiError> {
+        match self.via {
+            Via::Session { .. } => Ok(()),
             Via::Token { .. } => Err(ApiError::Forbidden),
         }
     }
@@ -493,7 +478,6 @@ where
             user: signed_in.user,
             via: Via::Session {
                 id: signed_in.session_id,
-                mfa_age_seconds: signed_in.mfa_age_seconds,
             },
             client: signed_in.client,
             access,
@@ -502,38 +486,12 @@ where
     }
 }
 
-/// A signed-in user whose second step in this session is at most
-/// [`STEP_UP_SECONDS`] old: for sensitive actions ("ask for MFA again
-/// before this"). Otherwise 403 `mfa_step_up_required`; the UI then asks
-/// for a code and calls `POST /api/v2/auth/mfa/step-up`.
-#[derive(Debug, Clone)]
-pub struct RecentMfa(pub SignedIn);
-
-impl<S> FromRequestParts<S> for RecentMfa
-where
-    AppState: FromRef<S>,
-    S: Send + Sync,
-{
-    type Rejection = ApiError;
-
-    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
-        let CurrentUser(signed_in) = CurrentUser::from_request_parts(parts, state).await?;
-        if !signed_in
-            .mfa_age_seconds
-            .is_some_and(|age| age <= STEP_UP_SECONDS)
-        {
-            return Err(ApiError::StepUpRequired);
-        }
-        Ok(Self(signed_in))
-    }
-}
-
 /// What kind of session to start.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Stage {
     /// After the password: only MFA endpoints accept it.
     MfaPending,
-    /// After the second step.
+    /// After the second step, or the password of an account without one.
     Full,
     /// A replacement for a full session (after a password change).
     Renewed,
@@ -603,6 +561,8 @@ pub enum NextStep {
     /// /api/v2/auth/mfa/authenticator`, then `.../confirm`) or a passkey
     /// (`POST /api/v2/auth/passkeys/register/start`, then `.../finish`).
     MfaSetup,
+    /// Nothing: signed in. The account needs no second step.
+    Done,
 }
 
 /// The second steps an account has set up. Said only after a right password.
@@ -614,7 +574,7 @@ pub struct SecondSteps {
     pub passkey: bool,
 }
 
-/// The password was right; the second step comes next.
+/// The password was right; `next` says whether a second step comes next.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct SignInView {
     /// The user.
@@ -666,7 +626,7 @@ pub(super) async fn next_step(state: &AppState, user: i64) -> Result<(NextStep, 
         authenticator: status.authenticator,
         passkey: status.passkeys > 0,
     };
-    let next = if second_steps.authenticator || second_steps.passkey {
+    let next = if status.any() {
         NextStep::Mfa
     } else {
         NextStep::MfaSetup
@@ -675,12 +635,13 @@ pub(super) async fn next_step(state: &AppState, user: i64) -> Result<(NextStep, 
 }
 
 /// Checks the user name and password and sets a session cookie that only
-/// the second step accepts (for 10 minutes).
+/// the second step accepts (for 10 minutes). An account that needs no second
+/// step is signed in at once (`next`: `done`).
 #[utoipa::path(
     post, path = "/api/v2/auth/sign-in", tag = "auth",
     request_body = SignInRequest,
     responses(
-        (status = 200, description = "Password right; a cookie for the second step is set", body = SignInView),
+        (status = 200, description = "Password right; a cookie for the second step, or for the session, is set", body = SignInView),
         (status = 401, description = "Wrong user name or password, or locked (`invalid_credentials`)", body = super::ErrorBody),
         (status = 403, description = "The account is disabled (`account_disabled`)", body = super::ErrorBody),
         (status = 429, description = "Too many failed sign-ins from this address (`rate_limited`, with `Retry-After`)", body = super::ErrorBody),
@@ -701,9 +662,14 @@ pub async fn sign_in(
             .map_err(ApiError::internal)
     })
     .await?;
-    let (next, second_steps) = next_step(&state, user.id).await?;
+    let (mut next, second_steps) = next_step(&state, user.id).await?;
+    let mut stage = Stage::MfaPending;
+    if user.source == "local" && !user.second_step_required {
+        next = NextStep::Done;
+        stage = Stage::Full;
+    }
     let agent = headers.get(USER_AGENT).and_then(|v| v.to_str().ok());
-    let cookie = start_session(&state, &user, &client, agent, Stage::MfaPending).await?;
+    let cookie = start_session(&state, &user, &client, agent, stage).await?;
     let mut res = Json(SignInView {
         user: (&user).into(),
         next,
@@ -733,7 +699,6 @@ pub async fn sign_out(
         let s = SignedIn {
             user: session.user,
             session_id: session.id,
-            mfa_age_seconds: session.mfa_age_seconds,
             client,
         };
         audit(&state, &s, "auth.sign_out", json!({})).await?;
@@ -1003,18 +968,14 @@ pub(super) async fn finish_sign_in(
     start_session(state, &pending.user, &pending.client, agent, Stage::Full).await
 }
 
-/// The signed-in user's second steps, and whether one was passed lately.
+/// The signed-in user's second steps, and whether sign-in asks for one.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct MfaView {
     /// What is set up.
     #[serde(flatten)]
     pub status: MfaStatus,
-    /// One was passed in this session in the last 5 minutes, so sensitive
-    /// actions go through.
-    pub recent: bool,
-    /// The account signs in with Microsoft, which can confirm it too
-    /// (`POST /api/v2/auth/microsoft/confirm`).
-    pub microsoft: bool,
+    /// Signing in asks for a second step after the password.
+    pub required: bool,
 }
 
 /// The signed-in user's MFA state.
@@ -1026,14 +987,14 @@ pub struct MfaView {
     )
 )]
 pub async fn mfa_status(State(state): State<AppState>, session: SignedIn) -> Result<Json<MfaView>, ApiError> {
+    let status = state
+        .accounts
+        .mfa_status(session.user.id)
+        .await
+        .map_err(ApiError::internal)?;
     Ok(Json(MfaView {
-        status: state
-            .accounts
-            .mfa_status(session.user.id)
-            .await
-            .map_err(ApiError::internal)?,
-        recent: session.mfa_age_seconds.is_some_and(|age| age <= STEP_UP_SECONDS),
-        microsoft: session.user.source == "entra",
+        required: session.user.source != "local" || session.user.second_step_required,
+        status,
     }))
 }
 
@@ -1164,54 +1125,18 @@ pub async fn mfa_authenticator_confirm(
     Ok(res)
 }
 
-/// Passes the second step again in this session, for actions that need a
-/// recent one (`mfa_step_up_required`).
-#[utoipa::path(
-    post, path = "/api/v2/auth/mfa/step-up", tag = "auth",
-    request_body = MfaCodeRequest,
-    responses(
-        (status = 204, description = "Recent second step recorded"),
-        (status = 401, description = "Not signed in", body = super::ErrorBody),
-        (status = 422, description = "Wrong, reused or missing code; or locked", body = super::ErrorBody),
-    )
-)]
-pub async fn mfa_step_up(
-    State(state): State<AppState>,
-    CurrentUser(session): CurrentUser,
-    ApiJson(body): ApiJson<MfaCodeRequest>,
-) -> Result<Response, ApiError> {
-    let step = body.step()?;
-    match state
-        .accounts
-        .check_second_step(&session.user, step, &session.origin())
-        .await
-        .map_err(ApiError::internal)?
-    {
-        MfaCheck::Ok => {}
-        MfaCheck::Failed => return Err(field_error("code", WRONG_CODE)),
-        MfaCheck::Locked(_) => return Err(field_error("code", LOCKED_CODE)),
-    }
-    state
-        .store
-        .mark_session_mfa(session.session_id)
-        .await
-        .map_err(ApiError::internal)?;
-    Ok(axum::http::StatusCode::NO_CONTENT.into_response())
-}
-
-/// New recovery codes; the old ones stop working. Needs a recent second
-/// step.
+/// New recovery codes; the old ones stop working.
 #[utoipa::path(
     post, path = "/api/v2/auth/mfa/recovery-codes", tag = "auth",
     responses(
         (status = 200, description = "New codes, shown once", body = RecoveryCodesView),
         (status = 401, description = "Not signed in", body = super::ErrorBody),
-        (status = 403, description = "Pass the second step again first (`mfa_step_up_required`)", body = super::ErrorBody),
+              (status = 403, body = super::ErrorBody),
     )
 )]
 pub async fn mfa_recovery_codes(
     State(state): State<AppState>,
-    RecentMfa(session): RecentMfa,
+    CurrentUser(session): CurrentUser,
 ) -> Result<Json<RecoveryCodesView>, ApiError> {
     let codes = state
         .accounts

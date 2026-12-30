@@ -23,7 +23,7 @@ can have the user names of people in them.
 2. Choose the file. Sentinel tries it out and shows everything that would
    change, and how many hosts each new rule matches. Nothing has changed
    yet.
-3. Press **Import** and confirm with your second step.
+3. Press **Import**.
 
 An import adds and changes, and never removes anything:
 

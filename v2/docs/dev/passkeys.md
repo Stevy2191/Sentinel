@@ -48,9 +48,9 @@ the user id and name are never in the credential.
 | Endpoint | Who |
 | --- | --- |
 | `GET /auth/passkeys` | `CurrentUser` |
-| `POST /auth/passkeys/register/start`, `.../finish` | a pending session whose account has **no** second step yet (then finish also completes sign-in and returns recovery codes), or a full session with a recent second step (else 403 `mfa_step_up_required`) |
-| `DELETE /auth/passkeys/{id}` | `RecentMfa`; 409 if it is the last second step |
-| `POST /auth/mfa/passkey/start`, `.../finish` | a pending session (finishes sign-in, new cookie) or a full one (records a step-up) |
+| `POST /auth/passkeys/register/start`, `.../finish` | a pending session whose account has **no** second step yet (then finish also completes sign-in and returns recovery codes), or a full session |
+| `DELETE /auth/passkeys/{id}` | `CurrentUser`; 409 if it is the last second step |
+| `POST /auth/mfa/passkey/start`, `.../finish` | a pending session (finishes sign-in, new cookie) |
 | `POST /auth/passkey/sign-in/start`, `.../finish` | anyone; a verified passkey signs in fully |
 
 ## Rules that keep MFA honest

@@ -137,7 +137,7 @@ pub async fn create(
     if !caller.access.may_have_tokens() {
         return Err(ApiError::Forbidden);
     }
-    caller.require_recent_mfa()?;
+    caller.require_person()?;
     let (token, details) = ApiTokens::new(state.store)
         .create(
             &caller.user,

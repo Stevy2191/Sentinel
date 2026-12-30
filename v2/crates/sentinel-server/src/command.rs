@@ -238,6 +238,7 @@ pub async fn reset_user(
             display_name: user.display_name,
             email: user.email,
             disabled: false,
+            second_step_required: None,
         };
         roles
             .update_user(&access, user.id, &input, &actor, &origin)

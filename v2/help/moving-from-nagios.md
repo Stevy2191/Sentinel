@@ -33,7 +33,7 @@ does not keep them.
 
 ## Look at it
 
-Open **Configure > Add host** and choose **Import its hosts and checks**.
+Open **Monitor > Hosts > Add host** and choose **Import its hosts and checks**.
 Then **Choose files**.
 
 The page shows how many hosts and checks are:
@@ -117,7 +117,7 @@ until you trust it.
 
 ## Side by side
 
-While both run, see where they disagree. Open **Configure > Add host**,
+While both run, see where they disagree. Open **Monitor > Hosts > Add host**,
 **Import its hosts and checks**, then **Side by side**, and choose Nagios's
 log:
 

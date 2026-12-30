@@ -6,7 +6,7 @@ User-facing: `help/command-line.md`.
 | --- | --- |
 | `crates/sentinel-server/src/cli.rs` | Part of the program, not the library: arguments, questions, what is printed. `HELP` lists every command |
 | `src/command.rs` | What `export`, `import` and `reset-user` do. Tests: `tests/command.rs` |
-| `backups/`, `compare_v1.rs`, ... | What the others do |
+| `backups/`, `accounts.rs`, ... | What the others do |
 
 It is the server's own program: without a command it starts the server. The image
 has it as `/usr/bin/sentinel-server` (entry point, health check) and as the link

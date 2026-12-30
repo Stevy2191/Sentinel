@@ -1,4 +1,4 @@
-import { bytes } from '../system/health'
+import { bytes, uptime } from '../system/health'
 import type { GraphSeries } from './types'
 
 const NAMES: Record<string, string> = {
@@ -40,6 +40,95 @@ const NAMES: Record<string, string> = {
   qos_port: 'Port',
   qos_way: 'Way',
   qos_class: 'QoS class',
+  cpu_pct_highest: 'CPU, highest of the minute',
+  cpu_core_pct: 'CPU core',
+  cpu_iowait_pct: 'CPU waiting for a disk',
+  cpu_steal_pct: 'CPU taken by the hypervisor',
+  load_1: 'Load, 1 minute',
+  load_5: 'Load, 5 minutes',
+  load_15: 'Load, 15 minutes',
+  swap_pct: 'Swap',
+  storage_total: 'Storage, size',
+  storage_inodes_pct: 'File count',
+  disk_read: 'Disk, read',
+  disk_write: 'Disk, written',
+  disk_busy_pct: 'Disk, busy',
+  raid_state: 'RAID',
+  network_in: 'Network in',
+  network_out: 'Network out',
+  service_state: 'Service',
+  services_trouble: 'Services that should run and do not',
+  container_state: 'Container',
+  containers_trouble: 'Containers in trouble',
+  container_cpu_pct: 'Container, CPU',
+  container_memory: 'Container, memory',
+  container_restarts: 'Container, restarts',
+  container_health: 'Container, health',
+  container_uptime: 'Container, up for',
+  container_image: 'Container, image',
+  container_image_age: 'Container, age of the image',
+  container_ports: 'Container, ports',
+  container_address: 'Container, IP address',
+  container_in: 'Container, network in',
+  container_out: 'Container, network out',
+  container_read: 'Container, disk read',
+  container_written: 'Container, disk written',
+  listening_port: 'Open port',
+  job_state: 'Scheduled job',
+  job_age: 'Scheduled job, last began',
+  program_count: 'Programs with a name',
+  program_cpu_pct: 'Program, CPU',
+  program_memory: 'Program, memory',
+  log_state: 'Log file',
+  log_lines: 'Lines found in a log',
+  log_warning_age: 'Log, last warning',
+  log_critical_age: 'Log, last critical line',
+  updates_state: 'Updates, the last look',
+  updates_waiting: 'Updates that wait',
+  updates_security: 'Security updates that wait',
+  updates_security_age: 'Oldest security update, known for',
+  updates_looked_age: 'The server last asked for updates',
+  updates_names: 'Updates that wait, by name',
+  restart_needed: 'Restart needed',
+  script_check: 'Check of a script',
+  script_state: 'Script',
+  file_state: 'File or folder',
+  file_count: 'Files',
+  file_total: 'Size of all files',
+  file_newest: 'Newest file',
+  file_age: 'Newest file, age',
+  file_size: 'Newest file, size',
+  media_version: 'Media server, version',
+  media_uptime: 'Media server, up for',
+  media_restart_needed: 'Restart needed',
+  media_part_state: 'Media server',
+  media_part_ms: 'Answers in',
+  media_parts_down: 'Database and Redis',
+  media_errors: 'Errors in 24 hours',
+  media_warnings: 'Warnings in 24 hours',
+  media_cpu_pct: 'Media server, CPU',
+  media_load_1: 'Media server, load',
+  media_memory_pct: 'Media server, memory',
+  media_memory_used: 'Media server, memory used',
+  media_memory_total: 'Media server, memory size',
+  media_storage_pct: 'Space used',
+  media_storage_used: 'Space used, bytes',
+  media_storage_total: 'Space, size',
+  media_gpu_pct: 'GPU',
+  media_streams: 'Streams',
+  media_converted: 'Converted streams',
+  media_bandwidth: 'Bandwidth sent',
+  media_node_state: 'Node',
+  media_node_jobs: 'Node, jobs',
+  media_titles: 'Titles',
+  media_added: 'New titles in 30 days',
+  media_users: 'Users',
+  media_playback_problems: 'Playback problems',
+  media_playback_problems_month: 'Playback problems in 30 days',
+  signed_in_users: 'People signed in',
+  agent_cpu: 'CPU of the agent',
+  agent_memory: 'Memory of the agent',
+  agent_waiting: 'Reports waiting on the host',
   'port.in': 'In',
   'port.out': 'Out',
   'port.in_used': 'In, share of its speed',
@@ -71,13 +160,16 @@ export function metricName(s: Pick<GraphSeries, 'metric' | 'instance'>): string 
 }
 
 export function formatValue(v: number, unit: string): string {
-  return withUnit(Math.abs(v) >= 100 ? Math.round(v) : Math.round(v * 10) / 10, unit)
+  // Plus 0: a clock that is off by a hair would be "-0 s".
+  return withUnit((Math.abs(v) >= 100 ? Math.round(v) : Math.round(v * 10) / 10) + 0, unit)
 }
 
 /** A number as it is, such as a step of an axis. */
 export function withUnit(n: number, unit: string): string {
   if (unit === 'B') return bytes(n)
+  if (unit === 'B/s') return `${bytes(n)}/s`
   if (unit === 'bps') return bits(n)
+  if (unit === 's' && n >= 3600) return uptime(n)
   const text = n.toLocaleString('en-US')
   if (unit === 'C') return `${text} °C`
   if (unit === '/s') return `${text}/s`

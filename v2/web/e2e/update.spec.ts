@@ -45,3 +45,35 @@ test('a page whose code the update took away offers a reload, which opens it', a
   await sorry.getByRole('button', { name: 'Reload' }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'Audit log' })).toBeVisible()
 })
+
+/** What Sentinel 1 left in browsers: it answers from what it saved, except
+ * when a page is loaded, so loading the page again changes nothing. */
+const OLD_WORKER = `
+  self.addEventListener('install', () => self.skipWaiting())
+  self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()))
+  self.addEventListener('fetch', (e) => {
+    if (e.request.mode === 'navigate' || new URL(e.request.url).pathname !== '/') return
+    const saved = '<title>Sentinel</title><script type="module" src="/assets/index-sentinel1.js"></script>'
+    e.respondWith(new Response(saved, { headers: { 'Content-Type': 'text/html' } }))
+  })`
+
+test('the worker that Sentinel 1 left in a browser goes, and with it the notice', async ({ page, context }) => {
+  await context.route('**/sw.js', (route) => route.fulfill({ contentType: 'text/javascript', body: OLD_WORKER }))
+  await page.goto('/hosts')
+  await page.evaluate(async () => {
+    const taken = new Promise((done) => navigator.serviceWorker.addEventListener('controllerchange', done))
+    await navigator.serviceWorker.register('/sw.js')
+    await taken
+  })
+  const reload = page.getByRole('button', { name: 'Reload' })
+  await page.reload()
+  await expect(reload).toBeVisible()
+
+  await context.unroute('**/sw.js')
+  await page.reload()
+  await expect.poll(() => page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length)).toBe(0)
+  await expect(reload).toHaveCount(0)
+  await page.reload()
+  await expect(page.getByText('Live', { exact: true })).toBeVisible()
+  await expect(reload).toHaveCount(0)
+})

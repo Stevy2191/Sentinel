@@ -12,7 +12,12 @@ test('shows what is wrong with a host, and its past', async ({ page }) => {
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
   await open(page, 'annex-dist-01')
   await expect(page.getByRole('navigation', { name: 'Where you are' })).toHaveText('Monitor / Hosts / annex-dist-01')
-  await expect(page.getByRole('region', { name: 'Open problems' }).getByRole('listitem')).toHaveCount(3)
+  // The host is down, and its checks with it.
+  const problems = page.getByRole('region', { name: 'Open problems' })
+  await expect(problems.getByRole('listitem')).toHaveCount(1)
+  await expect(problems).toContainText('2 other checks are not OK because of this.')
+  await problems.getByRole('button', { name: 'Show' }).click()
+  await expect(problems.getByRole('listitem')).toHaveCount(3)
   await expect(page.getByRole('table', { name: 'Services' }).locator('tbody tr')).toHaveCount(2)
 
   await open(page, 'core-sw-01')

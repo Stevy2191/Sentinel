@@ -1,8 +1,8 @@
 //! The format, building on each other, and which profile a device gets.
 
-use sentinel_profiles::format::{BuiltIn, pattern};
+use sentinel_profiles::format::{AgentOs, BuiltIn, pattern};
 use sentinel_profiles::library::{GENERIC, Own};
-use sentinel_profiles::{Library, Oid, Recommend, Source, State, vendors};
+use sentinel_profiles::{Library, Oid, ProfileError, Recommend, Source, State, vendors};
 
 const MAKER: &str = r#"
 format: 1
@@ -127,7 +127,26 @@ fn mistakes_are_named() {
         (with("facts: { model: [{ description: '(' }] }"), "facts: model"),
         (with("facts: { model: [{ description: 'v1' }] }"), "group"),
         (with("facts: { model: [{ value: 1.3.6 }] }"), "single value"),
-        (with("checks: { a: { name: A } }"), "either built_in or snmp"),
+        (
+            with("checks: { a: { name: A } }"),
+            "one of built_in, snmp, agent and media",
+        ),
+        (
+            with("match: [{ agent: linux, description: x }]"),
+            "agent for a server, or media for a media server",
+        ),
+        (
+            with("checks: { a: { name: A, metric: made_up, agent: true } }"),
+            "the agent has no",
+        ),
+        (
+            with("checks: { a: { name: A, metric: storage_pct, unit: '%', agent: true } }"),
+            "needs {label}",
+        ),
+        (
+            with("checks: { a: { name: A, metric: cpu_pct, unit: B, agent: true } }"),
+            "unit",
+        ),
         (
             with("checks: { a: { name: A, metric: a, snmp: { value: 1.3.6 } } }"),
             "{label}",
@@ -348,4 +367,23 @@ fn a_broken_profile_does_not_take_others_down() {
         lib.pick(Some(&device), "", &[]).map(|p| p.profile.id.as_str()),
         Some(GENERIC)
     );
+}
+
+#[test]
+fn a_server_gets_the_profile_of_its_system() -> Result<(), ProfileError> {
+    let shipped = Library::new([])?;
+    let linux = shipped.pick_agent(AgentOs::Linux).map(|p| p.id.as_str());
+    assert_eq!(linux, Some("linux"));
+    let windows = shipped.pick_agent(AgentOs::Windows).map(|p| p.id.as_str());
+    assert_eq!(windows, Some("windows"));
+    // One of people's own comes first.
+    let own = "format: 1\nid: our-servers\nname: Our servers\nextends: linux\nmatch: [{ agent: linux }]\nchecks: { processor: { thresholds: { high: { warning: 70, critical: 80 } } } }\n";
+    let both = Library::new([own])?;
+    let mine = both.pick_agent(AgentOs::Linux);
+    assert_eq!(mine.map(|p| p.id.as_str()), Some("our-servers"));
+    assert!(mine.is_some_and(|p| p.checks.contains_key("memory")));
+    // And no device gets it.
+    let device = both.pick(None, "Linux web-01 6.12", &[]);
+    assert_eq!(device.map(|p| p.profile.id.as_str()), Some("generic"));
+    Ok(())
 }

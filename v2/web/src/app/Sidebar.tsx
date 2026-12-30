@@ -4,9 +4,10 @@ import { OpenBadge } from '../problems/OpenCounts'
 import { usePrefs } from '../prefs/prefs'
 import { useCurrentPage } from './current-page'
 import { Logo } from './Logo'
+import { usePokes } from './use-pokes'
 import { MenuGroup } from './MenuGroup'
 import { menuItemClass } from './menu-item'
-import { groupOf, NAV_GROUPS, PAGES } from './pages'
+import { menuPageOf, NAV_GROUPS, PAGES } from './pages'
 
 /** Every page, by group. All groups start open; the list scrolls on its own.
  * Folding a group is remembered. `under`: the page to mark, when the address
@@ -15,9 +16,11 @@ export function Sidebar({ under, onNavigate }: { under?: string; onNavigate?: ()
   const me = useMe()
   const { prefs, update } = usePrefs()
   const { pathname } = useLocation()
-  const marked = (path: string) => (under ? path === under : path === '/' ? pathname === '/' : pathname === path || pathname.startsWith(`${path}/`))
+  const poke = usePokes()
+  const top = menuPageOf(useCurrentPage())
+  const marked = (path: string) => (under ? path === under : path === '/' ? pathname === '/' : path === top?.path || pathname.startsWith(`${path}/`))
 
-  const here = groupOf(useCurrentPage())
+  const here = top?.group
 
   const toggle = (group: string) =>
     update({
@@ -29,8 +32,7 @@ export function Sidebar({ under, onNavigate }: { under?: string; onNavigate?: ()
   return (
     <div className="flex h-full flex-col bg-surface">
       <div className="flex h-14 shrink-0 items-center gap-2 px-4">
-        <Logo alive={me.server.eye} />
-        <span className="rounded-md border border-line px-1.5 py-0.5 text-xs text-muted">v2</span>
+        <Logo alive={me.server.eye} onPoke={poke} />
       </div>
       <nav aria-label="Pages" className="min-h-0 flex-1 overflow-y-auto px-2 pb-4">
         {NAV_GROUPS.map((group) => {

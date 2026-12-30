@@ -1,5 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api/client'
+import { useMeetDevice } from '../own-credentials/meet-device'
 
 export type Tool = 'ping' | 'mtr' | 'traceroute' | 'dns' | 'ports' | 'certificate'
 
@@ -19,12 +20,16 @@ export interface Options {
 export interface From {
   host: number
   address?: string
+  /** One of your own credentials, instead of the shared ones. */
+  own_credential?: number
 }
 
 /** A device that can ping and trace, with the addresses it has itself. */
 export interface Place {
   host: { id: number; name: string }
   addresses: Array<{ address: string; port: string; description: string }>
+  /** A shared credential is meant for it. */
+  shared: boolean
 }
 
 /** Most pings from a device; the server says so, too. */
@@ -42,7 +47,7 @@ export interface Run {
   by: string
   mine: boolean
   /** The device it ran on; null for the Sentinel server. */
-  from: { host_id: number | null; name: string; address: string | null } | null
+  from: { host_id: number | null; name: string; address: string | null; own: boolean } | null
   target: string
   address: string | null
   host: { id: number; name: string } | null
@@ -134,7 +139,10 @@ export const ranFrom = ({ from }: Run) => (from ? `${from.name}${from.address ? 
 /** The devices from which a tool can run. */
 export const usePlaces = (tool: Tool) => useQuery({ enabled: fromDevice(tool), queryKey: ['tools', 'places'], queryFn: ({ signal }) => api<Place[]>('GET', '/tools/places', undefined, signal), staleTime: 60_000 })
 
-export const useStart = () => useMutation({ mutationFn: (ask: { tool: Tool; target: string; options: Options; from?: From }) => api<{ id: number }>('POST', '/tools/runs', ask) })
+export function useStart() {
+  const meet = useMeetDevice()
+  return useMutation({ mutationFn: ({ from, ...ask }: { tool: Tool; target: string; options: Options; from?: From }) => meet((device_key) => api<{ id: number }>('POST', '/tools/runs', { ...ask, ...(from && { from: { ...from, device_key } }) })) })
+}
 
 export function useStop() {
   const client = useQueryClient()

@@ -28,9 +28,11 @@ export const PAGES: PageDef[] = [
   { path: '/problems', title: 'Problems', group: 'Monitor', help: 'problems', load: async () => (await import('../pages/Problems')).Problems },
   { path: '/problems/:id', title: 'Problem', parent: '/problems', help: 'problem-page', load: async () => (await import('../pages/ProblemDetail')).ProblemDetail },
   { path: '/hosts', title: 'Hosts', group: 'Monitor', help: 'lists-and-live-updates', load: async () => (await import('../pages/Hosts')).Hosts },
+  { path: '/hosts/agents', title: 'Agents', parent: '/hosts', help: 'agents', load: async () => (await import('../pages/Agents')).Agents },
   { path: '/hosts/reached-through', title: 'Reached through?', parent: '/hosts', help: 'parents-found-for-you', permission: 'inventory.edit', load: async () => (await import('../pages/FoundParents')).FoundParents },
   { path: '/hosts/retired', title: 'Retired?', parent: '/hosts', help: 'retired-hosts', permission: 'inventory.edit', load: async () => (await import('../pages/RetiredHosts')).RetiredHosts },
   { path: '/hosts/:id', title: 'Host', parent: '/hosts', help: 'host-page', load: async () => (await import('../pages/HostDetail')).HostDetail },
+  { path: '/hosts/:id/checks/new', title: 'Add a check', parent: '/hosts', help: 'files-and-folders', permission: 'inventory.edit', load: async () => (await import('../pages/AddCheck')).AddCheck },
   { path: '/hosts/:id/ports/:port', title: 'Port', parent: '/hosts', help: 'ports', load: async () => (await import('../pages/PortDetail')).PortDetail },
   { path: '/services', title: 'Services', group: 'Monitor', help: 'lists-and-live-updates', load: async () => (await import('../pages/Services')).Services },
   { path: '/services/:id', title: 'Service', parent: '/hosts', help: 'service-page', load: async () => (await import('../pages/ServiceDetail')).ServiceDetail },
@@ -52,7 +54,7 @@ export const PAGES: PageDef[] = [
   { path: '/tools/addresses', title: 'Address use', group: 'Tools', help: 'address-use', load: async () => (await import('../pages/AddressUse')).AddressUse },
   { path: '/tools/addresses/:subnet', title: 'Subnet', parent: '/tools/addresses', help: 'address-use', load: async () => (await import('../pages/SubnetDetail')).SubnetDetail },
   { path: '/tools/configs', title: 'Config backup', group: 'Tools', help: 'config-backup', load: async () => (await import('../pages/ConfigBackup')).ConfigBackup },
-  { path: '/config/hosts/new', title: 'Add host', group: 'Configure', help: 'add-a-device', permission: 'inventory.edit', load: async () => (await import('../pages/AddHost')).AddHost },
+  { path: '/config/hosts/new', title: 'Add host', parent: '/hosts', help: 'add-a-device', permission: 'inventory.edit', load: async () => (await import('../pages/AddHost')).AddHost },
   { path: '/config/hosts/several', title: 'Add several hosts', parent: '/config/hosts/new', help: 'add-several', permission: 'inventory.edit', load: async () => (await import('../pages/AddSeveral')).AddSeveral },
   { path: '/config/discovery', title: 'Discovery', group: 'Configure', help: 'discovery', permission: 'inventory.edit', load: async () => (await import('../pages/Discovery')).Discovery },
   { path: '/config/nagios', title: 'Nagios import', parent: '/config/hosts/new', help: 'moving-from-nagios', permission: 'settings.manage', load: async () => (await import('../pages/NagiosImport')).NagiosImport },
@@ -84,14 +86,18 @@ export const PAGES: PageDef[] = [
   { path: '/help/new', title: 'New article', parent: '/help', help: 'your-own-articles', permission: 'settings.manage', load: async () => (await import('../pages/HelpEditor')).HelpEditor },
   { path: '/help/:article/edit', title: 'Edit article', parent: '/help', help: 'your-own-articles', permission: 'settings.manage', load: async () => (await import('../pages/HelpEditor')).HelpEditor },
   { path: '/help/:article', title: 'Article', parent: '/help', help: 'getting-around', load: async () => (await import('../pages/HelpArticlePage')).HelpArticlePage },
+  { path: '/about', title: 'About', group: 'Help', help: 'about-sentinel', load: async () => (await import('../pages/About')).About },
   { path: '/profile', title: 'Your profile', help: 'your-profile', load: async () => (await import('../pages/Profile')).Profile },
 ]
 
-/** The sidebar group a page belongs to; a detail page has its parent's. */
-export function groupOf(page: PageDef | undefined): NavGroup | undefined {
-  if (!page || page.group) return page?.group
-  return groupOf(PAGES.find((p) => p.path === page.parent))
+/** The page in the sidebar that a page belongs to: itself, or the nearest one above it. */
+export function menuPageOf(page: PageDef | undefined): PageDef | undefined {
+  if (!page || page.group) return page
+  return menuPageOf(PAGES.find((p) => p.path === page.parent))
 }
+
+/** The sidebar group a page belongs to; a detail page has its parent's. */
+export const groupOf = (page: PageDef | undefined): NavGroup | undefined => menuPageOf(page)?.group
 
 /** What the shell knows about the current route (react-router `handle`). */
 export interface PageHandle {

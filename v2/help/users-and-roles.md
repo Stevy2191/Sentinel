@@ -31,6 +31,7 @@ A role is a list of **grants**. Each grant gives some permissions either
 | --- | --- | --- |
 | **Edit inventory** | Add and change hosts, their settings, tags and labels; everywhere: also folders, sites and host groups | yes |
 | **See secrets in configurations** | See the passwords and keys in the [copies of device configurations](config-backup.md); without it they are hidden | yes |
+| **See who watches what** | See who watches or watched what on [media servers](media-servers.md); without it only how many streams there are | yes |
 | **Work on problems** | Acknowledge, comment, schedule downtime and check now | yes |
 | **Use tools** | [Network tools](network-tools.md) such as ping, traceroute and port checks | yes |
 | **Change network devices** | Run commands on and push configuration to switches, routers and firewalls | yes |
@@ -111,12 +112,16 @@ come from their Microsoft groups.
 **Edit** next to their name has what they need:
 
 - **New password** for a forgotten one. It also ends a lockout and signs
-  them out everywhere. They pick their own at the next sign-in.
+  them out everywhere. They pick their own at the next sign-in. It also deletes
+  [their own credentials](your-credentials.md), so that nobody else can use them.
 - **Lost their second step** removes their authenticator app, passkeys
   and recovery codes. They set up a new one at the next sign-in. Until
   then their password alone gets in, so be sure it is really them asking.
+- **Ask for a second step** decides whether they need an authenticator app or
+  a passkey after their password. It is on for everyone you add; see
+  [Two-step sign-in](two-step-sign-in.md#turning-it-on-or-off-for-someone).
 
-You change your own password and second step in
+You change your own password, authenticator app and passkeys in
 [Your profile](your-profile.md).
 
 ## When someone leaves
@@ -140,8 +145,6 @@ for both, so pick another one if you need to tell them apart.
   **Use the API**, their API tokens stop working too, until a role gives it
   back. Revoke them in **Admin > API tokens** to end them
   for good.
-- Changes to users and roles ask you to confirm with your second step if
-  you have not used it in the last few minutes.
 - People who manage users without being Administrators can only give
   grants they hold themselves, on the same host groups or fewer (never
   Administrator), only within their own sites, and cannot change an

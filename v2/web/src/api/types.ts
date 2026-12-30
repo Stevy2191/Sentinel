@@ -13,6 +13,7 @@ export interface User {
 export type Permission =
   | 'inventory.edit'
   | 'configs.view'
+  | 'media.view'
   | 'problems.act'
   | 'tools.use'
   | 'api.use'
@@ -82,10 +83,8 @@ export interface MfaStatus {
   authenticator: boolean
   passkeys: number
   recovery_codes_left: number
-  /** Confirmed in the last few minutes. */
-  recent: boolean
-  /** Can confirm at Microsoft. */
-  microsoft: boolean
+  /** Signing in asks for a second step. */
+  required: boolean
 }
 
 export interface Passkey {

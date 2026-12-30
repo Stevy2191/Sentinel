@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { changeLines, hostCheckText, rdpFile, sshLink, type ConfigChange, type Host } from './host'
+import { changeLines, hostCheckText, openProblems, rdpFile, sshLink, type ConfigChange, type Host, latestEvents } from './host'
 import { EMPTY_HOST, fromDraft, toDraft } from './host-draft'
 import { sourceText, type RuleSetExplain } from './settings-source'
 
@@ -27,6 +27,15 @@ describe('host form', () => {
     const sent = fromDraft({ ...EMPTY_HOST, name: ' www ', dns_name: 'www.example.org', check_port: '99999', check_target: 'dns_name', links: '\nhttps://example.org\n' })
     expect(sent).toMatchObject({ name: 'www', address: null, check_port: null, check_target: null, links: [{ url: 'https://example.org', title: '' }] })
     expect(fromDraft({ ...EMPTY_HOST, check_mode: 'tcp', check_port: '99999' }).check_port).toBeNull()
+  })
+})
+
+describe('open problems', () => {
+  it('sets those apart that another one of the host causes', () => {
+    const p = (id: number, root_id: number | null, closed_at: string | null = null) => ({ id, root_id, closed_at })
+    const ids = (all: Array<ReturnType<typeof p>>) => Object.values(openProblems(all)).map((x) => x.map((y) => y.id))
+    // 5: its cause is of another host. 6: its cause is over.
+    expect(ids([p(1, null), p(2, 1), p(3, 1), p(4, null), p(5, 99), p(6, 7), p(7, null, '2026-12-27T00:00:00Z')])).toEqual([[1, 4, 5, 6], [2, 3]])
   })
 })
 
@@ -62,4 +71,15 @@ describe('host texts', () => {
     expect(sourceText({ kind: 'rule', rule_id: 9 }, sets)).toBe('Rule 2 of Check timing')
     expect(sourceText({ kind: 'folder', folder_id: 1, folder_name: 'HQ' })).toBe('Folder HQ')
   })
+})
+
+it('the latest events, without what another problem caused', () => {
+  const p = (id: number, opened_at: string, closed_at: string | null, root_id: number | null = null) => ({ id, opened_at: `2027-01-01T${opened_at}:00Z`, closed_at: closed_at && `2027-01-01T${closed_at}:00Z`, root_id })
+  const events = latestEvents([p(1, '10:00', null), p(2, '10:01', null, 1), p(3, '08:00', '11:00'), p(4, '07:00', '07:30', 99)], 4)
+  expect(events.map((e) => [e.problem.id, e.ended])).toEqual([
+    [3, true],
+    [1, false],
+    [3, false],
+    [4, true],
+  ])
 })

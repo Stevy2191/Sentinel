@@ -21,6 +21,7 @@ use utoipa::{IntoParams, ToSchema};
 use super::auth::Caller;
 use super::{ApiError, AppState};
 use crate::access::Scope;
+use crate::agents::silence;
 use crate::csv::Csv;
 use crate::tags::HostTagView;
 
@@ -34,6 +35,7 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/hosts", get(hosts))
         .route("/hosts.csv", get(hosts_csv))
+        .route("/host-kinds", get(host_kinds))
         .route("/services.csv", get(services_csv))
         .route("/services", get(services))
         .route("/hosts/{id}/graph", get(host_graph))
@@ -67,10 +69,11 @@ pub struct StatusParams {
     /// Choices of the same group are alternatives; different groups must
     /// all match.
     pub tag: Option<String>,
-    /// Keep rows together by `site`, or services also by `host`.
+    /// Keep rows together by `site` or `kind`, or services also by `host`.
     #[param(value_type = Option<String>)]
     pub group: Option<Group>,
-    /// Services only: this kind, e.g. `http`.
+    /// Only this kind. Services: such as `http`. Hosts: one of
+    /// `/status/host-kinds`, such as `Server`.
     pub kind: Option<String>,
     /// Only this host; for services, only its services.
     pub host_id: Option<i64>,
@@ -82,7 +85,7 @@ pub struct StatusParams {
     /// Hosts only: `true` adds each host's last 24 hours (`day`).
     pub day: Option<bool>,
     /// Column. Hosts: `state` (default), `name`, `address`, `site`,
-    /// `since`. Services: `state` (default), `host`, `name`, `kind`,
+    /// `kind`, `since`. Services: `state` (default), `host`, `name`, `kind`,
     /// `since`, `last_check`.
     pub sort: Option<String>,
     /// `asc` (default; worst state first) or `desc`.
@@ -140,6 +143,8 @@ pub struct HostStatusView {
     pub folder_id: i64,
     /// Nearest site at or above that folder.
     pub site: Option<SiteRef>,
+    /// What it is, in a word or two: its Role tag, or what it was added as.
+    pub kind: String,
     /// `down`, `unreachable`, `pending`, `up`, `none`, `paused` or
     /// `disabled`.
     pub state: String,
@@ -225,6 +230,7 @@ impl From<HostStatus> for HostStatusView {
             dns_name: h.dns_name,
             folder_id: h.folder_id,
             site: site(h.site_id, h.site),
+            kind: h.kind,
             state: h.state,
             soft: h.soft,
             since: h.since,
@@ -259,6 +265,8 @@ pub struct ServiceStatusView {
     pub name: String,
     /// Kind, e.g. `http`.
     pub kind: String,
+    /// Sentinel adds and removes it: nobody edits or deletes it.
+    pub automatic: bool,
     /// Its host.
     pub host: HostRef,
     /// The host's site.
@@ -294,6 +302,11 @@ impl From<ServiceStatus> for ServiceStatusView {
         Self {
             id: s.id,
             name: s.name,
+            automatic: match s.kind.as_str() {
+                "date" | "group" | "config" => true,
+                "agent" => s.part.as_deref() == Some(silence::PART),
+                _ => false,
+            },
             kind: s.kind,
             host: HostRef {
                 id: s.host_id,
@@ -404,12 +417,14 @@ async fn find_hosts(
 ) -> Result<(Vec<HostStatus>, i64), ApiError> {
     let scope = folders(&caller.access.scope);
     let states = p.states(HOST_STATES)?;
-    let sort = p.sort(HostSort::State, "state, name, address, site, since")?;
+    let sort = p.sort(HostSort::State, "state, name, address, site, kind, since")?;
     let tagged = tagged(conn, p).await?;
+    let kinds = crate::tags::kinds(conn).await.map_err(ApiError::internal)?;
     let page = Page {
         scope: scope.as_deref(),
         states: states.as_deref(),
         hosts: tagged.as_deref(),
+        kinds: Some(&kinds),
         ..p.page(limits)
     };
     let (rows, total) = status::hosts(conn, &page, sort)
@@ -545,6 +560,58 @@ pub async fn hosts(
     Ok(Json(HostPage { items, total }))
 }
 
+/// Which hosts to count.
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct HostKindParams {
+    /// `false` leaves out outside services, `true` everything else.
+    pub outside: Option<bool>,
+}
+
+/// A kind of host.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct HostKindCount {
+    /// Its name, such as `Server`.
+    pub name: String,
+    /// How many hosts are of this kind.
+    pub hosts: i64,
+}
+
+/// The kinds of hosts there are, by name.
+#[utoipa::path(
+    get, path = "/api/v2/status/host-kinds", tag = "status",
+    params(HostKindParams),
+    responses(
+        (status = 200, description = "Every kind that a host has", body = Vec<HostKindCount>),
+        (status = 400, description = "A parameter is wrong", body = super::ErrorBody),
+        (status = 401, description = "Not signed in", body = super::ErrorBody),
+    )
+)]
+pub async fn host_kinds(
+    State(state): State<AppState>,
+    caller: Caller,
+    params: Result<Query<HostKindParams>, QueryRejection>,
+) -> Result<Json<Vec<HostKindCount>>, ApiError> {
+    let Query(p) = params.map_err(|e| bad(e.body_text()))?;
+    let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
+    let scope = folders(&caller.access.scope);
+    let kinds = crate::tags::kinds(&mut conn).await.map_err(ApiError::internal)?;
+    let page = Page {
+        scope: scope.as_deref(),
+        outside: p.outside,
+        kinds: Some(&kinds),
+        ..Page::default()
+    };
+    let rows = status::host_kinds(&mut conn, &page)
+        .await
+        .map_err(ApiError::internal)?;
+    Ok(Json(
+        rows.into_iter()
+            .map(|(name, hosts)| HostKindCount { name, hosts })
+            .collect(),
+    ))
+}
+
 /// Services with their state, across all hosts or of one.
 #[utoipa::path(
     get, path = "/api/v2/status/services", tag = "status",
@@ -593,6 +660,7 @@ pub async fn hosts_csv(
     let mut csv = Csv::new(&[
         "Host",
         "State",
+        "Kind",
         "Address",
         "DNS name",
         "Site",
@@ -627,6 +695,7 @@ pub async fn hosts_csv(
         csv.row(&[
             &h.name,
             &h.state,
+            &h.kind,
             h.address.as_deref().unwrap_or_default(),
             h.dns_name.as_deref().unwrap_or_default(),
             h.site.as_deref().unwrap_or_default(),

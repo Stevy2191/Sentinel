@@ -28,8 +28,14 @@ const pick = (id: string, more: Partial<Pick> = {}): Pick[] => OFFERED.filter((p
 /** What goes well with reading a device over SNMP. */
 const ON_DEVICES = [...pick('ping', { on: true }), ...pick('web'), ...pick('cert'), ...pick('ssh')]
 
-/** In the order they are shown. Later phases add theirs here, such as a
- * server with the agent. */
+/** The first answer. It has a page of its own: the server brings its name,
+ * address and checks itself. */
+export const SERVER = { id: 'server', title: 'Server', about: 'A Linux or Windows server: its CPU, memory, disks and network. A small program on it, the agent, reports them.' }
+
+/** Has a page of its own too: it says what it is and what can be watched. */
+export const MEDIA = { id: 'media', title: 'Media server', about: 'Silo: whether it runs well, streams, bandwidth, libraries and space. Read with a key, nothing is installed.' }
+
+/** In the order they are shown. */
 const FORMS: Array<Omit<What, 'title'>> = [
   {
     id: 'network',
@@ -58,7 +64,7 @@ const FORMS: Array<Omit<What, 'title'>> = [
   {
     id: 'device',
     add: 'Add a device',
-    about: 'A server, NAS, camera, phone or anything else with an address. Pick one or more checks, over SNMP too if it can.',
+    about: 'A NAS, camera, phone, a server without the agent, or anything else with an address. Pick one or more checks, over SNMP too if it can.',
     target: { label: 'Address or DNS name', example: '10.20.0.2' },
     nameExample: 'core-sw-01',
     picks: OFFERED,

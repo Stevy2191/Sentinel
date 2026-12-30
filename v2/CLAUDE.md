@@ -1,4 +1,4 @@
-# Sentinel 2: notes for Claude Code (and any other contributor)
+# Sentinel: notes for Claude Code (and any other contributor)
 
 Read this first in every session, whichever account you are on. The repo is
 the shared memory: anything a later session needs goes here or in `v2/docs/`,
@@ -18,9 +18,8 @@ never only in a chat.
   earlier ones; read it before writing or changing a phase plan).
 - **Page designs:** `v2/docs/mockups/phase-N/` (renders of the locked mockups).
 - **Spikes:** `v2/spikes/README.md` (findings on async-snmp, mib-rs, netflow_parser).
-- v1 (Go) lives in `backend/` and `frontend/` and has its own `CLAUDE.md` at the repo root.
 
-## What Sentinel 2 is
+## What Sentinel is
 
 One self-hosted platform that monitors switches, routers, firewalls, UPSes,
 servers, VMs, websites and services, and tells the right person what broke,
@@ -46,9 +45,11 @@ For small IT teams and homelabs alike.
    done until its Help articles exist.
 5. **Security is tier 0.** Sentinel can hold write access to switches.
    Read-only by default, write features off by default with a separate login,
-   fixed command templates, MFA step-up, secrets outside the database,
+   fixed command templates, secrets outside the database,
    tamper-evident audit log, agents that sign their reports, all device data treated as
    untrusted input, `unsafe` forbidden. See "Security design" in the plan.
+   The second step is asked for once, at sign-in, never again for an action; the audit log says who
+   did it (owner, 2026-12-29).
 6. **Local accounts are first-class.** Never assume a Windows domain. First-run
    setup creates a local admin; Active Directory and Microsoft sign-in are
    optional and set up in Configure > Integrations.
@@ -60,15 +61,20 @@ For small IT teams and homelabs alike.
    and sends live port state back (phase 7 connector).
 9. **List pages fill the page height** (no empty space below a table). The
    network map must never overlap boxes or labels; layout is tested.
-10. **Easter eggs** are welcome but never in alerts, reports, tickets, TV mode,
-    status pages or the audit log, and always switch-off-able.
+10. **Easter eggs** are welcome but never in reports, tickets, TV mode,
+    status pages or the audit log, and always switch-off-able. In alerts only the
+    last line, off until an administrator turns it on (owner, 2026-12-28).
 
 ## Branches and workflow
 
-- Sentinel 2 is built on the **`v2`** branch, in the `v2/` folder.
-- Feature work: branch from `v2`, open a PR into `v2`. CI must be green.
-- When Sentinel 2 is ready: `v2` -> `dev` -> `main`, then `v2` is deleted.
-- v1 fixes go to `dev` on their own branches, separate from v2 work.
+- Sentinel 2 is on **`main`**, in the `v2/` folder (owner, 2026-12-28; until
+  then on the branch `v2`, which takes no more changes).
+- Feature work: branch from `main`, open a PR into `main`. CI must be green.
+  Every merge is published as the `edge` image that installs run.
+- Sentinel 1 (Go) was removed on 2026-12-28 (owner). Pages, Help and the README
+  say "Sentinel", without a 2. "v1" in the plans means that first Sentinel. Its
+  agent is still on some servers, so the installers of ours move it aside.
+- No tag `v2.x` before numbered releases exist (phase 4 plan, H8).
 - Each phase ends with a sandbox deploy the owner signs off before the next.
 - Ask the owner before merging, before changing production, and before
   anything outward-facing.
@@ -81,12 +87,12 @@ cargo clippy --all-targets --locked -- -D warnings
 cargo test --locked                  # database tests skip without a database
 ./scripts/test-db.sh                 # all tests against a throwaway TimescaleDB (Docker)
 ./scripts/test-db.sh --prepare       # refresh .sqlx/ after changing a query or migration
-cd web && npm ci && npx tsc --noEmit && npx eslint src build e2e --max-warnings 0 && npx vitest run && npx vite build
+cd web && npm ci && npx tsc --noEmit && npx eslint src build e2e site --max-warnings 0 && npx vitest run && npx vite build
 cd web && npx playwright test        # browser tests; starts scripts/demo.sh (needs Docker and a build)
 ./scripts/demo.sh                    # look around: demo data on http://127.0.0.1:3199
 ```
 
-Never run npm as root. Simulator for SNMP work: `deploy/snmpsim` (`SNMPSIM_VERSION=1.2.2 ./run.sh`).
+Never run npm as root. Simulated SNMP devices: `docs/dev/simulated-devices.md`.
 
 ## Layout
 
@@ -100,7 +106,7 @@ Never run npm as root. Simulator for SNMP work: `deploy/snmpsim` (`SNMPSIM_VERSI
 | `crates/sentinel-tickets` | Ticketing connectors: Zoho Desk first (see `docs/dev/ticketing.md`) |
 | `crates/sentinel-state` | State engine: states, thresholds, soft/hard, flapping, stale, trigger expressions (pure; see `docs/dev/state-engine.md`, `docs/dev/triggers.md`) |
 | `crates/sentinel-store` | Database: sqlx pool, migration runner, queries (see `docs/dev/database.md`) |
-| `migrations/` | SQL migrations `NNNN_name.sql`; never edit one already on `v2` |
+| `migrations/` | SQL migrations `NNNN_name.sql`; never edit one already on `main` |
 | `.sqlx/` | Cached query metadata so builds need no database; commit it |
 | `scripts/` | `test-db.sh` (tests against a throwaway TimescaleDB), `demo.sh` (server with demo data) |
 | `help/` | Help articles (Markdown) for administrators and users; list each one in `help/index.json` or the web build fails |
@@ -110,12 +116,14 @@ Never run npm as root. Simulator for SNMP work: `deploy/snmpsim` (`SNMPSIM_VERSI
 | `crates/sentinel-profiles` | Device profiles: the YAML format, which one a device gets, and those that ship (pure; see `docs/dev/device-profiles.md`) |
 | `crates/sentinel-map` | The network map: from devices and links to a drawing in which nothing overlaps (pure; see `docs/dev/network-map.md`) |
 | `crates/sentinel-simdevice` | Simulated devices for tests (SNMP, and a command line over SSH), and the tool that records a real device without its private data (see `docs/dev/simulated-devices.md`) |
+| `crates/sentinel-media` | Asks media servers (Silo first) how they are; it only reads, no database (see `docs/dev/media-servers.md`) |
 | `crates/sentinel-loadtest` | Load test tool: synthetic targets, seeding, push senders, report (test servers only; see `docs/dev/load-test.md`) |
 | `crates/sentinel-offsite` | Copies of the backups on a share (SMB) or in S3 storage (see `docs/dev/backups.md`) |
-| `crates/sentinel-backup` | Backups: encrypted file, backup key, which to keep, and `pg_dump`, the only program Sentinel may start (see `docs/dev/backups.md`) |
+| `crates/sentinel-backup` | Backups: encrypted file, backup key, which to keep, and `pg_dump`, the only program the server may start; the agent's updater runs the package manager (see `docs/dev/backups.md`) |
 | `crates/sentinel-agent` | Linux and Windows agent; footprint budget under 2 % CPU, 64 MB, ~10 MB binary |
 | `crates/sentinel-winapi` | Windows calls of the agent that have no safe wrapper; the only crate that may use `unsafe` (see `docs/dev/agent.md`) |
 | `web/` | React UI (see `docs/dev/web.md`); pages listed in `web/src/app/pages.ts`, kit in `web/src/ui` |
+| `web/site/` | The public website (GitHub Pages): home page and the wiki, made from `help/` (see `docs/dev/website.md`) |
 | `spikes/` | Throwaway experiments and their findings |
 | `docs/` | Plan and feature list (source of truth), phase plans in `docs/plans/`, page designs in `docs/mockups/`, developer notes in `docs/dev/` |
 

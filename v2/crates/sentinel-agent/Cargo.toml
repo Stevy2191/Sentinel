@@ -10,9 +10,33 @@ rust-version.workspace = true
 [dependencies]
 sentinel-core.workspace = true
 anyhow.workspace = true
+getrandom.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+toml = { version = "1", default-features = false, features = ["parse", "serde", "std"] }
+tracing.workspace = true
+# Without "env-filter", which brings a library for regular expressions along.
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std"] }
+zeroize.workspace = true
 
+# Requests: small, and without an async runtime. Certificates are checked
+# against those that the system trusts, so a company's own authority works.
+[target.'cfg(not(windows))'.dependencies]
+rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "std", "tls12"] }
+rustix = { version = "1", default-features = false, features = ["fs", "net", "process", "std", "time"] }
+signal-hook = { version = "0.4", default-features = false, features = ["iterator"] }
+ureq = { version = "3.6", default-features = false, features = ["platform-verifier", "rustls-no-provider"] }
+
+# Windows' own TLS: no C code to build, and the proxy that Windows is set to.
 [target.'cfg(windows)'.dependencies]
 sentinel-winapi.workspace = true
+ureq = { version = "3.6", default-features = false, features = ["native-tls-no-default", "win-system-proxy"] }
+winreg = "0.56"
+
+[dev-dependencies]
+tempfile = "3"
 
 [lints]
 workspace = true

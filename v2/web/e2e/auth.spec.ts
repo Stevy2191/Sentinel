@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { expect, test, type Page } from '@playwright/test'
-import { DEMO_FILE, SETUP_PORT, SETUP_STATE, setupCode, totp, type Demo } from './seed'
+import { DEMO_FILE, SETUP_PORT, SETUP_STATE, setupCode, sql, totp, type Demo } from './seed'
 
 test.use({ storageState: { cookies: [], origins: [] } })
 
@@ -251,19 +251,11 @@ test('first-run setup, passkeys and your profile', async ({ page, context, brows
   await page.getByLabel('Setup code').fill(code)
   await page.getByRole('button', { name: 'Next' }).click()
 
-  // Leaving halfway: signing in continues where it stopped.
-  await expect(page.getByRole('img', { name: 'QR code for your authenticator app' })).toBeVisible()
+  // Leaving halfway: signing in, with the password alone, continues where it stopped.
+  await expect(page.getByRole('heading', { name: 'Server basics' })).toBeVisible()
+  await context.clearCookies()
   await page.goto(base)
   await signIn(page, 'quiet-otter-maps-the-harbor-42')
-  await expect(page.getByRole('heading', { name: 'Set up your second step' })).toBeVisible()
-  await page.getByRole('radio', { name: 'Passkey' }).click()
-  await page.getByRole('button', { name: 'Create a passkey' }).click()
-  await expect(page.getByRole('list', { name: 'Recovery codes' }).getByRole('listitem')).toHaveCount(10)
-  const codes = await page.getByRole('list', { name: 'Recovery codes' }).getByRole('listitem').allInnerTexts()
-  await expect(page.getByRole('button', { name: 'Continue' })).toBeDisabled()
-  await page.getByLabel('I saved these codes').check()
-  await page.getByRole('button', { name: 'Continue' }).click()
-
   await expect(page).toHaveURL(`${base}/setup`)
   await expect(page.getByRole('heading', { name: 'Server basics' })).toBeVisible()
   await expect(page.getByLabel('Address')).toHaveValue(base)
@@ -289,6 +281,20 @@ test('first-run setup, passkeys and your profile', async ({ page, context, brows
   await expect(page.getByRole('navigation', { name: 'Pages', exact: true })).toBeVisible()
   await page.goto(`${base}/setup`)
   await expect(page).toHaveURL(`${base}/`)
+
+  // Nobody asks for a second step until there is one, however long ago the sign-in was.
+  await page.goto(`${base}/profile`)
+  await expect(page.getByText('Your password alone signs you in.')).toBeVisible()
+  sql("UPDATE sessions SET mfa_at = now() - interval '10 minutes'", join(dirname(fileURLToPath(import.meta.url)), SETUP_STATE))
+  await page.getByRole('button', { name: 'Add', exact: true }).click()
+  await page.getByRole('button', { name: 'Create a passkey' }).click()
+  const list = page.getByRole('dialog', { name: 'Recovery codes' }).getByRole('listitem')
+  await expect(list).toHaveCount(10)
+  const codes = await list.allInnerTexts()
+  await expect(page.getByRole('button', { name: 'Done' })).toBeDisabled()
+  await page.getByLabel('I saved these codes').check()
+  await page.getByRole('button', { name: 'Done' }).click()
+  await expect(page.getByText('Your password alone signs you in.')).toBeHidden()
 
   // Alone, a passkey is enough; after a password it is the second step.
   for (const withPassword of [false, true]) {
@@ -329,7 +335,8 @@ test('first-run setup, passkeys and your profile', async ({ page, context, brows
 
   await page.reload()
   const where = page.getByRole('list', { name: 'Where you are signed in' }).getByRole('listitem')
-  await expect(where).toHaveCount(2)
+  // This one, the laptop, and the one that left setup halfway.
+  await expect(where).toHaveCount(3)
   await page.getByRole('button', { name: 'Sign out others' }).click()
   await expect(where).toHaveCount(1)
   await laptop.reload()
@@ -345,16 +352,9 @@ test('first-run setup, passkeys and your profile', async ({ page, context, brows
   await expect(page.getByRole('button', { name: 'Replace' })).toBeVisible()
   await expect(page.getByText('9 left')).toBeVisible()
 
-  // Later on, Sentinel asks for the second step again first.
-  let asked = false
-  await page.route('**/api/v2/auth/mfa/recovery-codes', (r) => {
-    if (asked) return r.continue()
-    asked = true
-    return r.fulfill({ status: 403, json: { error: { code: 'mfa_step_up_required', message: 'Enter your code again.' } } })
-  })
+  // Later on, the sign-in still counts: nothing asks again.
+  sql("UPDATE sessions SET mfa_at = now() - interval '10 hours'", join(dirname(fileURLToPath(import.meta.url)), SETUP_STATE))
   await page.getByRole('button', { name: 'New codes' }).click()
-  const confirm = page.getByRole('dialog', { name: 'Confirm it’s you' })
-  await confirm.getByRole('button', { name: 'Use a passkey' }).click()
   await expect(page.getByRole('dialog', { name: 'New recovery codes' }).getByRole('listitem')).toHaveCount(10)
   await page.getByLabel('I saved these codes').check()
   await page.getByRole('button', { name: 'Done' }).click()
@@ -363,5 +363,16 @@ test('first-run setup, passkeys and your profile', async ({ page, context, brows
   await page.getByRole('button', { name: /^Remove / }).click()
   await page.getByRole('button', { name: 'Remove', exact: true }).click()
   await expect(page.getByRole('list', { name: 'Your passkeys' }).getByRole('listitem')).toHaveCount(0)
+
+  // Turned off again in Users and roles: the password is enough.
+  await page.goto(`${base}/admin/users`)
+  await page.getByRole('button', { name: 'Edit alex' }).click()
+  await page.getByLabel('Ask for a second step').uncheck()
+  await page.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByRole('cell', { name: 'Off', exact: true })).toBeVisible()
+  await context.clearCookies()
+  await page.goto(`${base}/login`)
+  await signIn(page, 'quiet-otter-maps-the-harbor-42')
+  await expect(page.getByRole('navigation', { name: 'Pages', exact: true })).toBeVisible()
   expect(errors).toEqual([])
 })

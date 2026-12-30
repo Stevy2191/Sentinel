@@ -23,7 +23,7 @@ it to the README's Screenshots table and delete the preview.
 ## Checks
 
 ```
-cd web && npx tsc --noEmit && npx eslint src build e2e --max-warnings 0 && npx vitest run
+cd web && npx tsc --noEmit && npx eslint src build e2e site --max-warnings 0 && npx vitest run
 npx vite build && npx playwright test     # starts demo.sh itself
 ```
 
@@ -120,19 +120,11 @@ good for the second step. An unfinished setup (`GET /setup` says
   `e2e/phone.spec.ts` checks every page in its list for this.
 - Scrollbars are styled once, in `src/theme/theme.css` (`--scroll`), for every
   box. Don't style them in a component.
-- Jokes go in `src/feedback/fun.ts` and respect `useFun()`.
-
-## Sensitive actions
-
-A request to an endpoint that takes `RecentMfa` goes through `useStepUp()`:
-
-```tsx
-const guard = useStepUp()
-useMutation({ mutationFn: () => guard(() => api('DELETE', `/auth/passkeys/${id}`)) })
-```
-
-When the server answers `mfa_step_up_required`, it asks for the second step
-(whichever the account has set up) in a dialog and sends the request again.
+- Jokes go in `src/feedback/fun.ts` and respect `useFun()`. A line for a page
+  goes in `PAGE_LINES` (by path; `PageHeader` shows it), one for an empty list
+  in the `joke` of `EmptyState`. Name each new kind in `help/easter-eggs.md`.
+  Articles in the group "Hidden" of `help/index.json` are found only by search,
+  and only with jokes on. The browser tests run with jokes off (`e2e/test.ts`).
 
 ## Search
 

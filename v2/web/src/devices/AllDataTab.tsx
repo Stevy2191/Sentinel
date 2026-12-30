@@ -26,7 +26,7 @@ const SHOW: Record<string, (f: Fact) => boolean> = {
 
 const groups = GROUP_TITLES.map((title) => ({ title, has: (f: Fact) => f.group === title }))
 
-/** Everything a device tells, and which of it is watched. */
+/** Everything a device or an agent tells, and which of it is watched. */
 export function AllDataTab({ host, name }: { host: number; name: string }) {
   const values = useDeviceValues(host)
   const offers = useOffers(host)
@@ -39,7 +39,7 @@ export function AllDataTab({ host, name }: { host: number; name: string }) {
   const decide = useDecide(host)
   const facts = useMemo(() => factsOf(values.data ?? [], offers.data?.offers ?? []), [values.data, offers.data])
   const failed = [values, offers].find((r) => r.isError && !r.data)
-  if (failed?.error) return <ErrorState error={failed.error} what="what the device tells" onRetry={() => void failed.refetch()} />
+  if (failed?.error) return <ErrorState error={failed.error} what="what it tells" onRetry={() => void failed.refetch()} />
 
   const run = (d: Decision) => decide.mutate(d, { onError: (e) => toast.push({ kind: 'error', title: 'Could not change that', detail: e.message }) })
   const typed = q.trim().toLowerCase()
@@ -103,7 +103,7 @@ export function AllDataTab({ host, name }: { host: number; name: string }) {
           groups={groups}
           rowKey={(f) => f.key}
           loading={values.isPending || offers.isPending}
-          empty={facts.length === 0 ? <EmptyState title="Nothing read yet">What the device tells shows a few minutes after it was added.</EmptyState> : <EmptyState title="No values match">Clear the search or choose something else to show.</EmptyState>}
+          empty={facts.length === 0 ? <EmptyState title="Nothing read yet">What it tells shows a few minutes after it was added.</EmptyState> : <EmptyState title="No values match">Clear the search or choose something else to show.</EmptyState>}
         />
       </div>
       {ignoring && <IgnoreDialog offers={ignoring} host={host} onClose={() => setIgnoring(null)} />}
@@ -166,7 +166,7 @@ interface ChangesProps {
 function Changes({ fresh, gone, host, mayEdit, busy, onWatch, onIgnore }: ChangesProps) {
   const [deleting, setDeleting] = useState<DeviceOffers['gone'][number] | null>(null)
   return (
-    <Card tight title="Changes on the device">
+    <Card tight title="What changed">
       <div className="md:max-h-48 space-y-3 overflow-auto text-sm">
         {fresh.length > 0 && (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">

@@ -50,6 +50,8 @@ also while you are typing in a form.
 
 ## Finding help
 
+**Help > About** shows [which Sentinel this is](about-sentinel.md), and where to report a problem.
+
 **Help > Help wiki** has every article, with search. Ask in your own words
 ("pause a host"); small typos are fine.
 

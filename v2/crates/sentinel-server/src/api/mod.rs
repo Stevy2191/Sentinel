@@ -8,7 +8,10 @@
 //!   `/api/v2/openapi.json` describes the whole API. A test checks that
 //!   every documented path is served.
 
+pub mod address_search;
 pub mod address_use;
+pub mod agent;
+pub mod agents;
 pub mod alerts;
 pub mod audit;
 pub mod auth;
@@ -41,6 +44,7 @@ pub mod latency;
 pub mod links;
 pub mod live;
 pub mod maps;
+pub mod media;
 pub mod mibs;
 pub mod microsoft;
 pub mod nagios;
@@ -50,6 +54,7 @@ pub mod on_call;
 pub mod outside;
 pub mod outside_routes;
 pub mod overview;
+pub mod own_credentials;
 pub mod parents;
 pub mod passkeys;
 pub mod ports;
@@ -61,6 +66,7 @@ pub mod request;
 pub mod retired;
 pub mod rules;
 pub mod security;
+pub mod server_page;
 pub mod services;
 pub mod settings;
 pub mod setup;
@@ -135,7 +141,7 @@ pub struct AppState {
 #[openapi(
     info(
         title = "Sentinel API",
-        description = "Sentinel 2 REST API. All errors use the ErrorBody shape.",
+        description = "Sentinel REST API. All errors use the ErrorBody shape.",
         license(name = "AGPL-3.0-only")
     ),
     paths(
@@ -157,7 +163,6 @@ pub struct AppState {
         microsoft::options,
         microsoft::setup,
         microsoft::sign_in,
-        microsoft::confirm,
         microsoft::test,
         microsoft::finish,
         microsoft::groups,
@@ -172,7 +177,6 @@ pub struct AppState {
         auth::mfa_verify,
         auth::mfa_authenticator_setup,
         auth::mfa_authenticator_confirm,
-        auth::mfa_step_up,
         auth::mfa_recovery_codes,
         profile::change_preferences,
         profile::sessions,
@@ -220,6 +224,7 @@ pub struct AppState {
         status::hosts,
         status::services,
         status::hosts_csv,
+        status::host_kinds,
         status::services_csv,
         status::host_graph,
         status::service_graph,
@@ -271,6 +276,9 @@ pub struct AppState {
         system::read,
         system::history,
         system::heartbeat,
+        system::about,
+        system::check_updates,
+        system::update_now,
         parents::place,
         parents::set_place,
         parents::list,
@@ -279,6 +287,8 @@ pub struct AppState {
         overview::read,
         surveillance::read,
         maps::list,
+        address_search::read,
+        address_search::find,
         site_map::places,
         site_map::read,
         maps::of_host,
@@ -301,6 +311,9 @@ pub struct AppState {
         services::set_dependencies,
         hosts::relatives,
         hosts::set_relatives,
+        hosts::around,
+        hosts::set_around,
+        hosts::relative_choices,
         alerts::my_media,
         alerts::add_my_media,
         alerts::change_my_media,
@@ -359,12 +372,24 @@ pub struct AppState {
         credentials::update,
         credentials::remove,
         credentials::test,
+        own_credentials::list,
+        own_credentials::create,
+        own_credentials::update,
+        own_credentials::remove,
+        own_credentials::test,
         devices::detect,
+        media::test,
+        devices::around,
+        media::of_host,
+        media::watching,
+        media::watched,
         devices::of_host,
         devices::inventory,
         offers::list,
         offers::decide,
         offers::changed,
+        offers::elsewhere,
+        offers::decide_on_several,
         ports::ports,
         ports::graph,
         ports::months,
@@ -378,6 +403,7 @@ pub struct AppState {
         find::list,
         find::details,
         ports::values,
+        server_page::server,
         webhooks::list,
         webhooks::read,
         webhooks::create,
@@ -399,6 +425,7 @@ pub struct AppState {
         found::add,
         found::ignore,
         found::restore,
+        found::remove,
         circuits::choices,
         discovery::policies,
         discovery::create_policy,
@@ -520,6 +547,17 @@ pub struct AppState {
         triggers::update,
         triggers::remove,
         push::ping,
+        agent::speak,
+        agents::list,
+        agents::approve,
+        agents::revoke,
+        agents::new_key,
+        agents::update,
+        agents::look,
+        agents::programs,
+        agents::tokens,
+        agents::create_token,
+        agents::revoke_token,
         setup::status,
         setup::account,
         setup::restore_start,
@@ -659,6 +697,10 @@ pub struct AppState {
         overview::Availability,
         overview::AvailabilityOf,
         maps::MapChoice,
+        address_search::AddressSearch,
+        address_search::AddressQuery,
+        crate::maps::search::Found,
+        crate::maps::search::Service,
         site_map::Places,
         site_map::SiteLink,
         site_map::SiteCircuit,
@@ -753,6 +795,7 @@ pub struct AppState {
         configs::DeviceKey,
         configs::HostConfig,
         configs::Asked,
+        configs::CopyAsk,
         configs::AcceptKey,
         configs::ConfigDiff,
         configs::ConfigText,
@@ -774,8 +817,24 @@ pub struct AppState {
         crate::credentials::Named,
         credentials::TestInput,
         credentials::TestReply,
+        own_credentials::OwnTest,
+        crate::own_credentials::OwnInput,
+        crate::own_credentials::OwnCredential,
         devices::DetectInput,
+        media::MediaTest,
+        media::MediaTestReply,
+        media::HostMedia,
+        media::Watching,
+        media::StreamView,
+        media::WatchHistory,
+        media::WatchedView,
         devices::DetectReply,
+        devices::AroundInput,
+        crate::connections::around::Around,
+        crate::connections::around::AroundRequest,
+        crate::connections::around::Near,
+        crate::connections::around::Placed,
+        crate::connections::around::Side,
         devices::Offer,
         devices::TriedCredential,
         devices::HostDevice,
@@ -790,7 +849,11 @@ pub struct AppState {
         offers::OfferKey,
         offers::OfferDecision,
         offers::ChangedDevice,
+        offers::SeveralDecision,
+        offers::OfferedElsewhere,
         ports::Port,
+        server_page::ServerView,
+        server_page::DiskView,
         ports::PortMonth,
         ports::PortMonths,
         ports::RoleRequest,
@@ -966,6 +1029,20 @@ pub struct AppState {
         crate::parents::RelativeView,
         crate::parents::RelativesRequest,
         push::PingAnswer,
+        agents::AgentView,
+        agents::AgentHost,
+        agents::AgentMatch,
+        agents::ApproveRequest,
+        agents::ApprovedView,
+        agents::UpdateRequest,
+        agents::LookRequest,
+        agents::LookView,
+        agents::RunningProgram,
+        agents::NewestFile,
+        agents::UpdatesView,
+        agents::InstallTokenView,
+        agents::InstallTokenRequest,
+        agents::NewInstallToken,
         crate::bulk::BulkEdit,
         crate::bulk::BulkResult,
         crate::bulk::HostChanges,
@@ -1069,6 +1146,7 @@ pub struct AppState {
         (name = "devices", description = "What a device is, read over SNMP"),
         (name = "tools", description = "Ping, path, DNS, port and certificate checks from the server, and what was run"),
         (name = "credentials", description = "Sign-ins for devices, and where they may be used"),
+        (name = "own credentials", description = "Sign-ins for devices that only the person who made them sees and uses"),
         (name = "webhooks", description = "Problems and changes sent to other systems"),
         (name = "time-periods", description = "Named hours, such as business hours"),
         (name = "user-groups", description = "People alerts go to together"),
@@ -1083,6 +1161,7 @@ pub struct AppState {
         (name = "on-call", description = "Who of a user group is on duty"),
         (name = "nagios", description = "Bring over a Nagios setup"),
         (name = "push", description = "Pings from cron jobs, backups and scripts to their push checks (no sign-in: the URL token is the credential)"),
+        (name = "agents", description = "Agents on servers: install tokens, approval and revoking"),
         (name = "setup", description = "First-run setup"),
         (name = "help", description = "Your own Help articles and their pictures"),
         (name = "pending changes", description = "Changes that wait to be looked at and activated together. Send `x-sentinel-review: 1` with a change of folders, rules, tag groups, host groups, time periods, alerting or several hosts at once to have it wait; the answer is then 202 with `{\"held\": id}`. An administrator can make all of them wait."),
@@ -1128,8 +1207,10 @@ pub fn routes() -> Router<AppState> {
         .merge(alerts::routes())
         .nest("/ticketing", tickets::routes())
         .merge(credentials::routes())
+        .merge(own_credentials::routes())
         .nest("/configs", configs::routes())
         .merge(devices::routes())
+        .merge(media::routes())
         .merge(circuits::routes())
         .merge(discovery::routes())
         .merge(auto_add::routes())
@@ -1167,6 +1248,8 @@ pub fn routes() -> Router<AppState> {
         .nest("/audit", audit::routes())
         .nest("/settings", settings::routes())
         .nest("/push", push::routes())
+        .merge(agent::routes())
+        .merge(agents::routes())
         .nest("/setup", setup::routes())
         .nest("/live", live::routes())
         .nest("/nagios", nagios::routes())
@@ -1195,6 +1278,8 @@ pub fn app(state: AppState) -> Router {
     Router::new()
         // Liveness for container health checks: no database, always fast.
         .route("/health", get(liveness))
+        .route("/install.sh", get(crate::agents::install::linux))
+        .route("/install.ps1", get(crate::agents::install::windows))
         .nest("/api/v2", routes())
         .fallback(crate::web::serve)
         .layer(middleware::from_fn_with_state(

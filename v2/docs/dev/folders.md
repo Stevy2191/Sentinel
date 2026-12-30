@@ -64,6 +64,24 @@ takes the caller's `Scope`: out-of-scope folders are 404, scope roots cannot
 be moved or deleted by that user, and folders in anyone's scope cannot be
 deleted (409). See `roles.md`.
 
+## Finding an address
+
+`GET /maps/address-search` says who is asked (`maps.search`), `POST` with `{address}` returns at
+most 5 places. Code: `maps/search.rs`, `api/address_search.rs`; the field is `folders/AddressField.tsx`.
+
+- **Why OpenStreetMap (Nominatim):** Google's
+  [terms](https://developers.google.com/maps/documentation/geocoding/policies) want coordinates deleted
+  after 30 days and shown only on a Google map, and it needs a key and a billing account.
+- **The rules of the public server**
+  ([policy](https://operations.osmfoundation.org/policies/nominatim/)): no search while typing, one request
+  per second for the whole application, answers cached, a `User-Agent` of our own, credit shown, and
+  users can switch to another server without an update (`maps.search_url`). `search.rs` holds one
+  lock during a request and keeps 100 answers for a day. Never call it from a job or in a loop.
+- **The server asks**, over `Outbound`, not the browser, so the CSP stays as it is.
+- An American address is written as on a letter; elsewhere the place in full is used, as the
+  order differs by country. Without a house number in the answer, what was typed stays.
+- No test calls the real server.
+
 ## The page
 
 `web/src/pages/Folders.tsx` with its parts in `web/src/folders/`:

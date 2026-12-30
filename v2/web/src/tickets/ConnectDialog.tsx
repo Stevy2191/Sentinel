@@ -2,7 +2,6 @@ import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api/client'
 import { fieldError } from '../api/field-error'
-import { useStepUp } from '../auth/step-up'
 import { FormError } from '../feedback/FormError'
 import { Button, Modal, PasswordInput, Select, TextInput, useToast } from '../ui'
 import { DATA_CENTERS, DESK, type Desk } from './desk'
@@ -11,13 +10,12 @@ import { DATA_CENTERS, DESK, type Desk } from './desk'
 export function ConnectDialog({ desk, onClose }: { desk: Desk; onClose: () => void }) {
   const client = useQueryClient()
   const toast = useToast()
-  const guard = useStepUp()
   const [center, setCenter] = useState(desk.data_center ?? 'us')
   const [id, setId] = useState(desk.client_id ?? '')
   const [secret, setSecret] = useState('')
   const [code, setCode] = useState('')
   const save = useMutation({
-    mutationFn: () => guard(() => api<Desk>('POST', '/ticketing/connect', { data_center: center, client_id: id.trim(), client_secret: secret.trim(), code: code.trim() })),
+    mutationFn: () => api<Desk>('POST', '/ticketing/connect', { data_center: center, client_id: id.trim(), client_secret: secret.trim(), code: code.trim() }),
     onSuccess: async () => {
       toast.push({ kind: 'success', title: 'Zoho Desk is connected' })
       await client.invalidateQueries({ queryKey: DESK })

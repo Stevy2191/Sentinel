@@ -3,7 +3,6 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api/client'
 import { fieldError } from '../api/field-error'
 import { PAGES } from '../app/pages'
-import { useStepUp } from '../auth/step-up'
 import { FormError } from '../feedback/FormError'
 import { Button, Modal, Select, TextInput } from '../ui'
 import type { Grant, HostGroup, Permission, Role } from './access'
@@ -20,7 +19,6 @@ interface RoleDialogProps {
 /** A new role, or changes to one. Of a built-in role, only the start page. */
 export function RoleDialog({ role, permissions, groups, onClose, onDelete }: RoleDialogProps) {
   const client = useQueryClient()
-  const guard = useStepUp()
   const [name, setName] = useState(role?.name ?? '')
   const [description, setDescription] = useState(role?.description ?? '')
   const [grants, setGrants] = useState(() => (role && role.grants.length > 0 ? role.grants : [{ permissions: [], everywhere: true, host_groups: [] }]).map((g, row) => ({ ...g, row })))
@@ -35,7 +33,7 @@ export function RoleDialog({ role, permissions, groups, onClose, onDelete }: Rol
   const save = useMutation({
     mutationFn: () => {
       const body = { name, description, grants: given, start_page: opens || null }
-      return guard(() => (role ? api('PUT', `/roles/${role.id}`, body) : api('POST', '/roles', body)))
+      return role ? api('PUT', `/roles/${role.id}`, body) : api('POST', '/roles', body)
     },
     onSuccess: async () => {
       await client.invalidateQueries()
@@ -181,9 +179,8 @@ function GrantFields({ title, grant, permissions, groups, onChange, onRemove }: 
 
 export function DeleteRole({ role, onClose }: { role: Role; onClose: () => void }) {
   const client = useQueryClient()
-  const guard = useStepUp()
   const remove = useMutation({
-    mutationFn: () => guard(() => api('DELETE', `/roles/${role.id}`)),
+    mutationFn: () => api('DELETE', `/roles/${role.id}`),
     onSuccess: async () => {
       await client.invalidateQueries({ queryKey: ['roles'] })
       onClose()

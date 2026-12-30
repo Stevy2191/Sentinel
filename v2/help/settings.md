@@ -2,8 +2,7 @@
 
 **Admin > Settings** has everything about the server itself on one page.
 Change what you need and choose **Save** at the top; either everything is
-saved or, if a value is wrong, nothing. Saving asks for your second step
-if you have not used it in the last few minutes. Changes work at once,
+saved or, if a value is wrong, nothing. Changes work at once,
 without a restart.
 
 It needs the **Manage settings** permission. The mail server and the
@@ -64,6 +63,11 @@ Named hours that alerts use, such as Business hours. See
 The theme and jokes for everyone who has not picked their own in
 [Your profile](your-profile.md).
 
+**Jokes in alerts** puts one funny line at the end of alerts about a new problem and one
+that is over, after all the facts: "Somewhere a fan is giving everything it has." It is off
+until you turn it on. A Disaster never has one, and neither do text messages, webhooks,
+tickets and reports.
+
 **Living eye** lets the eye on the sign-in page burn, look around and
 react as people sign in: it shuts while a password is typed, for example,
 and turns red when it is wrong. The small
@@ -76,6 +80,9 @@ from **Jokes**, so you can have either without the other.
 What the map under **Visualize > Maps** stands on: nothing, streets from
 OpenStreetMap, or your own map server. Only an Administrator can change it, because
 that server then sees who looks at which place. See [Maps](maps.md).
+
+**Address search** is who finds the position of a site's address: OpenStreetMap, your own
+search server, or nobody. See [Search for an address](maps.md#search-for-an-address).
 
 ## Advanced
 

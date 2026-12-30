@@ -1,0 +1,35 @@
+# Which updates wait on this host, for the agent. A service of its own, because
+# a package manager needs more memory than the agent may use.
+[Unit]
+Description=Sentinel agent: which updates wait
+Documentation=https://github.com/Stevy2191/Sentinel
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/sentinel-agent look-for-updates
+User=sentinel-agent
+StateDirectory=sentinel-agent-packages
+StateDirectoryMode=0700
+UMask=0077
+TimeoutStartSec=5min
+Nice=19
+CPUWeight=10
+IOSchedulingClass=idle
+MemoryMax=768M
+
+# It installs nothing: it has no rights and no network. Only on Arch, place.sh
+# gives it the network, to download package lists of its own.
+PrivateNetwork=yes
+InaccessiblePaths=-/var/lib/sentinel-agent
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native

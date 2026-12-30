@@ -7,29 +7,36 @@
 // - eye-fire.webp:  the fire, FRAMES pictures under each other that loop
 // - eye-iris.webp:  the iris and pupil, which move on their own
 //
+// With --site it draws the larger fire and iris of the public website into
+// site/img instead (docs/dev/website.md).
+//
 // The boxes below are in the drawing's units (512 x 512); WatchingEye's
 // styles in src/auth/watching-eye.css use the same numbers.
 import { readFile, writeFile } from 'node:fs/promises'
 import { chromium } from '@playwright/test'
 
-const FRAMES = 30
-const FIRE = { x: 72, y: 40, w: 368, h: 272 }
+const SITE = process.argv.includes('--site')
+const FRAMES = SITE ? 20 : 30
+// The website's fire is wider, so that no flame is cut off, and has no halo.
+const FIRE = SITE ? { x: 40, y: 40, w: 432, h: 272 } : { x: 72, y: 40, w: 368, h: 272 }
+const SCALE = SITE ? 3 : 1
 const IRIS = { x: 192, y: 136, w: 128, h: 128 }
 
 const root = new URL('../', import.meta.url)
 const master = await readFile(new URL('../docs/assets/sentinel-logo.svg', root), 'utf8')
 const browser = await chromium.launch({ executablePath: process.env.SENTINEL_E2E_CHROMIUM || undefined })
 const page = await browser.newPage()
-const pictures = await page.evaluate(draw, { master, FRAMES, FIRE, IRIS })
+const pictures = await page.evaluate(draw, { master, FRAMES, FIRE, IRIS, SITE, SCALE })
 await browser.close()
 for (const [name, url] of Object.entries(pictures)) {
+  if (SITE && name === 'eye-tower') continue
   const bytes = Buffer.from(url.split(',')[1], 'base64')
-  await writeFile(new URL(`public/${name}.webp`, root), bytes)
+  await writeFile(new URL(SITE ? `site/img/${name.slice(4)}.webp` : `public/${name}.webp`, root), bytes)
   console.log(`${name}.webp ${Math.round(bytes.length / 1024)} KB`)
 }
 
 /** Runs in the browser. */
-async function draw({ master, FRAMES, FIRE, IRIS }) {
+async function draw({ master, FRAMES, FIRE, IRIS, SITE, SCALE }) {
   /** The drawing with some parts taken out, `scale` pixels per unit. */
   async function render(change, box, scale) {
     const doc = new DOMParser().parseFromString(master, 'image/svg+xml')
@@ -54,7 +61,7 @@ async function draw({ master, FRAMES, FIRE, IRIS }) {
 
   const tower = await render(({ eye }) => eye.remove(), { x: 0, y: 0, w: 512, h: 512 }, 0.5)
   // The embers are the last circles; the page has its own, which rise.
-  const iris = await render(only(({ rest }) => rest.slice(0, -14)), IRIS, 1)
+  const iris = await render(only(({ rest }) => rest.slice(0, -14)), IRIS, SCALE)
   const halo = await render(only((p) => [p.halo]), FIRE, 0.5)
   const still = await render(only((p) => (p.fire.removeAttribute('filter'), [p.fire])), FIRE, 2)
 
@@ -77,7 +84,7 @@ async function draw({ master, FRAMES, FIRE, IRIS }) {
 
   const source = still.getContext('2d').getImageData(0, 0, still.width, still.height)
   const [cx, cy] = [(256 - FIRE.x) * 2, (200 - FIRE.y) * 2]
-  const [width, height] = [FIRE.w / 2, FIRE.h / 2]
+  const [width, height] = [(FIRE.w * SCALE) / 2, (FIRE.h * SCALE) / 2]
   const strip = Object.assign(document.createElement('canvas'), { width, height: height * FRAMES })
   const out = strip.getContext('2d')
   out.imageSmoothingQuality = 'high'
@@ -104,17 +111,17 @@ async function draw({ master, FRAMES, FIRE, IRIS }) {
       }
     big.getContext('2d').putImageData(moved, 0, 0)
     out.globalAlpha = 0.85 + 0.15 * noise(0, 0, t * 5, 64, 5, 6)
-    out.drawImage(halo, 0, frame * height)
+    if (!SITE) out.drawImage(halo, 0, frame * height)
     out.globalAlpha = 1
     out.drawImage(big, 0, frame * height, width, height)
     // A hot, soft middle: it shows when the iris looks aside or shuts.
-    const [mx, my] = [cx / 4, frame * height + cy / 4]
-    const core = out.createRadialGradient(mx, my, 0, mx, my, 27)
+    const [mx, my] = [(cx * SCALE) / 4, frame * height + (cy * SCALE) / 4]
+    const core = out.createRadialGradient(mx, my, 0, mx, my, 27 * SCALE)
     core.addColorStop(0, 'rgb(255 244 180)')
     core.addColorStop(0.45, 'rgb(254 214 92 / 0.9)')
     core.addColorStop(1, 'rgb(251 170 36 / 0)')
     out.fillStyle = core
-    out.fillRect(mx - 27, my - 27, 54, 54)
+    out.fillRect(mx - 27 * SCALE, my - 27 * SCALE, 54 * SCALE, 54 * SCALE)
   }
   return {
     'eye-tower': tower.toDataURL('image/webp', 0.9),

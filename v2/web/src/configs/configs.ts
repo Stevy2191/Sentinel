@@ -1,5 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api/client'
+import { useMeetDevice } from '../own-credentials/meet-device'
 import type { PageOf } from '../status/types'
 
 /** How the nightly copy of a device is doing. */
@@ -138,11 +139,12 @@ export const useChanges = (offset: number) =>
 
 export const useRules = () => useQuery({ queryKey: ['configs', 'rules'], queryFn: ({ signal }) => api<Rule[]>('GET', '/configs/rules', undefined, signal) })
 
-/** Copies one device now, or all of them. */
+/** Copies one device now, also with one of your own credentials, or all of them. */
 export function useCopyNow(host?: number) {
   const client = useQueryClient()
+  const meet = useMeetDevice()
   return useMutation({
-    mutationFn: () => api('POST', host === undefined ? '/configs/copy' : `/hosts/${host}/config/copy`),
+    mutationFn: (own_credential?: number) => (own_credential === undefined ? api('POST', host === undefined ? '/configs/copy' : `/hosts/${host}/config/copy`) : meet((device_key) => api('POST', `/hosts/${host}/config/copy`, { own_credential, device_key }))),
     onSuccess: () => client.invalidateQueries({ queryKey: ['configs'] }),
   })
 }

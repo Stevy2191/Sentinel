@@ -145,6 +145,13 @@ async fn main() -> anyhow::Result<()> {
             snmp.clone(),
         )),
     );
+    probes.collect(
+        sentinel_server::scheduler::ProbeKind::Media,
+        Arc::new(sentinel_server::media::MediaCollector::new(
+            store.clone(),
+            settings.key_ring(),
+        )),
+    );
     // "Back up now" works without checks too, as the network tools do.
     sentinel_server::configs::spawn(store.clone(), settings.key_ring(), !config.checks);
     let checks = if config.checks {
@@ -182,7 +189,8 @@ async fn main() -> anyhow::Result<()> {
         );
         sentinel_server::tickets::work::spawn(store.clone(), settings.clone(), outbound.clone());
         sentinel_server::webhooks::spawn(store.clone(), settings.clone(), outbound.clone());
-        sentinel_server::heartbeat::spawn(settings.clone(), s.clone(), outbound);
+        sentinel_server::heartbeat::spawn(settings.clone(), s.clone(), outbound.clone());
+        sentinel_server::updates::spawn(settings.clone(), outbound);
         sentinel_server::health::spawn_sampler(store.clone(), s.clone(), push.ingest.clone());
     }
     sentinel_server::versions::spawn(store.clone());
@@ -199,6 +207,7 @@ async fn main() -> anyhow::Result<()> {
     let fast = checks
         .is_some()
         .then(|| sentinel_server::maps::fast::Fast::new(store.clone(), settings.clone(), snmp.clone()));
+    let calls = push.calls.clone();
     let state = AppState {
         accounts,
         store,
@@ -242,7 +251,8 @@ async fn main() -> anyhow::Result<()> {
                 tokio::time::sleep(std::time::Duration::from_secs(2)).await;
             }
         }
-        // Open streams would keep the server from stopping.
+        // Open streams and waiting agents would keep the server from stopping.
+        calls.close();
         live.send(sentinel_server::live::Change::Closing);
     })
     .await

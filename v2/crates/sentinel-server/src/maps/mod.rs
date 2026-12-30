@@ -5,6 +5,7 @@
 pub mod fast;
 pub mod hand;
 pub mod routing;
+pub mod search;
 pub mod tiles;
 pub mod tunnels;
 

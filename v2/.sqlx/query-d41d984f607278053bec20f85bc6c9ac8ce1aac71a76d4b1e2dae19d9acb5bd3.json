@@ -1,0 +1,38 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO tool_runs (tool, user_id, user_name, target, address, host_id, options,\n                                ran_from, from_host_id, from_name, from_address, own_sign_in)\n         VALUES ($1, $2, $3, $4, $5::TEXT::INET, $6, $7,\n                 CASE WHEN $9::TEXT IS NULL THEN 'server' ELSE 'device' END, $8, $9, $10::TEXT::INET, $11) RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "tool_runs",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8",
+        "Text",
+        "Text",
+        "Text",
+        "Int8",
+        "Jsonb",
+        "Int8",
+        "Text",
+        "Text",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "d41d984f607278053bec20f85bc6c9ac8ce1aac71a76d4b1e2dae19d9acb5bd3"
+}

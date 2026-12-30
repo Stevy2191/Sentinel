@@ -3,7 +3,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api/client'
 import { fieldError } from '../api/field-error'
 import { ME_KEY } from '../api/query-client'
-import { useStepUp } from '../auth/step-up'
 
 export interface ServerSetting {
   key: string
@@ -58,11 +57,10 @@ export interface SettingsForm {
 /** The form behind a page of settings: one Save for all of it. */
 export function useSettingsForm(settings: ServerSetting[]) {
   const client = useQueryClient()
-  const guard = useStepUp()
   const [edits, setEdits] = useState<Edits>({})
   const changes = toChanges(settings, edits)
   const save = useMutation({
-    mutationFn: () => guard(() => api<ServerSetting[]>('PUT', '/settings', { changes })),
+    mutationFn: () => api<ServerSetting[]>('PUT', '/settings', { changes }),
     onSuccess: async (now) => {
       client.setQueryData(KEY, now)
       setEdits({})

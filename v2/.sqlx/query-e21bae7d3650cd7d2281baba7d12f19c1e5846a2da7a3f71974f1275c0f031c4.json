@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT instance FROM device_offers\n         WHERE host_id = $1 AND kind = $2 AND metric = $3 AND ignored_at IS NOT NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "instance",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "device_offers",
+            "name": "instance"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "e21bae7d3650cd7d2281baba7d12f19c1e5846a2da7a3f71974f1275c0f031c4"
+}

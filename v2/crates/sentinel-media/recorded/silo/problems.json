@@ -1,0 +1,33 @@
+{
+  "from": "2026-12-23T00:00:00.000Z",
+  "to": "2026-12-29T01:37:48.774Z",
+  "tz": "UTC",
+  "coverage": {
+    "sessions": 0,
+    "reporting_sessions": 0,
+    "pictured_sessions": 0,
+    "unreported_sessions": 0,
+    "unverified_web_sessions": 0,
+    "reports_since": null,
+    "refusals_since": "2026-09-30T01:37:48.774Z"
+  },
+  "totals": {
+    "problems": 0,
+    "failed_starts": 0,
+    "refused_starts": {
+      "fault": 0,
+      "not_supported": 0,
+      "policy": 0
+    },
+    "heavy_buffering": 0,
+    "ended_before_picture": 0
+  },
+  "not_supported_reasons": [],
+  "group_by": "client",
+  "groups": [],
+  "groups_truncated": false,
+  "problems": [],
+  "problems_truncated": false,
+  "refusals": [],
+  "refusals_truncated": false
+}

@@ -110,7 +110,7 @@ pub(crate) fn text(params: &Value, key: &str, max: usize, errors: &mut ParamErro
     }
 }
 
-fn flag(params: &Value, key: &str, default: bool, errors: &mut ParamErrors) -> bool {
+pub(crate) fn flag(params: &Value, key: &str, default: bool, errors: &mut ParamErrors) -> bool {
     match params.get(key) {
         None | Some(Value::Null) => default,
         Some(Value::Bool(b)) => *b,
@@ -1305,11 +1305,25 @@ pub fn secret_context(service_id: i64, field: &str) -> String {
 }
 
 /// Opens one of a check's sealed secrets.
-fn open_secret(keys: Option<&KeyRing>, spec: &CheckSpec, field: &str) -> Result<Zeroizing<String>, String> {
+pub(crate) fn open_secret(
+    keys: Option<&KeyRing>,
+    spec: &CheckSpec,
+    field: &str,
+) -> Result<Zeroizing<String>, String> {
     let CheckId::Service(id) = spec.id else {
         return Err("Host checks have no secrets.".to_owned());
     };
-    let Some(sealed) = spec.secrets.get(field).and_then(Value::as_str) else {
+    open_secret_of(keys, id, &spec.secrets, field)
+}
+
+/// A sealed secret of a service.
+pub(crate) fn open_secret_of(
+    keys: Option<&KeyRing>,
+    id: i64,
+    secrets: &Value,
+    field: &str,
+) -> Result<Zeroizing<String>, String> {
+    let Some(sealed) = secrets.get(field).and_then(Value::as_str) else {
         return Err(format!("The {} is not set.", secret_label(field)));
     };
     let keys = keys.ok_or_else(|| "Secrets can't be opened here.".to_owned())?;
@@ -2131,6 +2145,7 @@ pub fn check_params(kind: ProbeKind, params: &Value) -> Result<(), ParamErrors> 
         ProbeKind::Dns => DnsParams::parse(params).map(|_| ()),
         ProbeKind::Domain => DomainParams::parse(params).map(|_| ()),
         ProbeKind::Snmp => crate::devices::check_params(params),
+        ProbeKind::Media => crate::media::check_params(params),
         ProbeKind::Date => DateParams::parse(params).map(|_| ()),
         ProbeKind::Latency => LatencyParams::parse(params).map(|_| ()),
         ProbeKind::Vendor => crate::outside::check::VendorParams::parse(params).map(|_| ()),

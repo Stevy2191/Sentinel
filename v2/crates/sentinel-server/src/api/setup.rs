@@ -1,6 +1,6 @@
 //! `/api/v2/setup`: first-run setup. Creating the first admin needs no
 //! session but the setup code from the server's log; the optional steps
-//! need that admin, fully signed in (second step set up). Developer
+//! need that admin, signed in. Developer
 //! notes: `v2/docs/dev/first-run-setup.md`.
 
 use axum::extract::{Path, Query, Request, State};
@@ -108,13 +108,13 @@ pub async fn status(State(state): State<AppState>) -> Result<Json<SetupView>, Ap
     Ok(Json(SetupView { step }))
 }
 
-/// Creates the first admin and starts a session in which they set up the
-/// second step (authenticator app or passkey, with recovery codes).
+/// Creates the first admin and signs them in. This account needs only its
+/// password; a second step can be turned on later.
 #[utoipa::path(
     post, path = "/api/v2/setup/account", tag = "setup",
     request_body = AccountRequest,
     responses(
-        (status = 201, description = "Created; a cookie for setting up the second step is set", body = SignInView),
+        (status = 201, description = "Created and signed in; a cookie is set", body = SignInView),
         (status = 409, description = "Already set up", body = super::ErrorBody),
         (status = 422, description = "Wrong setup code (`fields.code`) or a field is wrong", body = super::ErrorBody),
     )
@@ -140,12 +140,12 @@ pub async fn account(
         .await
         .map_err(setup_error)?;
     let agent = headers.get(USER_AGENT).and_then(|v| v.to_str().ok());
-    let cookie = start_session(&state, &user, &client, agent, Stage::MfaPending).await?;
+    let cookie = start_session(&state, &user, &client, agent, Stage::Full).await?;
     let mut res = (
         StatusCode::CREATED,
         Json(SignInView {
             user: (&user).into(),
-            next: NextStep::MfaSetup,
+            next: NextStep::Done,
             second_steps: SecondSteps {
                 authenticator: false,
                 passkey: false,

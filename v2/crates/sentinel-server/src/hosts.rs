@@ -98,6 +98,22 @@ impl HostKind {
     }
 }
 
+/// What a host of this kind is called in a list, where it has no Role.
+pub(crate) fn kind_name(kind: &str) -> &'static str {
+    match HostKind::parse(kind) {
+        HostKind::Device => "Device",
+        HostKind::Network => "Network device",
+        HostKind::Ups => "UPS",
+        HostKind::Printer => "Printer",
+        HostKind::Website => "Website",
+        HostKind::Domain => "Domain name",
+        HostKind::Certificate => "Certificate",
+        HostKind::Port => "Port",
+        HostKind::Dns => "DNS record",
+        HostKind::Job => "Job",
+    }
+}
+
 /// How Sentinel decides a host is up.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]

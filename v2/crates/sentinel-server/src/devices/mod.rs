@@ -23,6 +23,7 @@ pub mod ports;
 pub mod printer;
 pub mod profiles;
 pub mod qos;
+pub(crate) mod remember;
 pub mod roles;
 pub mod single;
 pub mod tables;
@@ -32,23 +33,20 @@ pub mod tunnels;
 pub mod uptime;
 pub mod values;
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use sentinel_profiles::format::{Limits, Recommend, State};
+use sentinel_profiles::format::{Limits, State};
 use sentinel_profiles::library::GENERIC;
 use sentinel_snmp::{self as snmp, Device, Hello, Login, Snmp, SnmpError};
-use sentinel_state::threshold::Memory;
-use sentinel_state::{ServiceState, Timestamp};
+use sentinel_state::ServiceState;
 use sentinel_store::audit::{Actor, Origin};
 use sentinel_store::metrics::Kind;
 use sentinel_store::snmp_devices::Uptime;
-use sentinel_store::{
-    Store, StoreError, credentials as saved, device_offers, interfaces, problems, snmp_devices,
-};
+use sentinel_store::{Store, StoreError, credentials as saved, device_offers, interfaces, snmp_devices};
 use serde_json::{Value, json};
 
 use crate::folders::resolve::InheritedDef;
@@ -62,6 +60,7 @@ use health::{Health, Sample};
 use port_check::{METRICS, PortNow};
 use port_extras::Extras;
 use port_poll::{Asked, Polled, Ports};
+use remember::{Offered, Remembered, SURE};
 use trend::{Graph, Past};
 use values::{Reading, Values};
 
@@ -99,17 +98,8 @@ const TABLES_AT_ONCE: usize = 8;
 /// One without such tables is asked again after so many full reads.
 const NO_TABLES: u32 = 12;
 
-/// Something is gone when so many polls in a row did not find it, though
-/// everything was read. What a device offers is another after as many.
-const SURE: u32 = 3;
-/// How many of those that are gone are named.
-const NAMED: usize = 5;
-
 /// How much of what is written on a port goes into the name of its check.
 const MOST_SAID: usize = 64;
-
-/// Longer than any level waits, in seconds.
-const LONG_AGO: i64 = 2 * 86_400;
 
 /// The check that says how often a device is asked, for all of them.
 pub const ASKED: Check<'static> = Check {
@@ -158,6 +148,16 @@ pub fn check_params(params: &Value) -> Result<(), ParamErrors> {
             "Choose what to read.".to_owned(),
         )]))
     }
+}
+
+/// The same for one that has to be about something's health.
+pub fn check_health(params: &Value) -> Result<(), ParamErrors> {
+    let of = if part(params) == HEALTH {
+        params
+    } else {
+        &Value::Null
+    };
+    check_params(of)
 }
 
 /// Checks levels that a check has of its own.
@@ -247,6 +247,11 @@ pub fn levels(eval: &Evaluator, host: i64, check: Check<'_>, params: &Value) -> 
         .collect()
 }
 
+/// The settings of a check of something's health.
+pub fn health_params(metric: &str, instance: &str) -> Value {
+    json!({"part": HEALTH, "metric": metric, "instance": instance})
+}
+
 /// The levels that a profile has for a metric, and its name.
 pub fn profile_levels(profile: Option<&str>, metric: &str) -> Option<(String, Limits)> {
     let library = profiles::current();
@@ -294,7 +299,7 @@ struct Shared {
     /// Checks that got another name, by the one they had, until the
     /// scheduler knows.
     renamed: Mutex<HashMap<i64, HashMap<String, String>>>,
-    offered: Mutex<HashMap<i64, Offers>>,
+    offered: Offered,
     /// Held while the tables of a device are read, with how many full reads
     /// to leave out, as it has none.
     tables: Mutex<HashMap<i64, Arc<tokio::sync::Mutex<u32>>>>,
@@ -302,43 +307,6 @@ struct Shared {
     /// The profiles that all of this was worked out with
     /// ([`profiles::generation`]).
     generation: AtomicU64,
-}
-
-/// What is remembered of the checks of a device, by their names.
-#[derive(Debug, Default)]
-struct Remembered {
-    /// For their levels.
-    levels: HashMap<String, Memory>,
-    /// How many polls in a row did not find what they look at.
-    missing: HashMap<String, u32>,
-    /// What was before, for those that compare with it.
-    past: HashMap<String, Past>,
-}
-
-impl Remembered {
-    /// The same for a check that is called otherwise now.
-    fn rename(&mut self, old: &str, new: &str) {
-        let of = |key: &str| port_check::owner(key) == old;
-        for key in self.levels.keys().filter(|k| of(k)).cloned().collect::<Vec<_>>() {
-            if let Some(m) = self.levels.remove(&key) {
-                self.levels.insert(key.replacen(old, new, 1), m);
-            }
-        }
-        if let Some(n) = self.missing.remove(old) {
-            self.missing.insert(new.to_owned(), n);
-        }
-        if let Some(p) = self.past.remove(old) {
-            self.past.insert(new.to_owned(), p);
-        }
-    }
-}
-
-/// What a device offers, as it was written down.
-#[derive(Debug, Default)]
-struct Offers {
-    there: BTreeSet<device_offers::Key>,
-    /// What it offers since a few polls, and how many.
-    other: Option<(BTreeSet<device_offers::Key>, u32)>,
 }
 
 /// Reads devices over SNMP.
@@ -362,7 +330,7 @@ impl SnmpCollector {
             counters: Mutex::default(),
             checks: Mutex::default(),
             renamed: Mutex::default(),
-            offered: Mutex::default(),
+            offered: Offered::new(device_offers::SNMP),
             tables: Mutex::default(),
             tables_turn: Arc::new(tokio::sync::Semaphore::new(TABLES_AT_ONCE)),
             generation: AtomicU64::new(profiles::generation()),
@@ -495,7 +463,7 @@ impl Shared {
         self.recall(spec.host_id, at).await;
         self.usual(spec.host_id, &device, &samples).await;
         self.before(spec.host_id, &device, &samples, &ports, at).await;
-        let findings = {
+        let mut findings = {
             let mut checks = lock(&self.checks);
             let mem = checks.entry(spec.host_id).or_default();
             let there = |name: &str| device.checks.iter().any(|c| c.name == name);
@@ -511,6 +479,20 @@ impl Shared {
             };
             judge(&device, opened, &read, at, mem)
         };
+        let restart = |name: &str| {
+            device
+                .checks
+                .iter()
+                .any(|c| c.name == name && part(&c.params) == RESTART)
+        };
+        let again = findings
+            .iter_mut()
+            .find(|f| f.verdict == Verdict::Service(ServiceState::Warning) && restart(&f.service));
+        if let Some(f) = again
+            && self.is_server(spec.host_id).await
+        {
+            f.verdict = Verdict::Notice;
+        }
         let results = findings
             .into_iter()
             .map(|f| CheckResult {
@@ -525,6 +507,22 @@ impl Shared {
             .chain(values::graphs(spec.host_id, at, &readings))
             .collect();
         Collected { ok, results }
+    }
+
+    /// Whether an agent runs on it. Servers start again for updates all the
+    /// time, and a network device does not.
+    async fn is_server(&self, host: i64) -> bool {
+        let asked = async {
+            let mut conn = self.store.pool().acquire().await?;
+            sentinel_store::agents::last_heard(&mut conn, host).await
+        };
+        match asked.await {
+            Ok(agent) => agent.is_some(),
+            Err(e) => {
+                tracing::warn!(error = %e, host_id = host, "looking for the agent of a device failed");
+                false
+            }
+        }
     }
 
     /// What it means when something is not listed any more, by metric.
@@ -641,91 +639,23 @@ impl Shared {
         if lock(&self.checks).contains_key(&host) {
             return;
         }
-        let kept = async {
-            let mut conn = self.store.pool().acquire().await?;
-            let gone = device_offers::gone(&mut conn, host).await?;
-            Ok::<_, StoreError>((problems::troubled(&mut conn, host).await?, gone))
-        };
-        let (kept, gone) = match kept.await {
-            Ok(kept) => kept,
-            Err(e) => {
-                tracing::warn!(error = %e, host_id = host, "reading how checks were failed");
-                return;
+        match Remembered::read(&self.store, host, at).await {
+            Ok(remembered) => {
+                lock(&self.checks).entry(host).or_insert(remembered);
             }
-        };
-        let state = |word: &str| match word {
-            "WARNING" => Some(ServiceState::Warning),
-            "CRITICAL" => Some(ServiceState::Critical),
-            _ => None,
-        };
-        let memory = kept.into_iter().filter_map(|(name, word)| {
-            let memory = Memory {
-                level_state: Some(state(&word)?),
-                breach_since: Some(Timestamp(at - LONG_AGO)),
-                ..Memory::default()
-            };
-            Some((name, memory))
-        });
-        let remembered = Remembered {
-            levels: memory.collect(),
-            missing: gone.into_iter().map(|g| (g.name, SURE)).collect(),
-            past: HashMap::new(),
-        };
-        lock(&self.checks).entry(host).or_insert(remembered);
+            Err(e) => tracing::warn!(error = %e, host_id = host, "reading how checks were failed"),
+        }
     }
 
-    /// Writes down what the device offers, when that is another thing for a
-    /// few polls: one answer without a part says little.
+    /// Writes down what the device offers, when that changed.
     async fn offer(&self, host: i64, samples: &[Sample], at: i64) -> Result<(), StoreError> {
-        let mut now: BTreeMap<device_offers::Key, device_offers::Offered> = BTreeMap::new();
-        for s in samples {
-            let key = (s.metric.clone(), s.instance.clone());
-            now.entry(key).or_insert_with(|| device_offers::Offered {
-                metric: s.metric.clone(),
-                instance: s.instance.clone(),
-                name: s.name.clone(),
-                recommend: match s.recommend {
-                    Recommend::Watch => "watch",
-                    Recommend::Graph => "graph",
-                    Recommend::Offer => "offer",
-                },
-            });
-        }
-        let keys: BTreeSet<_> = now.keys().cloned().collect();
-        let known = lock(&self.offered).contains_key(&host);
-        let mut sure = false;
-        if !known {
-            let mut conn = self.store.pool().acquire().await?;
-            let there = device_offers::there(&mut conn, host).await?;
-            // Its names may be others in this version of Sentinel.
-            sure = there.is_empty() || there == keys;
-            lock(&self.offered).insert(host, Offers { there, other: None });
-        }
-        if !sure {
-            let mut all = lock(&self.offered);
-            let o = all.entry(host).or_default();
-            if o.there == keys {
-                o.other = None;
-                return Ok(());
-            }
-            let polls = match o.other.take() {
-                Some((other, n)) if other == keys => n + 1,
-                _ => 1,
-            };
-            o.other = Some((keys.clone(), polls));
-            if polls < SURE {
-                return Ok(());
-            }
-        }
-        let offered: Vec<_> = now.into_values().collect();
-        let mut tx = self.store.pool().begin().await?;
-        device_offers::sync(&mut tx, host, &offered, at).await?;
-        tx.commit().await?;
-        let written = Offers {
-            there: keys,
-            other: None,
+        let Some(news) = self.offered.news(&self.store, host, samples).await? else {
+            return Ok(());
         };
-        lock(&self.offered).insert(host, written);
+        let mut tx = self.store.pool().begin().await?;
+        news.write(&mut tx, at).await?;
+        tx.commit().await?;
+        self.offered.written(news);
         Ok(())
     }
 
@@ -1329,9 +1259,7 @@ fn judge(
                 missing.remove(&c.name);
             }
             Some(false) => {
-                let polls = missing.entry(c.name.clone()).or_default();
-                *polls = polls.saturating_add(1).min(SURE);
-                if *polls < SURE {
+                if !remember::missed(missing, &c.name) {
                     continue;
                 }
                 if lost.is_none() {
@@ -1351,12 +1279,7 @@ fn judge(
         });
     }
     if !gone.is_empty() {
-        gone.sort_unstable();
-        let more = gone.len().saturating_sub(NAMED);
-        let mut names = gone[..gone.len() - more].join(", ");
-        if more > 0 {
-            names.push_str(&format!(" and {more} more"));
-        }
+        let names = remember::named(gone);
         for f in &mut out[..answers] {
             if f.verdict == Verdict::Service(ServiceState::Ok) {
                 f.verdict = Verdict::Service(ServiceState::Warning);

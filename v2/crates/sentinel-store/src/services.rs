@@ -13,6 +13,9 @@ pub const NAME_TAKEN: &str = "services_host_name";
 /// The unique index that keeps "SNMP answers" to one per host.
 pub const ANSWERS_TAKEN: &str = "services_snmp_answers";
 
+/// The unique index that keeps media servers to one per host.
+pub const MEDIA_TAKEN: &str = "services_media_answers";
+
 /// A service row.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Service {
@@ -62,6 +65,15 @@ pub async fn for_host(conn: &mut PgConnection, host_id: i64) -> Result<Vec<Servi
         host_id
     )
     .fetch_all(&mut *conn)
+    .await?)
+}
+
+/// The hosts with a media server.
+pub async fn media_hosts(conn: &mut PgConnection) -> Result<Vec<i64>, StoreError> {
+    Ok(sqlx::query_scalar!(
+        "SELECT host_id FROM services WHERE kind = 'media' AND params ->> 'part' = 'answers'"
+    )
+    .fetch_all(conn)
     .await?)
 }
 
@@ -359,6 +371,10 @@ pub async fn quiet(conn: &mut PgConnection, before: i64) -> Result<Vec<Quiet>, S
              -- That of a redundancy group says nothing while its devices do not; those
              -- of a configuration are judged when there is something new.
              AND (s.kind IS NULL OR s.kind NOT IN ('group', 'config'))
+             -- Nor does a media server whose own check is paused.
+             AND (s.kind IS DISTINCT FROM 'media' OR s.params ->> 'part' = 'answers'
+                  OR EXISTS (SELECT 1 FROM services a WHERE a.host_id = cs.host_id AND a.kind = 'media'
+                                    AND a.params ->> 'part' = 'answers' AND a.state = 'enabled'))
              AND (s.kind = 'push' OR cs.last_check <= to_timestamp($1::BIGINT))
            ORDER BY cs.host_id, cs.service"#,
         before

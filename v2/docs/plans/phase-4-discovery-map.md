@@ -1,4 +1,4 @@
-# Phase 4 build plan: discovery, the network map and the move from v1
+# Phase 4 build plan: discovery and the network map
 
 Status: **agreed by the owner** (2026-12-24), with the suggested answers to
 all choices. Building started on 2026-12-24 with the owner's go; pull
@@ -13,11 +13,11 @@ shows (see "What to check again after phase 3"). Source of truth for scope:
 **What you get:** Sentinel finds what is on the network and proposes it. It
 draws the network by itself, tidy and up to date. It tells you which port a
 device is plugged into, keeps every switch's configuration, and backs itself
-up. Then it takes over from v1.
+up.
 
-**Exit criteria (from the plan):** the v1 production database migrates on a
-copy with zero lost hosts, ports or sites; the automatic maps match the real
-network for every site; v2 replaces v1. Added here: the layout test finds no
+**Exit criteria (from the plan):** the automatic maps match the real
+network for every site. The move of v1's data was dropped (owner, 2026-12-28).
+Added here: the layout test finds no
 overlap in 1, 10 and 100 sites (up to 500 devices) or in 10,000 random
 networks, and a backup is restored on a second machine. As in every phase,
 every page has its Help article, a security review is done, and the owner
@@ -47,7 +47,7 @@ in two rounds, each signed off by itself.
 | Round | What | Tasks |
 | --- | --- | --- |
 | **4A. Know the network** | Discovery, the network map, Find a device, config backup, network tools, address use, latency | A to G |
-| **4B. Move in** | Backups and restore, Active Directory, the move from v1 | H to J |
+| **4B. Move in** | Backups and restore, Active Directory (the move from v1 was dropped) | H to J |
 
 Sentinel's own backups (H1 to H3) depend on nothing in 4A. Build them first,
 next to the map: the homelab install has no built-in backup until then.
@@ -209,6 +209,8 @@ ends in a box "Another site", without a name, count or state.
 
 ### Moving from v1
 
+Dropped with I1 to I4 (owner, 2026-12-28). It was to be:
+
 - **The migrator merges, it does not only add.** By then v2 already watches
   many of the same devices from the phase 3 comparison. A v1 device becomes
   the v2 host with the same serial number or address, and keeps v2's settings.
@@ -317,10 +319,10 @@ after phase 3.
 
 | ID | Task | Needs | Status |
 | --- | --- | --- | --- |
-| I1 † | `sentinel migrate-v1`: reads a v1 database or backup, first a dry run with a report (mapped, merged, skipped and why); sites, devices, ports with roles and notes, monitors, servers as pinged hosts, credentials and channels (needs v1's key), closed incidents, MIB files, front panels. Running it twice changes nothing the second time | H6 | todo |
-| I2 | Map places, hand-drawn links and hidden links from v1's site maps, and the last 90 days of measured values | I1, C3 | todo |
-| I3 | Rehearsal on a copy of the production database: every count compared, a list of differences, how long it takes. Repeated until nothing is unexplained. The copy stays at the owner's site | I2 | todo |
-| I4 | The cut-over, step by step with a way back for each step: v1's network and website checks are paused, not deleted; v1 keeps what v2 does not have yet (choice 2); after 14 quiet days the way back ends | I3, J3, J6 | todo |
+| I1 † | `sentinel migrate-v1`: reads a v1 database or backup, first a dry run with a report (mapped, merged, skipped and why); sites, devices, ports with roles and notes, monitors, servers as pinged hosts, credentials and channels (needs v1's key), closed incidents, MIB files, front panels. Running it twice changes nothing the second time | H6 | dropped (owner, 2026-12-28: Sentinel 1 is gone, nothing moves from it) |
+| I2 | Map places, hand-drawn links and hidden links from v1's site maps, and the last 90 days of measured values | I1, C3 | dropped (owner, 2026-12-28: Sentinel 1 is gone, nothing moves from it) |
+| I3 | Rehearsal on a copy of the production database: every count compared, a list of differences, how long it takes. Repeated until nothing is unexplained. The copy stays at the owner's site | I2 | dropped (owner, 2026-12-28: Sentinel 1 is gone, nothing moves from it) |
+| I4 | The cut-over, step by step with a way back for each step: v1's network and website checks are paused, not deleted; v1 keeps what v2 does not have yet (choice 2); after 14 quiet days the way back ends | I3, J3, J6 | dropped (owner, 2026-12-28: Sentinel 1 is gone, nothing moves from it) |
 
 ### J. Finish
 
@@ -345,10 +347,9 @@ after phase 3.
    to learn that early.
 4. **Then in parallel:** one thread takes E, one takes G, one takes F.
 5. **Round 4A ends** with J1, J2 and the 4A part of J3 and J4.
-6. **Round 4B:** H4 to H6, H8 and H9, then I in order. J3 and J6 come before the
-   cut-over (I4), with time left to fix what they find.
+6. **Round 4B:** H4 to H6, H8 and H9, then J3 and J6. I is dropped.
 
-**Can slip without holding up the cut-over:** C6, E5, E8, F2, F8, F9, F10
+**Can slip without holding up production:** C6, E5, E8, F2, F8, F9, F10
 and the Should parts of H8 and H9.
 
 ## Testing security without an outside company
@@ -417,7 +418,6 @@ looked live; an unsaved move stayed on the screen.
 | B2, B4 | How phase 3 stores neighbors, bundles, routes and circuits, and how many links it already gets right. If most switches send no LLDP or CDP, guesses matter more and J2 comes even earlier |
 | F6, F8 | Whether the firewalls and routers offer it over SNMP |
 | G2 | The order of vendors, and which can be signed in to with read rights only |
-| I1 | v2's final shape of ports, profiles and checks, and what the 7-day comparison already moved over |
 
 ## Page designs for this phase
 
@@ -443,14 +443,11 @@ graph, parent review list, VPN tunnels on a firewall, "What's new".
 | `find-a-device.md`, `network-tools.md`, `latency.md`, `address-use.md`, `vpn-tunnels.md`, `ip-sla-and-qos.md`, `outside-services.md` | One per page |
 | `config-backup.md`, `config-rules.md` | A read-only sign-in per vendor, versions, rules |
 | `backups.md`, `restore.md`, `active-directory.md`, `command-line.md` | Running Sentinel |
-| `moving-from-v1.md` | The move, and the way back |
 
 ## Needed from the owner before or during this phase
 
 - A sign-in on switches and firewalls that can only read (G2), and a yes that
   Sentinel may scan the ranges in question (E1).
-- A copy of the production v1 database and its key, used at the owner's site
-  only (I3).
 - A read-only account in Active Directory and groups for Sentinel's roles (H4).
 - A place for backup copies (H3).
 - An hour per site to compare the map with reality (J2).
@@ -462,7 +459,8 @@ Settled on 2026-12-24: the suggested answer to each.
 1. **One test at the end, or two rounds?** Suggested: two. You get the map
    weeks earlier, and moving production is not tested in the same week as
    the map.
-2. **What does v1 keep after the cut-over?** v2 gets server agents in phase
+2. **What does v1 keep after the cut-over?** (Settled otherwise since: v1 is
+   gone, owner, 2026-12-28.) v2 gets server agents in phase
    5, and reports, dashboards and status pages in phase 8. Suggested: v1 keeps
    running for exactly those, including its alerts for servers, until v2 has
    them. v2 takes over everything else and pings the servers. The plan says v2
@@ -475,7 +473,7 @@ Settled on 2026-12-24: the suggested answer to each.
    administrators only at first; others see versions and changes with the
    secrets blanked out.
 5. **An outside penetration test?** Optional: it costs money, and nothing
-   waits for it. Suggested: leave it out and do J6 before the cut-over
+   waits for it. Suggested: leave it out and do J6 before production
    instead. It can still be added at any later time; the best moment is
    before phase 8, when Sentinel can first change switch ports.
 6. **The geographic map uses OpenStreetMap's servers.** They then see the

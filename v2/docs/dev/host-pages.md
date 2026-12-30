@@ -22,6 +22,19 @@ own and loaded again on live changes (`meta: LIVE`):
 | Who changed what | `/hosts/{id}/changes` (needs `inventory.edit` on the host) |
 | Settings and Rule explain | `/hosts/{id}/rules` |
 
+**A server** (a host with an agent) has its own Overview and the tabs Disks,
+Network and System services, drawn in `docs/mockups/layouts/`. The rule: the first
+page has only what tells whether something is wrong; a new kind of data goes in
+the tab it belongs to. Services, the list of checks, comes after History, just before
+Settings; other hosts have it second. Its tabs have no All data and Triggers: `?tab=data` and
+`?tab=triggers` still work and open under Services, which links to them.
+`useTroubles` (`agents/use-troubles.ts`) counts the checks in trouble behind each
+tab; what no check watches does not count.
+
+`StatesCard` is the list of containers and of system services: `narrowed` searches and
+filters it, and it scrolls in its own box once all are shown. The switches under Monitor
+(`agents/monitor.ts`, `MonitorNote.tsx`) ignore an offer; see `docs/dev/agent.md`.
+
 `service_id=0` means the host check itself. A tab of a later phase adds a
 key to `TABS` and its component; nothing else changes.
 
@@ -79,7 +92,9 @@ need a DNS name and are hidden without one.
 
 ## What fits the host
 
-`host/host-kinds.ts` maps `host.kind` to quick actions, hides settings that
+`useHostTools` (`host/host-tools.ts`) runs ping and the like. `HostToolsMenu` shows it
+at the top of a host's page, `QuickActions` as buttons on a problem's page and the network map.
+`host/host-kinds.ts` maps `host.kind` to what is on offer, hides settings that
 only mean something for a device, and gives the address of **Open website**.
 The edit form shows address and host check for a device, and keeps them under
 Advanced for anything else. A host without a host check has the state of its

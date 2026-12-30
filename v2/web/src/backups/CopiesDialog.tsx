@@ -2,7 +2,6 @@ import { useState, type FormEvent } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { api } from '../api/client'
 import { fieldError } from '../api/field-error'
-import { useStepUp } from '../auth/step-up'
 import { FormError } from '../feedback/FormError'
 import { SettingSecret, SettingSelect, SettingText } from '../settings/fields'
 import { toChanges, useSettingsForm, type ServerSetting, type SettingsForm } from '../settings/form'
@@ -18,9 +17,8 @@ const ALL = ['backup.copies', ...FIELDS.share, ...FIELDS.s3]
 /** Where Sentinel copies its backups, with a test before saving. */
 export function CopiesDialog({ settings, onClose }: { settings: ServerSetting[]; onClose: () => void }) {
   const { form, edits, dirty, save } = useSettingsForm(settings)
-  const guard = useStepUp()
   const changes = toChanges(settings, edits)
-  const test = useMutation({ mutationFn: () => guard(() => api('POST', '/backups/copies/test', { changes })) })
+  const test = useMutation({ mutationFn: () => api('POST', '/backups/copies/test', { changes }) })
   const to = form.value('backup.copies') as keyof typeof FIELDS
   // What a test said is about what was typed then.
   const shown: SettingsForm = {

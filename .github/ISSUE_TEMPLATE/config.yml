@@ -1,5 +1,5 @@
 # Shown when someone clicks "New issue". GitHub reads this from the default
-# branch only, so it takes effect once v2 is merged there.
+# branch only.
 blank_issues_enabled: true
 contact_links:
   - name: Check Troubleshooting first

@@ -6,7 +6,6 @@ import { andUp } from '../alerts/media'
 import { api } from '../api/client'
 import { fieldError } from '../api/field-error'
 import { PageHeader } from '../app/PageHeader'
-import { useStepUp } from '../auth/step-up'
 import { Confirm } from '../feedback/Confirm'
 import { ErrorState } from '../feedback/ErrorState'
 import { FormError } from '../feedback/FormError'
@@ -61,10 +60,9 @@ export function ZohoDesk() {
 
 function Disconnect() {
   const client = useQueryClient()
-  const guard = useStepUp()
   const [asking, setAsking] = useState(false)
   const drop = useMutation({
-    mutationFn: () => guard(() => api('DELETE', '/ticketing')),
+    mutationFn: () => api('DELETE', '/ticketing'),
     onSuccess: async () => {
       setAsking(false)
       await client.invalidateQueries({ queryKey: DESK })
@@ -91,7 +89,6 @@ const fromDraft = (d: Draft): DeskSettings => ({ ...d, routes: d.routes.map((r) 
 function Rules({ desk }: { desk: Desk }) {
   const client = useQueryClient()
   const toast = useToast()
-  const guard = useStepUp()
   const next = useRef(1000)
   const [first, setFirst] = useState(() => JSON.stringify(deskInput(desk)))
   const [draft, setDraft] = useState(() => toDraft(desk))
@@ -101,7 +98,7 @@ function Rules({ desk }: { desk: Desk }) {
   const organizations = useDeskList('organizations')
   const orgs = organizations.data ?? []
   const save = useMutation({
-    mutationFn: () => guard(() => api<Desk>('PUT', '/ticketing', body)),
+    mutationFn: () => api<Desk>('PUT', '/ticketing', body),
     onSuccess: async (saved) => {
       setFirst(JSON.stringify(deskInput(saved)))
       setDraft(toDraft(saved))
@@ -230,11 +227,10 @@ function Rules({ desk }: { desk: Desk }) {
 }
 
 function TestTicket({ ready, routes }: { ready: boolean; routes: DeskSettings['routes'] }) {
-  const guard = useStepUp()
   const [asking, setAsking] = useState(false)
   const [rule, setRule] = useState('')
   const to = routes[Number(rule || NaN)]?.to
-  const test = useMutation({ mutationFn: () => guard(() => api<{ number: string; url: string | null }>('POST', '/ticketing/test', to ? { to } : {})), onSuccess: () => setAsking(false) })
+  const test = useMutation({ mutationFn: () => api<{ number: string; url: string | null }>('POST', '/ticketing/test', to ? { to } : {}), onSuccess: () => setAsking(false) })
   return (
     <>
       <Button disabled={!ready} title={ready ? undefined : 'Finish and save the settings first'} onClick={() => setAsking(true)}>

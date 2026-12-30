@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useReducer } from 'react'
 import { dayStyle, formatTime, relative, timeTitle, type TimeStyle } from './format'
 import { useTimeZone } from './useTimeZone'
 
@@ -13,10 +13,13 @@ export interface TimeProps {
 /** A moment in the user's time zone; hover shows UTC and how long ago. */
 export function Time({ at, style = 'short' }: TimeProps) {
   const zone = useTimeZone()
-  const [now, setNow] = useState(() => new Date())
+  // Only to draw it again. A "now" that is kept is older than a time that
+  // arrives meanwhile, which would then be "in a moment".
+  const [, again] = useReducer((n: number) => n + 1, 0)
+  const now = new Date()
   useEffect(() => {
     if (style !== 'relative') return
-    const t = setInterval(() => setNow(new Date()), 30_000)
+    const t = setInterval(again, 30_000)
     return () => clearInterval(t)
   }, [style])
 
@@ -27,7 +30,7 @@ export function Time({ at, style = 'short' }: TimeProps) {
     <time
       dateTime={date.toISOString()}
       title={style === 'relative' || style === 'day' ? `${local} · ${formatTime(date, 'UTC', 'full')} UTC` : timeTitle(date, now)}
-      onMouseEnter={() => setNow(new Date())}
+      onMouseEnter={again}
       className="whitespace-nowrap tabular-nums"
     >
       {style === 'relative' ? relative(date, now) : formatTime(date, zone, style === 'day' ? dayStyle(date, now, zone) : style)}

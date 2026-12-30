@@ -166,6 +166,11 @@ pub fn mark_start() {
     started();
 }
 
+/// Seconds since the start.
+pub fn uptime() -> u64 {
+    started().elapsed().as_secs()
+}
+
 static TRIGGERS_LAST_RUN: AtomicI64 = AtomicI64::new(0);
 
 /// The trigger evaluator finished a run at `at` (Unix seconds).
@@ -507,6 +512,25 @@ fn maps_component(faults: &[(String, String)]) -> Option<Component> {
     })
 }
 
+/// This Sentinel, with the build where its image says one.
+pub fn version() -> String {
+    with_build(std::env::var("SENTINEL_BUILD").ok().as_deref())
+}
+
+/// `build` is a commit and its time, as the image has it. Pure.
+fn with_build(build: Option<&str>) -> String {
+    let version = env!("CARGO_PKG_VERSION");
+    let mut words = build.unwrap_or_default().split_whitespace();
+    match (
+        words.next().and_then(|c| c.get(..7)),
+        words.next().and_then(|t| t.get(..10)),
+    ) {
+        (Some(commit), Some(day)) => format!("{version} ({commit} of {day})"),
+        (Some(commit), None) => format!("{version} ({commit})"),
+        _ => version.to_owned(),
+    }
+}
+
 /// Gathers System health now.
 pub async fn snapshot(
     store: &Store,
@@ -529,8 +553,8 @@ pub async fn snapshot(
         .is_some_and(|v| !v.is_null());
     let now = now();
     Ok(SystemHealth {
-        version: env!("CARGO_PKG_VERSION").to_owned(),
-        uptime_seconds: started().elapsed().as_secs(),
+        version: version(),
+        uptime_seconds: uptime(),
         host_id,
         checks_per_second: r.checks_per_second,
         results_per_minute: r.results_per_minute,
@@ -816,7 +840,7 @@ fn summary(parts: &[Component]) -> String {
         .filter(|c| c.state != "ok" && !turned_off(c))
         .map(|c| format!("{} is {}", c.part, c.state))
         .collect();
-    let version = env!("CARGO_PKG_VERSION");
+    let version = version();
     if bad.is_empty() {
         format!("Sentinel {version} is running and all its parts are OK.")
     } else {
@@ -1046,6 +1070,19 @@ mod tests {
         assert_eq!(
             c.detail,
             "Annex is shown as a plain grid. Drawing it failed. 1 more."
+        );
+    }
+
+    #[test]
+    fn the_version_says_which_build_it_is() {
+        let plain = env!("CARGO_PKG_VERSION");
+        let commit = "0123456789abcdef0123456789abcdef01234567";
+        assert_eq!(with_build(None), plain);
+        assert_eq!(with_build(Some("")), plain);
+        assert_eq!(with_build(Some(commit)), format!("{plain} (0123456)"));
+        assert_eq!(
+            with_build(Some(&format!("{commit} 2026-12-27T16:33:00-06:00"))),
+            format!("{plain} (0123456 of 2026-12-27)")
         );
     }
 

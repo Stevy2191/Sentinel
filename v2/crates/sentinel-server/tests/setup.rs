@@ -12,7 +12,6 @@ use http_body_util::BodyExt;
 use secrecy::SecretString;
 use sentinel_server::accounts::breach::BreachChecker;
 use sentinel_server::accounts::password::Hasher;
-use sentinel_server::accounts::totp::{code_at, now_unix, step_of};
 use sentinel_server::accounts::{Accounts, NewAccount};
 use sentinel_server::api::security::default_trusted_proxies;
 use sentinel_server::secrets::{KeyRing, SecretKey};
@@ -122,24 +121,8 @@ fn admin(code: &str) -> Value {
     })
 }
 
-fn base32_decode(text: &str) -> Vec<u8> {
-    let alphabet = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
-    let mut out = Vec::new();
-    let (mut buffer, mut bits) = (0u32, 0);
-    for c in text.bytes() {
-        let v = alphabet.iter().position(|&a| a == c).unwrap_or(0);
-        buffer = (buffer << 5) | u32::try_from(v).unwrap_or(0);
-        bits += 5;
-        if bits >= 8 {
-            bits -= 8;
-            out.push(u8::try_from((buffer >> bits) & 0xff).unwrap_or(0));
-        }
-    }
-    out
-}
-
 #[tokio::test]
-async fn setup_creates_the_first_admin_with_a_second_step() -> Result<()> {
+async fn setup_creates_the_first_admin_with_only_a_password() -> Result<()> {
     let Some(db) = TestDb::migrated().await? else {
         return Ok(());
     };
@@ -168,7 +151,7 @@ async fn setup_creates_the_first_admin_with_a_second_step() -> Result<()> {
         .send("POST", "/api/v2/setup/account", Some(admin(&typed)))
         .await?;
     assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
-    assert_eq!(r.body["next"], "mfa_setup");
+    assert_eq!(r.body["next"], "done");
     assert_eq!(r.body["user"]["username"], "alex");
     assert_eq!(c.step().await?, "continue");
 
@@ -183,20 +166,23 @@ async fn setup_creates_the_first_admin_with_a_second_step() -> Result<()> {
     assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
     assert_eq!(Setup::new(db.store.clone()).new_code().await?, None);
 
-    // The steps after the account need the second step first.
-    let r = c.send("POST", "/api/v2/setup/basics", Some(json!({}))).await?;
+    // The steps after the account need its session, and nothing more.
+    let r = other
+        .send("POST", "/api/v2/setup/basics", Some(json!({})))
+        .await?;
     assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{}", r.body);
-    let setup = c.ok("POST", "/api/v2/auth/mfa/authenticator", None).await?;
-    let secret = base32_decode(setup["secret"].as_str().unwrap_or_default());
-    let now = format!("{:06}", code_at(&secret, step_of(now_unix())));
-    let done = c
-        .ok(
+    let mfa = c.ok("GET", "/api/v2/auth/mfa", None).await?;
+    assert_eq!(mfa["required"], json!(false));
+    // The password alone signs in later too.
+    let r = other
+        .send(
             "POST",
-            "/api/v2/auth/mfa/authenticator/confirm",
-            Some(json!({"code": now})),
+            "/api/v2/auth/sign-in",
+            Some(json!({"username": "alex", "password": PASSWORD})),
         )
         .await?;
-    assert_eq!(done["recovery_codes"].as_array().map(Vec::len), Some(10));
+    assert_eq!(r.body["next"], "done", "{}", r.body);
+    other.ok("GET", "/api/v2/auth/me", None).await?;
 
     // Step 2: server basics.
     let r = c

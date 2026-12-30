@@ -1,6 +1,6 @@
 # Architecture (developer notes)
 
-What runs today, on the `v2` branch. The full design, with the parts of
+What runs today, on `main`. The full design, with the parts of
 later phases, is under "Architecture" in `v2/docs/plan.md`.
 
 ## The big picture
@@ -48,7 +48,7 @@ flowchart TD
 
 | Crate | Job | Must not |
 | --- | --- | --- |
-| `sentinel-core` | Types that cross the wire between server and agent. Today: `Health`, `VERSION` | Depend on anything heavy: the agent carries it |
+| `sentinel-core` | Types that cross the wire between server and agent, and the signed envelope they travel in ([agent.md](agent.md)); `Health`, `VERSION` | Depend on anything heavy: the agent carries it |
 | `sentinel-state` | States, thresholds, soft and hard, flapping, stale ([state-engine.md](state-engine.md)) | Do I/O or read the clock. Callers pass the time in |
 | `sentinel-probes` | Measures: ping, TCP, HTTP, certificates, DNS, domain expiry ([probes.md](probes.md)) | Know about hosts, services, settings or states |
 | `sentinel-snmp` | Asks network devices over SNMP ([snmp.md](snmp.md)) | Change a device; know about hosts, settings or states |

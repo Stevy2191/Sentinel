@@ -8,7 +8,7 @@ no RDAP service yet.
 
 Each check records **days left** (d).
 
-To watch only a domain: **Configure > Add host**, choose **Domain name**,
+To watch only a domain: **Monitor > Hosts > Add host**, choose **Domain name**,
 type it and save. See [Add something to monitor](add-a-device.md).
 
 ## Settings

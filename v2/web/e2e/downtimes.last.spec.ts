@@ -12,7 +12,8 @@ test('a host in downtime leaves the counts and the overview calm', async ({ page
 
   await page.goto('/hosts?q=annex-dist-01')
   await page.getByRole('table', { name: 'Hosts' }).getByRole('link', { name: 'annex-dist-01', exact: true }).click()
-  await page.getByRole('button', { name: 'Plan downtime' }).click()
+  await page.getByRole('button', { name: 'More', exact: true }).click()
+  await page.getByRole('button', { name: 'Plan downtime…' }).click()
   const form = page.getByRole('dialog', { name: 'Schedule downtime' })
   await form.getByLabel('Reason').fill('Switch swap')
   await form.getByRole('button', { name: 'Save' }).click()

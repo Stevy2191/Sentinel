@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { PageJoke } from '../feedback/PageJoke'
 import { usePageTitle } from './page-title'
 
 export interface PageHeaderProps {
@@ -16,6 +17,7 @@ export function PageHeader({ title, detail, actions }: PageHeaderProps) {
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
       <h1 className="text-2xl font-semibold">{title}</h1>
       {detail && <div className="text-sm text-muted">{detail}</div>}
+      <PageJoke />
       {actions && <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-2 max-md:has-[input[type=search]]:w-full">{actions}</div>}
     </div>
   )

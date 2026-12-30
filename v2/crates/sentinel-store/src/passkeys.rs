@@ -39,7 +39,7 @@ pub async fn user_by_webauthn_id(conn: &mut PgConnection, id: Uuid) -> Result<Op
     let user = sqlx::query_as!(
         User,
         "SELECT id, username, display_name, email, source, must_change_password, disabled,
-                token_version
+                token_version, second_step_required
          FROM users WHERE webauthn_id = $1",
         id
     )

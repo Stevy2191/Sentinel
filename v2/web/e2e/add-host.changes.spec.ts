@@ -3,8 +3,11 @@ import { expect, test } from './test'
 
 test('a device is added with its checks', async ({ page }) => {
   await page.goto('/hosts')
-  await page.getByRole('link', { name: 'Add host' }).last().click()
+  await page.getByRole('link', { name: 'Add host' }).click()
   await expect(page.getByRole('heading', { name: 'Add host', level: 1 })).toBeVisible()
+  // It belongs to Hosts, in the line above the page and in the menu.
+  await expect(page.getByRole('navigation', { name: 'Where you are' })).toHaveText('Monitor / Hosts / Add host')
+  await expect(page.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name: 'Hosts' })).toHaveAttribute('aria-current', 'page')
   await page.getByRole('link', { name: 'Device on the network' }).click()
   await expect(page.getByRole('heading', { name: 'Add a device', level: 1 })).toBeVisible()
   const name = page.getByLabel('Name', { exact: false }).nth(1)
@@ -74,17 +77,20 @@ test('a domain needs only its name', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'example.co.uk', level: 1 })).toBeVisible()
 
   // Its page offers what fits a domain, and nothing for devices.
-  const actions = page.getByRole('region', { name: 'Quick actions' })
-  await expect(actions.getByRole('button')).toHaveText(['Check now'])
-  await expect(actions.getByRole('link')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Check now' })).toBeVisible()
+  const tools = page.getByRole('main').getByRole('button', { name: 'Tools', exact: true })
+  await expect(tools).toBeHidden()
   await expect(page.getByRole('region', { name: 'About' })).toContainText('Domain name')
-  await page.getByRole('button', { name: 'Edit', exact: true }).click()
+  await page.getByRole('button', { name: 'More', exact: true }).click()
+  await page.getByRole('button', { name: 'Edit…' }).click()
   const dialog = page.getByRole('dialog')
   await expect(dialog.getByLabel('IP address')).toBeHidden()
   await dialog.getByLabel('Type').selectOption({ label: 'Device on the network' })
   await expect(dialog.getByLabel('IP address')).toBeVisible()
   await dialog.getByRole('button', { name: 'Save' }).click()
-  await expect(actions.getByRole('link', { name: 'Open SSH' })).toBeVisible()
+  await tools.click()
+  await expect(page.getByRole('link', { name: 'Open SSH' })).toBeVisible()
+  await page.keyboard.press('Escape')
 
   // A service is changed and deleted from its row.
   const services = page.getByRole('table', { name: 'Services' })
@@ -118,6 +124,8 @@ test('a website is refused at its address, then added with its certificate', asy
 })
 
 test('a job, a port, a certificate and a DNS record are added', async ({ page }) => {
+  // Four hosts, each added and deleted again: 14 to 18 seconds where CI runs.
+  test.slow()
   const save = page.getByRole('button', { name: 'Save', exact: true })
   await page.goto('/config/hosts/new?what=job')
   await page.getByLabel('Name', { exact: false }).first().fill('nightly-backup')
@@ -125,7 +133,7 @@ test('a job, a port, a certificate and a DNS record are added', async ({ page })
   await expect(page.getByRole('dialog').locator('code')).toHaveText(/\/api\/v2\/push\/sntp_/)
   await page.getByRole('dialog').getByRole('button', { name: 'Done' }).click()
   await expect(page.getByRole('heading', { name: 'nightly-backup', level: 1 })).toBeVisible()
-  await expect(page.getByRole('region', { name: 'Quick actions' })).toBeHidden()
+  await expect(page.getByRole('button', { name: 'Check now' })).toBeHidden()
 
   await page.goto('/config/hosts/new?what=port')
   await page.getByLabel('Address or DNS name').fill('mail-07.example.org')

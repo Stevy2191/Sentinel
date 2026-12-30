@@ -36,7 +36,7 @@ export function Webhooks() {
       {webhooks.isError && !webhooks.data ? (
         <ErrorState error={webhooks.error} what="the webhooks" onRetry={() => void webhooks.refetch()} />
       ) : webhooks.data?.length === 0 && !adding ? (
-        <EmptyState title="No webhooks yet" />
+        <EmptyState title="No webhooks yet" joke="Nothing on the hook." />
       ) : (
         <div className="grid min-h-0 flex-1 gap-5 lg:grid-cols-[minmax(15rem,1fr)_minmax(0,3fr)]">
           <div className="min-h-0 overflow-y-auto rounded-xl border border-line bg-surface">

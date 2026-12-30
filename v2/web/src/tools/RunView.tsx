@@ -1,7 +1,9 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { ErrorState } from '../feedback/ErrorState'
+import { homeLine } from '../feedback/fun'
 import { Loading } from '../feedback/Loading'
+import { useFun } from '../prefs/prefs'
 import { Time } from '../time/Time'
 import { Button, useToast } from '../ui'
 import { Chip } from '../ui/Chip'
@@ -27,9 +29,11 @@ export function RunView({ id, onAgain }: { id: number; onAgain: (run: Run) => vo
   const details = useRun(id)
   const stop = useStop()
   const toast = useToast()
+  const fun = useFun()
   const [copying, setCopying] = useState(false)
   if (!details.data) return details.isError ? <ErrorState error={details.error} what="the run" onRetry={() => void details.refetch()} /> : <Loading />
   const { run, found, hosts } = details.data
+  const home = fun && run.status === 'done' && homeLine(run.target)
   const copy = async () => {
     setCopying(true)
     const done = await copyText(asText(details.data))
@@ -45,7 +49,7 @@ export function RunView({ id, onAgain }: { id: number; onAgain: (run: Run) => vo
           {run.address && run.address !== run.target && <span className="text-muted"> {run.address}</span>}
         </span>
         <span className="text-muted">
-          <Time at={run.started_at} /> from {run.from?.host_id ? <><Link to={`/hosts/${run.from.host_id}`} className="hover:underline">{run.from.name}</Link>{run.from.address && ` (${run.from.address})`}</> : ranFrom(run)}{!run.mine && `, by ${run.by}`}
+          <Time at={run.started_at} /> from {run.from?.host_id ? <><Link to={`/hosts/${run.from.host_id}`} className="hover:underline">{run.from.name}</Link>{run.from.address && ` (${run.from.address})`}</> : ranFrom(run)}{run.mine ? run.from?.own && ', signed in as you' : `, by ${run.by}${run.from?.own ? ' with their own credential' : ''}`}
         </span>
         <span className="ml-auto flex gap-2">
           {run.status === 'running' ? (
@@ -68,6 +72,7 @@ export function RunView({ id, onAgain }: { id: number; onAgain: (run: Run) => vo
         {run.error && <p className="mx-5 mt-4 rounded-md border border-crit/40 bg-crit/10 px-3 py-2 text-sm">{run.error}</p>}
         {run.status === 'interrupted' && <p className="px-5 pt-4 text-sm text-muted">Sentinel was stopped while this ran.</p>}
         {found && !(run.status === 'failed' && isEmpty(found)) && <Result run={run} found={found} hosts={hosts} />}
+        {home && <p className="px-5 pb-4 text-sm italic text-muted">{home}</p>}
         {saidIn(found) && run.from && (
           <details key={run.status} open={run.status === 'failed'} className="px-5 py-4 text-sm">
             <summary className="cursor-pointer text-muted">What {run.from.name} answered</summary>

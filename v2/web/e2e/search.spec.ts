@@ -41,7 +41,7 @@ test('search opens with "/" and goes to hosts, services, folders, pages and help
 test('the overview shows what is wrong and leads there', async ({ page }) => {
   await page.setViewportSize({ width: 1200, height: 750 })
   await page.goto('/')
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText(/hosts? (is|are) not up, \d+ services? (is|are) in trouble$/)
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(/\d+ hosts are not up$/)
   // The demo has one user and no way to send: two of four steps are done.
   const start = page.getByRole('region', { name: 'Getting started' })
   await expect(start).toContainText('of 4 done')
@@ -76,8 +76,8 @@ test('the overview shows what is wrong and leads there', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'sql-01: SQL', level: 1 })).toBeVisible()
 
   await page.goto('/')
-  await page.getByRole('link', { name: '9 not OK' }).click()
-  await expect(page).toHaveURL('/services?state=critical,warning,unknown')
+  await page.getByRole('link', { name: /^\d+ critical$/ }).click()
+  await expect(page).toHaveURL('/services?state=critical')
 
   await page.goto('/')
   await start.getByRole('button', { name: 'Hide' }).click()

@@ -83,9 +83,6 @@ pub enum ApiError {
     /// 401: the password was right; the second step is still needed.
     #[error("Finish signing in with your authenticator app or a recovery code.")]
     MfaRequired,
-    /// 403: this action needs a second step passed within the last minutes.
-    #[error("Confirm it is you: enter a code from your authenticator app.")]
-    StepUpRequired,
     /// 403: the user must choose a new password before doing anything else.
     #[error("Choose a new password to continue.")]
     PasswordChangeRequired,
@@ -104,6 +101,13 @@ pub enum ApiError {
     /// 409: conflicts with the current state (duplicate name, stale edit).
     #[error("{0}")]
     Conflict(String),
+    /// 409: the caller has not said yet that this device may get their own
+    /// password. The device's `kind`, `fingerprint` and `address` are in
+    /// `fields`; send the fingerprint as `device_key` to say so.
+    #[error(
+        "You have not signed in to this device from Sentinel before. Check that it is yours: this sends it your password."
+    )]
+    UnknownDevice(BTreeMap<String, String>),
     /// 413: the body is too large.
     #[error("The request body is too large.")]
     PayloadTooLarge,
@@ -141,13 +145,11 @@ impl ApiError {
             Self::BadRequest(_) => StatusCode::BAD_REQUEST,
             Self::Validation(_) => StatusCode::UNPROCESSABLE_ENTITY,
             Self::Unauthorized | Self::InvalidCredentials | Self::MfaRequired => StatusCode::UNAUTHORIZED,
-            Self::AccountDisabled | Self::PasswordChangeRequired | Self::StepUpRequired => {
-                StatusCode::FORBIDDEN
-            }
+            Self::AccountDisabled | Self::PasswordChangeRequired => StatusCode::FORBIDDEN,
             Self::Forbidden | Self::CrossSite | Self::SignInRefused(_) => StatusCode::FORBIDDEN,
             Self::NotFound(_) => StatusCode::NOT_FOUND,
             Self::MethodNotAllowed => StatusCode::METHOD_NOT_ALLOWED,
-            Self::Conflict(_) => StatusCode::CONFLICT,
+            Self::Conflict(_) | Self::UnknownDevice(_) => StatusCode::CONFLICT,
             Self::PayloadTooLarge => StatusCode::PAYLOAD_TOO_LARGE,
             Self::UnsupportedMediaType => StatusCode::UNSUPPORTED_MEDIA_TYPE,
             Self::RateLimited | Self::TooManySignIns(_) => StatusCode::TOO_MANY_REQUESTS,
@@ -168,12 +170,12 @@ impl ApiError {
             Self::SignInRefused(_) => "sign_in_refused",
             Self::PasswordChangeRequired => "password_change_required",
             Self::MfaRequired => "mfa_required",
-            Self::StepUpRequired => "mfa_step_up_required",
             Self::Forbidden => "forbidden",
             Self::CrossSite => "cross_site_request",
             Self::NotFound(_) => "not_found",
             Self::MethodNotAllowed => "method_not_allowed",
             Self::Conflict(_) => "conflict",
+            Self::UnknownDevice(_) => "unknown_device",
             Self::PayloadTooLarge => "payload_too_large",
             Self::UnsupportedMediaType => "unsupported_media_type",
             Self::RateLimited | Self::TooManySignIns(_) => "rate_limited",
@@ -197,7 +199,7 @@ impl IntoResponse for ApiError {
             _ => None,
         };
         let fields = match &self {
-            Self::Validation(f) => Some(f.clone()),
+            Self::Validation(f) | Self::UnknownDevice(f) => Some(f.clone()),
             _ => None,
         };
         let body = ErrorBody {

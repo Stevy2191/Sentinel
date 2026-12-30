@@ -40,6 +40,8 @@ pub enum Permission {
     AuditView,
     /// See passwords and keys in copies of device configurations (phase 4).
     ConfigsView,
+    /// See who watches what on media servers (later plan, L10).
+    MediaView,
     /// Change network devices: ports, VLANs, configuration (phase 8; also
     /// needs the write sign-in).
     DevicesConfigure,
@@ -135,6 +137,15 @@ pub const PERMISSIONS: &[(Permission, PermissionInfo)] = &[
             key: "configs.view",
             name: "See secrets in configurations",
             description: "See the passwords and keys in the copies of device configurations; without it they are hidden",
+            on_hosts: true,
+        },
+    ),
+    (
+        Permission::MediaView,
+        PermissionInfo {
+            key: "media.view",
+            name: "See who watches what",
+            description: "See who watches or watched what on media servers; without it only how many streams there are",
             on_hosts: true,
         },
     ),
@@ -238,8 +249,8 @@ pub enum TokenScope {
     /// What the owner can do, except managing users and settings and
     /// reading the audit log.
     Write,
-    /// Everything the owner can do (actions that need a fresh second step
-    /// still need a signed-in person).
+    /// Everything the owner can do (changing accounts, secrets and
+    /// settings still needs a signed-in person).
     Admin,
 }
 
@@ -265,8 +276,9 @@ impl TokenScope {
 }
 
 /// Permissions a `write` token never has.
-const ADMIN_ONLY: [Permission; 4] = [
+const ADMIN_ONLY: [Permission; 5] = [
     Permission::ConfigsView,
+    Permission::MediaView,
     Permission::UsersManage,
     Permission::SettingsManage,
     Permission::AuditView,

@@ -4,7 +4,6 @@ import { api } from '../api/client'
 import { useActions } from '../alerts/actions'
 import { useNames } from '../alerts/names'
 import { PageHeader } from '../app/PageHeader'
-import { useStepUp } from '../auth/step-up'
 import { Confirm } from '../feedback/Confirm'
 import { ErrorState } from '../feedback/ErrorState'
 import { HowAlertsGo } from '../oncall/HowAlertsGo'
@@ -20,7 +19,6 @@ import { useUserGroups } from '../users/user-groups'
 /** Who gets alerts now: the groups, or one of each while on-call is on. */
 export function OnCall() {
   const client = useQueryClient()
-  const guard = useStepUp()
   const onCall = useOnCall()
   const groups = useUserGroups()
   const periods = useTimePeriods()
@@ -29,7 +27,7 @@ export function OnCall() {
   const [asking, setAsking] = useState(false)
   const on = onCall.data?.enabled ?? false
   const turn = useMutation({
-    mutationFn: () => guard(() => api('PUT', '/settings', { changes: { 'on_call.enabled': !on } })),
+    mutationFn: () => api('PUT', '/settings', { changes: { 'on_call.enabled': !on } }),
     onSuccess: async () => {
       await Promise.all([client.invalidateQueries({ queryKey: ['on-call'] }), client.invalidateQueries({ queryKey: ['settings'] })])
       setAsking(false)

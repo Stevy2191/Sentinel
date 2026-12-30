@@ -3,6 +3,9 @@
 Sentinel serves plain HTTP. For HTTPS, put a reverse proxy in front of it
 (Caddy, nginx, Traefik, HAProxy) and let the proxy hold the certificate.
 
+No proxy yet? The [setup script](install-with-docker-compose.md#1-run-the-setup-script)
+can install Caddy next to Sentinel. It also fills in which proxy to trust, as below.
+
 ## What the proxy must send
 
 | Header | Why |
@@ -45,9 +48,10 @@ commas:
 SENTINEL_TRUSTED_PROXIES=10.20.9.5, 172.18.0.0/16
 ```
 
-- In Docker Compose, the proxy reaches Sentinel from the Compose network;
-  list that network (for example `172.18.0.0/16`, shown by
-  `docker network inspect`).
+- In Docker Compose the setting is `TRUSTED_PROXIES` in `.env`. A proxy on the
+  same machine, in a container or not, reaches Sentinel from the Compose
+  network and not from `127.0.0.1`: list that network (for example
+  `172.18.0.0/16`, shown by `docker network inspect sentinel_default`).
 - Set `none` to trust no proxy at all.
 - List only proxies. Listing a whole office network lets anyone there
   pretend to be any address in the audit log.

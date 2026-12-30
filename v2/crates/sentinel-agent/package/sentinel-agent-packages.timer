@@ -1,0 +1,12 @@
+[Unit]
+Description=Sentinel agent: look each hour which updates wait
+Documentation=https://github.com/Stevy2191/Sentinel
+
+[Timer]
+OnActiveSec=1min
+OnBootSec=3min
+OnUnitActiveSec=1h
+RandomizedDelaySec=5min
+
+[Install]
+WantedBy=timers.target

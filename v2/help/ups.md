@@ -1,6 +1,6 @@
 # UPSes
 
-Add a UPS by the address of its network card: **Configure > Add host > UPS**. The
+Add a UPS by the address of its network card: **Monitor > Hosts > Add host > UPS**. The
 card needs SNMP turned on, and Sentinel a [credential](credentials.md) for it.
 Sentinel then offers what the UPS tells, with the useful things chosen already.
 

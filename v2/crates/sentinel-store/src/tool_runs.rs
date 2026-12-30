@@ -36,6 +36,8 @@ pub struct FromDevice<'a> {
     pub name: &'a str,
     /// Which of its addresses it asks from; `None` when it chooses.
     pub address: Option<std::net::Ipv4Addr>,
+    /// The person signs in with a credential of their own.
+    pub own: bool,
 }
 
 /// A run.
@@ -59,6 +61,8 @@ pub struct Run {
     pub from_name: Option<String>,
     /// Which of its addresses it asked from; `None` when it chose.
     pub from_address: Option<String>,
+    /// The person signed in there with a credential of their own.
+    pub own_sign_in: bool,
     /// As it was typed.
     pub target: String,
     /// The address that was asked.
@@ -111,9 +115,9 @@ pub async fn hosts_called(conn: &mut PgConnection, texts: &[String]) -> Result<V
 pub async fn insert(conn: &mut PgConnection, run: &NewRun<'_>) -> Result<i64, StoreError> {
     Ok(sqlx::query_scalar!(
         "INSERT INTO tool_runs (tool, user_id, user_name, target, address, host_id, options,
-                                ran_from, from_host_id, from_name, from_address)
+                                ran_from, from_host_id, from_name, from_address, own_sign_in)
          VALUES ($1, $2, $3, $4, $5::TEXT::INET, $6, $7,
-                 CASE WHEN $9::TEXT IS NULL THEN 'server' ELSE 'device' END, $8, $9, $10::TEXT::INET) RETURNING id",
+                 CASE WHEN $9::TEXT IS NULL THEN 'server' ELSE 'device' END, $8, $9, $10::TEXT::INET, $11) RETURNING id",
         run.tool,
         run.user_id,
         run.user_name,
@@ -123,7 +127,8 @@ pub async fn insert(conn: &mut PgConnection, run: &NewRun<'_>) -> Result<i64, St
         run.options,
         run.from.map(|f| f.host_id),
         run.from.map(|f| f.name) as _,
-        run.from.and_then(|f| f.address).map(|a| a.to_string()) as _
+        run.from.and_then(|f| f.address).map(|a| a.to_string()) as _,
+        run.from.is_some_and(|f| f.own)
     )
     .fetch_one(&mut *conn)
     .await?)
@@ -180,7 +185,7 @@ pub async fn list(conn: &mut PgConnection, which: Which<'_>, limit: i64) -> Resu
     Ok(sqlx::query_as!(
         Run,
         r#"SELECT id, tool, status, user_id, user_name, ran_from, from_host_id, from_name,
-                  host(from_address) AS from_address, target, host(address) AS address, host_id,
+                  host(from_address) AS from_address, own_sign_in, target, host(address) AS address, host_id,
                   options, summary, error, extract(epoch FROM started_at)::BIGINT AS "started_at!",
                   extract(epoch FROM finished_at)::BIGINT AS finished_at
            FROM tool_runs
@@ -205,7 +210,7 @@ pub async fn get(conn: &mut PgConnection, id: i64) -> Result<Option<(Run, Option
     let Some(run) = sqlx::query_as!(
         Run,
         r#"SELECT id, tool, status, user_id, user_name, ran_from, from_host_id, from_name,
-                  host(from_address) AS from_address, target, host(address) AS address, host_id,
+                  host(from_address) AS from_address, own_sign_in, target, host(address) AS address, host_id,
                   options, summary, error, extract(epoch FROM started_at)::BIGINT AS "started_at!",
                   extract(epoch FROM finished_at)::BIGINT AS finished_at
            FROM tool_runs WHERE id = $1"#,

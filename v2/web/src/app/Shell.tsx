@@ -5,6 +5,7 @@ import { mayOpen, useMe } from '../auth/session'
 import { ErrorState } from '../feedback/ErrorState'
 import { HelpPanel } from '../help/HelpPanel'
 import { CrumbContext, type Crumb } from './crumb'
+import { NightWatch } from '../feedback/NightWatch'
 import { useCurrentPage } from './current-page'
 import { useScrollMemory } from './scroll-memory'
 import { Sidebar } from './Sidebar'
@@ -70,7 +71,7 @@ export function Shell() {
       <div className="relative flex min-w-0 flex-1 flex-col">
         {loading && <div className="absolute inset-x-0 top-0 h-0.5 animate-pulse bg-brand" role="progressbar" aria-label="Loading the page" />}
         <TopBar crumb={crumb} helpOpen={help} onMenu={() => setDrawer(true)} onHelp={() => setHelp((h) => !h)} />
-        <main id="main" ref={main} tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto p-4 outline-none focus-visible:ring-0 focus-visible:ring-offset-0 lg:p-7">
+        <main id="main" ref={main} tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto p-4 outline-none focus-visible:ring-0 focus-visible:ring-offset-0 lg:p-7 lg:has-[[data-full]]:pt-3.5 lg:has-[[data-full]]:pb-4">
           {denied ? (
             <ErrorState error={new ApiError(403, 'forbidden', 'Ask an administrator if you need it.')} what="this page" />
           ) : (
@@ -80,6 +81,7 @@ export function Shell() {
           )}
         </main>
       </div>
+      <NightWatch />
       {help && <HelpPanel article={page?.help ?? 'getting-around'} onClose={() => setHelp(false)} />}
     </div>
   )

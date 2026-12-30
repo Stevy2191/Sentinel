@@ -12,7 +12,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use sentinel_store::audit::{AuditEvent, Outcome};
 use sentinel_store::tool_runs::{self, FromDevice, Meant, NewRun, Run, Which};
-use sentinel_store::{address_use, device_configs};
+use sentinel_store::{address_use, device_configs, user_credentials};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sqlx::PgConnection;
@@ -68,7 +68,7 @@ pub struct ToolAsk {
 }
 
 /// A device to ask from.
-#[derive(Debug, Clone, Copy, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FromPlace {
     /// Its host.
@@ -78,6 +78,14 @@ pub struct FromPlace {
     #[serde(default)]
     #[schema(value_type = Option<String>)]
     pub address: Option<Ipv4Addr>,
+    /// A credential of the caller's own to sign in with, instead of the
+    /// shared ones.
+    #[serde(default)]
+    pub own_credential: Option<i64>,
+    /// The fingerprint from an `unknown_device` answer: this device may get
+    /// the caller's password.
+    #[serde(default)]
+    pub device_key: Option<String>,
 }
 
 /// An address that a device has itself.
@@ -98,6 +106,9 @@ pub struct Place {
     pub host: HostRef,
     /// Its own IPv4 addresses, as far as SNMP told.
     pub addresses: Vec<PlaceAddress>,
+    /// A shared credential is meant for it. Without one, it takes one of the
+    /// caller's own.
+    pub shared: bool,
 }
 
 /// The device that asked.
@@ -109,6 +120,8 @@ pub struct RanFrom {
     pub name: String,
     /// The address it asked from; null when it chose.
     pub address: Option<String>,
+    /// The person signed in there with a credential of their own.
+    pub own: bool,
 }
 
 /// A run, briefly.
@@ -358,7 +371,7 @@ pub async fn begin(
     }
     let (job, options) = job::job(ask.tool, &ask.options).map_err(|(f, why)| field(f, why))?;
     let mut options = serde_json::to_value(&options).unwrap_or_default();
-    let through = match ask.from {
+    let through = match &ask.from {
         None => None,
         Some(from) => {
             // The device decides about the rest.
@@ -369,8 +382,12 @@ pub async fn begin(
         }
     };
     let mut from_words = json!("server");
-    if let Some((_, name)) = &through {
+    let mut signed_in = "shared";
+    if let Some((t, name)) = &through {
         from_words = json!(name);
+        if t.own.is_some() {
+            signed_in = "own";
+        }
     }
     let aimed = if ask.tool == Tool::Dns {
         let name = crate::hosts::dns_name(Some(typed))
@@ -436,6 +453,7 @@ pub async fn begin(
             host_id: t.host,
             name,
             address: t.from,
+            own: t.own.is_some(),
         }),
     };
     let device = through.as_ref().map(|(t, _)| t.clone());
@@ -447,7 +465,10 @@ pub async fn begin(
             CannotStart::TooMany(why) => ApiError::Unavailable(why.to_owned()),
             CannotStart::Store(e) => ApiError::internal(e),
         })?;
-    let detail = json!({ "to": typed, "from": from_words, "run": started.0, "options": options });
+    let mut detail = json!({ "to": typed, "from": from_words, "run": started.0, "options": options });
+    if signed_in == "own" {
+        detail["sign_in"] = json!(signed_in);
+    }
     note(state, caller, ask.tool, host_id, Outcome::Success, detail).await?;
     Ok(started)
 }
@@ -459,7 +480,7 @@ async fn place(
     caller: &Caller,
     ask: &ToolAsk,
     job: &Job,
-    from: FromPlace,
+    from: &FromPlace,
 ) -> Result<(Through, String), ApiError> {
     match job {
         Job::Ping { count, .. } if *count > MOST_PINGS => {
@@ -482,16 +503,31 @@ async fn place(
             return Err(field("from", "The device does not have this address."));
         }
     }
+    match from.own_credential {
+        Some(own) => {
+            let yes = from.device_key.as_deref();
+            super::own_credentials::allow(state, caller, own, from.host, yes).await?;
+        }
+        None if !place.shared => {
+            return Err(field(
+                "from",
+                "No shared credential is meant for this device. Sign in with one of your own.",
+            ));
+        }
+        None => {}
+    }
     let through = Through {
         store: state.store.clone(),
         keys: state.settings.key_ring(),
         host: from.host,
         from: from.address,
+        own: from.own_credential,
     };
     Ok((through, place.host.name))
 }
 
-/// The devices that Sentinel can sign in to and on which the caller may use
+/// The devices that Sentinel can sign in to, with a shared credential or one
+/// of the caller's own, and on which the caller may use
 /// tools: all of them, or `only` this one.
 async fn usable_places(
     conn: &mut PgConnection,
@@ -499,6 +535,11 @@ async fn usable_places(
     only: Option<i64>,
 ) -> Result<Vec<Place>, ApiError> {
     let plans = Plans::load(&mut *conn).await.map_err(ApiError::internal)?;
+    let own_sign_in = caller.require_person().is_ok()
+        && user_credentials::count(&mut *conn, caller.user.id)
+            .await
+            .map_err(ApiError::internal)?
+            > 0;
     let members = crate::host_groups::HostGroups::membership(&mut *conn)
         .await
         .map_err(ApiError::internal)?;
@@ -519,11 +560,13 @@ async fn usable_places(
         .filter(|h| h.enabled && only.is_none_or(|id| id == h.id))
         .filter(|h| caller.access.scope.sees_folder(h.folder_id))
         .filter(|h| caller.access.allows_host(Permission::ToolsUse, h.id, &members))
-        .filter(|h| {
+        .filter_map(|h| {
             let plan = plans.of(h.id);
-            plan.system.is_some() && !plan.credentials.is_empty()
+            let shared = !plan.credentials.is_empty();
+            (plan.system.is_some() && (shared || own_sign_in)).then_some((h, shared))
         })
-        .map(|h| Place {
+        .map(|(h, shared)| Place {
+            shared,
             addresses: own.remove(&h.id).unwrap_or_default(),
             host: HostRef {
                 id: h.id,
@@ -534,7 +577,7 @@ async fn usable_places(
 }
 
 /// The devices from which ping and traceroute can run: Sentinel knows what
-/// they run and has an SSH credential for them.
+/// they run, and has an SSH credential for them or the caller one of their own.
 #[utoipa::path(get, path = "/api/v2/tools/places", tag = "tools",
     responses((status = 200, body = [Place]),
               (status = 403, description = "Needs tools.use", body = super::ErrorBody)))]
@@ -548,6 +591,7 @@ pub async fn places(State(state): State<AppState>, caller: Caller) -> Result<Jso
 #[utoipa::path(post, path = "/api/v2/tools/runs", tag = "tools", request_body = ToolAsk,
     responses((status = 201, body = ToolStarted),
               (status = 403, description = "Needs tools.use", body = super::ErrorBody),
+              (status = 409, description = "`unknown_device`: say first that the device may get your own password", body = super::ErrorBody),
               (status = 422, description = "The target or an option is not right, or not allowed", body = super::ErrorBody),
               (status = 503, description = "Too many tools running", body = super::ErrorBody)))]
 pub async fn start(
@@ -609,6 +653,7 @@ async fn views(conn: &mut PgConnection, caller: &Caller, runs: Vec<Run>) -> Resu
                 host_id: r.from_host_id.filter(|id| hosts.contains_key(id)),
                 name,
                 address: r.from_address,
+                own: r.own_sign_in,
             }),
             target: r.target,
             address: r.address,

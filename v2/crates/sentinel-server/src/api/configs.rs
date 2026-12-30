@@ -3,7 +3,7 @@
 //! and G4). Developer notes: `v2/docs/dev/config-backup.md`.
 //!
 //! Who sees a host sees its configuration with the secrets hidden. The text
-//! as the device has it needs `configs.view` and a recent second step.
+//! as the device has it needs `configs.view` and a person, not an API token.
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -371,8 +371,24 @@ pub async fn of_host(
     }))
 }
 
-/// Copies a device now.
+/// How to copy a device now.
+#[derive(Debug, Default, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CopyAsk {
+    /// A credential of the caller's own to sign in with, instead of the
+    /// shared ones.
+    #[serde(default)]
+    pub own_credential: Option<i64>,
+    /// The fingerprint from an `unknown_device` answer: this device may get
+    /// the caller's password.
+    #[serde(default)]
+    pub device_key: Option<String>,
+}
+
+/// Copies a device now. Without a body it signs in with the shared
+/// credentials.
 #[utoipa::path(post, path = "/api/v2/hosts/{id}/config/copy", tag = "configurations",
+    request_body = Option<CopyAsk>,
     params(("id" = i64, Path, description = "Host id")),
     responses((status = 202, body = Asked), (status = 403, body = super::ErrorBody),
               (status = 404, body = super::ErrorBody), (status = 409, body = super::ErrorBody)))]
@@ -380,7 +396,15 @@ pub async fn copy_one(
     State(state): State<AppState>,
     caller: Caller,
     Path(id): Path<i64>,
+    body: axum::body::Bytes,
 ) -> Result<(StatusCode, Json<Asked>), ApiError> {
+    let how: CopyAsk = if body.is_empty() {
+        CopyAsk::default()
+    } else {
+        serde_json::from_slice(&body).map_err(|_| {
+            ApiError::BadRequest("The request body does not have the expected fields.".to_owned())
+        })?
+    };
     caller
         .require_on_host(&state.store, Permission::ProblemsAct, id)
         .await?;
@@ -393,10 +417,23 @@ pub async fn copy_one(
     }
     match plans.of(id).state(None, h.unmet) {
         CopyState::Off => return not_now("Sentinel does not copy the configuration of this host."),
-        CopyState::NoSignIn => return not_now("No SSH credential is meant for this host."),
+        CopyState::NoSignIn if how.own_credential.is_none() => {
+            return not_now("No SSH credential is meant for this host.");
+        }
         _ => {}
     }
-    store::ask(&mut conn, &[id]).await.map_err(ApiError::internal)?;
+    if let Some(own) = how.own_credential {
+        // Asking the device who it is takes a while.
+        drop(conn);
+        super::own_credentials::allow(&state, &caller, own, id, how.device_key.as_deref()).await?;
+        let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
+        store::ask_with(&mut conn, id, own)
+            .await
+            .map_err(ApiError::internal)?;
+        super::own_credentials::note_copy(&state, &caller, id).await?;
+    } else {
+        store::ask(&mut conn, &[id]).await.map_err(ApiError::internal)?;
+    }
     wake();
     Ok((StatusCode::ACCEPTED, Json(Asked { devices: 1 })))
 }
@@ -422,7 +459,7 @@ pub async fn accept_key(
     ApiJson(body): ApiJson<AcceptKey>,
 ) -> Result<StatusCode, ApiError> {
     caller.require_all_sites(Permission::CredentialsManage)?;
-    caller.require_recent_mfa()?;
+    caller.require_person()?;
     let mut tx = state.store.pool().begin().await.map_err(ApiError::internal)?;
     host(&mut tx, &caller, id).await?;
     let before = ssh_keys::accept(&mut tx, id, &body.fingerprint)
@@ -566,7 +603,7 @@ pub async fn text(
 }
 
 /// A configuration as the device has it, with passwords and keys. Needs
-/// *See secrets in configurations* and a recent second step; the audit log
+/// *See secrets in configurations*; the audit log
 /// has who looked.
 #[utoipa::path(post, path = "/api/v2/hosts/{id}/config/{version}/original", tag = "configurations",
     params(("id" = i64, Path, description = "Host id"), ("version" = i64, Path, description = "Version id")),
@@ -580,7 +617,7 @@ pub async fn original(
     caller
         .require_on_host(&state.store, Permission::ConfigsView, id)
         .await?;
-    caller.require_recent_mfa()?;
+    caller.require_person()?;
     let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
     let one = one(&mut conn, id, version).await?;
     let keys = state.settings.key_ring();

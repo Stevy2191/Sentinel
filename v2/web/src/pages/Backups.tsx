@@ -39,7 +39,7 @@ export function Backups() {
             <Button disabled={!s || running || s.no_place !== null} onClick={() => setOpen('upload')}>
               Upload backup to restore
             </Button>
-            <Button variant="primary" disabled={!s || running || s.no_place !== null} busy={start.isPending || (running && job?.what === 'backup')} onClick={() => start.mutate()}>
+            <Button variant="primary" disabled={!s || running || s.no_place !== null} busy={start.isPending || (running && job?.what !== 'restore')} onClick={() => start.mutate()}>
               Back up now
             </Button>
           </>

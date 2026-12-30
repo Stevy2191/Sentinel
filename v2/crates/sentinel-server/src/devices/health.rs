@@ -80,7 +80,7 @@ fn as_usual(now: &str, usual: &str) -> bool {
 impl Sample {
     /// The settings of a check for it.
     pub fn params(&self) -> serde_json::Value {
-        serde_json::json!({"part": super::HEALTH, "metric": self.metric, "instance": self.instance})
+        super::health_params(&self.metric, &self.instance)
     }
 
     /// The levels that count: a check's own, or those of the profile.
@@ -361,7 +361,7 @@ pub(super) fn instances(rows: &BTreeMap<Index, Option<String>>) -> BTreeMap<Inde
     out
 }
 
-pub(super) fn sample(id: &str, c: &Check, instance: &str) -> Sample {
+pub(crate) fn sample(id: &str, c: &Check, instance: &str) -> Sample {
     Sample {
         check: id.to_owned(),
         name: if instance.is_empty() {
@@ -816,6 +816,8 @@ mod tests {
 
     fn check() -> Check {
         Check {
+            agent: false,
+            media: false,
             name: "Fan {label}".to_owned(),
             metric: "fan".to_owned(),
             unit: String::new(),

@@ -2,13 +2,13 @@ name: v2 (image)
 
 # Builds the Sentinel 2 server image (v2/Dockerfile) and checks that it
 # starts with deploy/compose.yaml and answers its health check. On a push
-# to v2 the tested image is then published to GitHub Packages as
+# to main the tested image is then published to GitHub Packages as
 # ghcr.io/stevy2191/sentinel:edge (and :sha-<commit>).
 on:
   pull_request:
-    paths: ["v2/Dockerfile", "v2/.dockerignore", "v2/deploy/**", "v2/Cargo.lock", ".github/workflows/v2-image.yml"]
+    paths: ["v2/Dockerfile", "v2/.dockerignore", "v2/deploy/**", "v2/Cargo.lock", "v2/crates/sentinel-agent/**", "v2/scripts/*-agent.*", ".github/workflows/v2-image.yml"]
   push:
-    branches: [v2]
+    branches: [main]
     paths: ["v2/**", ".github/workflows/v2-image.yml"]
 
 permissions:
@@ -17,7 +17,7 @@ permissions:
 
 concurrency:
   group: v2-image-${{ github.ref }}
-  # On v2 a build that has begun is finished and published, or merges in quick
+  # On main a build that has begun is finished and published, or merges in quick
   # succession would keep new images from ever coming out; of those waiting
   # only the newest runs.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -25,18 +25,40 @@ concurrency:
 jobs:
   image:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+      - name: Number of this release of the agent
+        id: release
+        run: echo "number=$(git log -1 --format=%ct)" >> "$GITHUB_OUTPUT"
       - uses: docker/setup-buildx-action@v3
       - name: Build
         uses: docker/build-push-action@v6
+        env:
+          RELEASE_KEY: ${{ github.event_name == 'push' && secrets.AGENT_RELEASE_KEY || '' }}
+          RELEASE_KEY_NEXT: ${{ github.event_name == 'push' && secrets.AGENT_RELEASE_KEY_NEXT || '' }}
         with:
           context: v2
           load: true
           tags: sentinel:ci
+          # Signed only on main, where nothing arrives without the owner's yes.
+          build-args: RELEASE=${{ steps.release.outputs.number }}
+          secret-envs: |
+            agent_release_key=RELEASE_KEY
+            agent_release_key_next=RELEASE_KEY_NEXT
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      - name: The release of the agent is signed
+        if: github.event_name == 'push'
+        env:
+          RELEASE_KEY: ${{ secrets.AGENT_RELEASE_KEY }}
+        run: |
+          [ -n "$RELEASE_KEY" ] || { echo "::warning::No AGENT_RELEASE_KEY: agents will not update themselves to this one."; exit 0; }
+          id="$(docker create sentinel:ci)"
+          docker cp "$id:/usr/share/sentinel/web/agent" "$RUNNER_TEMP/release"
+          docker rm "$id"
+          tar -xzf "$RUNNER_TEMP/release/sentinel-agent_amd64.tar.gz" -C "$RUNNER_TEMP" sentinel-agent
+          "$RUNNER_TEMP/sentinel-agent" release "$RUNNER_TEMP/release"
       - name: Start with Compose
         working-directory: v2/deploy
         run: |
@@ -97,20 +119,77 @@ jobs:
           sentinel() { docker compose exec -T sentinel sentinel "$@"; }
           printf 'Name,Address,Site\ncore-sw-01,10.20.0.1,All hosts\n' | sentinel import - --yes
           sentinel export | grep '^core-sw-01,10.20.0.1,' >/dev/null
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install the agent on several Linux systems
+        working-directory: v2
+        run: |
+          # The agent of Sentinel 1 is on some servers already, with the same names.
+          # A program that only runs stands in for it.
+          printf '#!/bin/sh\nwhile :; do sleep 60; done\n' > "$RUNNER_TEMP/agent-v1"
+          # Of the last start: the code is another one after the restore.
+          code="$(docker compose -f deploy/compose.yaml logs sentinel | sed -n 's/.*setup_code=\([A-Z0-9-]*\).*/\1/p' | tail -1)"
+          TRY_AGENT_V1="$RUNNER_TEMP/agent-v1" SENTINEL_DEMO_PORT=3101 node scripts/try-agent.ts "$code" here debian alma opensuse arch
+      - name: The agent's installer for Windows, and another build of it
+        working-directory: v2
+        run: |
+          sudo apt-get update && sudo apt-get install -y msitools wixl
+          mkdir -p windows/newer
+          docker compose -f deploy/compose.yaml cp sentinel:/usr/share/sentinel/web/agent windows/agent
+          cp crates/sentinel-agent/package/install.ps1 scripts/try-agent.ps1 windows/
+          msiextract -C "$RUNNER_TEMP/msi" windows/agent/sentinel-agent_amd64.msi
+          ./scripts/package-agent-windows.sh "$(find "$RUNNER_TEMP/msi" -name sentinel-agent.exe)" windows/newer
+          # A release of it, signed with a key of its own. What comes after the
+          # program itself does not matter to Windows.
+          mkdir -p "$RUNNER_TEMP/signed/windows-amd64" windows/signed
+          { cat "$(find "$RUNNER_TEMP/msi" -name sentinel-agent.exe)"; echo good; } > "$RUNNER_TEMP/signed/windows-amd64/sentinel-agent.exe"
+          ./scripts/package-agent-windows.sh "$RUNNER_TEMP/signed/windows-amd64/sentinel-agent.exe" windows/signed
+          (cd "$RUNNER_TEMP/signed" && sha256sum windows-amd64/sentinel-agent.exe) > windows/signed/programs.txt
+          (cd windows/signed && sha256sum sentinel-agent_amd64.msi > sha256.txt)
+          openssl genpkey -algorithm ed25519 -out "$RUNNER_TEMP/signed/key.pem"
+          openssl pkey -in "$RUNNER_TEMP/signed/key.pem" -pubout -outform DER | tail -c 32 | base64 | tr '+/' '-_' | tr -d '=' > windows/signed/key.pub
+          ./scripts/sign-agent-release.sh windows/signed 1 "$RUNNER_TEMP/signed/key.pem"
+      # Releases with a key of their own: the real one is not here. The last of
+      # them does not work, and the agent has to go back; that takes 5 minutes.
+      - name: Update the agent from Sentinel
+        working-directory: v2
+        run: |
+          docker create --name nfpm goreleaser/nfpm:v2.49.2 >/dev/null
+          mkdir -p "$RUNNER_TEMP/bin" "$RUNNER_TEMP/program" "$RUNNER_TEMP/handed"
+          docker cp nfpm:/usr/bin/nfpm "$RUNNER_TEMP/bin/nfpm"
+          tar -xzf windows/agent/sentinel-agent_amd64.tar.gz -C "$RUNNER_TEMP/program" sentinel-agent
+          PATH="$RUNNER_TEMP/bin:$PATH" ./scripts/try-releases.sh "$RUNNER_TEMP/program/sentinel-agent" "$RUNNER_TEMP/releases"
+          printf 'services:\n  sentinel:\n    volumes:\n      - %s:/usr/share/sentinel/web/agent:ro\n' "$RUNNER_TEMP/handed" > "$RUNNER_TEMP/handed.yaml"
+          sentinel() { docker compose -f deploy/compose.yaml -f "$RUNNER_TEMP/handed.yaml" "$@"; }
+          sentinel down -v
+          sentinel up -d --no-build --wait
+          code="$(sentinel logs sentinel | sed -n 's/.*setup_code=\([A-Z0-9-]*\).*/\1/p' | tail -1)"
+          printf '#!/bin/sh\ncp "$1"/* "%s/"\n' "$RUNNER_TEMP/handed" > "$RUNNER_TEMP/hand-out"
+          chmod +x "$RUNNER_TEMP/hand-out"
+          TRY_AGENT_RELEASE="$RUNNER_TEMP/releases" TRY_AGENT_RELEASE_TO="$RUNNER_TEMP/hand-out" SENTINEL_DEMO_PORT=3101 node scripts/try-agent.ts "$code" debian alma arch
+      - uses: actions/upload-artifact@v4
+        with:
+          name: agent-windows
+          path: v2/windows
+          retention-days: 7
       - name: Logs
         if: failure()
         working-directory: v2/deploy
         run: docker compose logs
       - name: Sign in to GitHub Packages
-        if: github.event_name == 'push' && github.ref == 'refs/heads/v2'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: docker/login-action@v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Publish
-        if: github.event_name == 'push' && github.ref == 'refs/heads/v2'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: docker/build-push-action@v6
+        env:
+          RELEASE_KEY: ${{ github.event_name == 'push' && secrets.AGENT_RELEASE_KEY || '' }}
+          RELEASE_KEY_NEXT: ${{ github.event_name == 'push' && secrets.AGENT_RELEASE_KEY_NEXT || '' }}
         with:
           context: v2
           push: true
@@ -118,4 +197,35 @@ jobs:
             ghcr.io/stevy2191/sentinel:edge
             ghcr.io/stevy2191/sentinel:sha-${{ github.sha }}
           labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          # By these every Sentinel sees whether there is a newer one (updates.rs).
+          annotations: |
+            index:org.opencontainers.image.revision=${{ github.sha }}
+            index:org.opencontainers.image.created=${{ github.event.head_commit.timestamp }}
+          build-args: |
+            BUILD=${{ github.sha }} ${{ github.event.head_commit.timestamp }}
+            RELEASE=${{ steps.release.outputs.number }}
+          secret-envs: |
+            agent_release_key=RELEASE_KEY
+            agent_release_key_next=RELEASE_KEY_NEXT
           cache-from: type=gha
+
+  # On a real Windows: installing, the rights of its folders, updating, removing.
+  windows:
+    needs: image
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: agent-windows
+          path: windows
+      # PowerShell 5.1, which every Windows has.
+      - name: Install, update and remove the agent
+        shell: powershell
+        run: .\windows\try-agent.ps1 windows

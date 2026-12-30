@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT reach AS \"reach!: IpNet\" FROM agents WHERE host_id = $1 AND state = 'trusted' AND reach IS NOT NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "reach!: IpNet",
+        "type_info": "Inet",
+        "origin": {
+          "Table": {
+            "table": "agents",
+            "name": "reach"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "41b0ac4e6453979beeea6cbd475364fa769c103678aa76976c04c645d13f9520"
+}

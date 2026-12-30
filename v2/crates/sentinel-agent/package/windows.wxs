@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The agent's installer for Windows. scripts/package-agent-windows.sh makes
+     it on Linux with wixl, and adds what wixl leaves out. -->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="Sentinel Agent" Version="$(var.Version)" Manufacturer="Sentinel" Language="1033"
+           UpgradeCode="3E0B6C5E-6E0C-4F0B-9B7E-2C1A5D8F4A61">
+    <Package InstallerVersion="500" InstallScope="perMachine" Compressed="yes"
+             Description="Reports how this server is to Sentinel" />
+    <Media Id="1" Cabinet="agent.cab" EmbedCab="yes" />
+    <!-- Sentinel hands out the agent that fits it, which may also be an older one. -->
+    <MajorUpgrade AllowDowngrades="yes" />
+
+    <!-- Where Sentinel is, the install token, and a proxy. The script keeps
+         TOKEN out of the installer's log. -->
+    <Property Id="SERVER" Secure="yes" />
+    <Property Id="TOKEN" Secure="yes" />
+    <Property Id="PROXY" Secure="yes" />
+    <!-- Its file always comes along, also when the one there is newer. -->
+    <Property Id="REINSTALLMODE" Value="amus" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+    <Property Id="ARPNOREPAIR" Value="1" />
+
+    <Condition Message="Sentinel shows the command that installs the agent: open Hosts, Add host, Server.">SERVER OR Installed OR WIX_UPGRADE_DETECTED</Condition>
+    <Condition Message="The agent needs Windows Server 2016, Windows 10 or newer.">Installed OR VersionNT64 &gt;= 603</Condition>
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLDIR" Name="Sentinel Agent">
+          <Component Id="Agent" Guid="B7C5F1D0-5A53-4C38-8D43-7D2C1B0E9F27" Win64="yes">
+            <File Id="agent" Name="sentinel-agent.exe" Source="$(var.Program)" KeyPath="yes" />
+            <!-- An account of its own, which Windows makes. Never the system's. -->
+            <ServiceInstall Id="service" Name="SentinelAgent" DisplayName="Sentinel Agent"
+                            Description="Reports how this server is to Sentinel." Type="ownProcess" Start="auto"
+                            ErrorControl="normal" Account="NT SERVICE\SentinelAgent" Arguments="service" Vital="yes" />
+            <ServiceControl Id="control" Name="SentinelAgent" Start="install" Stop="both" Remove="uninstall" Wait="yes" />
+            <!-- Installs an update that the agent brought, when the agent starts it. -->
+            <ServiceInstall Id="updater" Name="SentinelAgentUpdate" DisplayName="Sentinel Agent Update"
+                            Description="Installs updates of the Sentinel agent that Sentinel's release key signed."
+                            Type="ownProcess" Start="demand" ErrorControl="normal" Arguments="update-service" Vital="yes" />
+            <ServiceControl Id="updaterControl" Name="SentinelAgentUpdate" Stop="both" Remove="uninstall" Wait="yes" />
+          </Component>
+        </Directory>
+      </Directory>
+    </Directory>
+
+    <!-- Makes the agent's folders for its account alone, and writes where
+         Sentinel is. Settings and key stay when the agent is removed. -->
+    <CustomAction Id="Setup" FileKey="agent" Execute="deferred" Impersonate="no" Return="check"
+                  ExeCommand="setup --server &quot;[SERVER]&quot; --token &quot;[TOKEN]&quot; --proxy &quot;[PROXY]&quot;" />
+    <!-- What Windows' installer cannot say about services. -->
+    <CustomAction Id="Rights" FileKey="agent" Execute="deferred" Impersonate="no" Return="check"
+                  ExeCommand="service-rights" />
+    <InstallExecuteSequence>
+      <Custom Action="Setup" After="InstallServices">SERVER AND NOT REMOVE</Custom>
+      <Custom Action="Rights" After="Setup">NOT REMOVE</Custom>
+    </InstallExecuteSequence>
+
+    <Feature Id="All" Level="1">
+      <ComponentRef Id="Agent" />
+    </Feature>
+  </Product>
+</Wix>

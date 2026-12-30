@@ -5,6 +5,7 @@ use std::fmt;
 use std::str::FromStr;
 
 use regex::{Regex, RegexBuilder};
+use sentinel_core::agent::catalog;
 use sentinel_state::threshold::{Levels, Measure, Thresholds};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
@@ -110,6 +111,22 @@ pub struct Match {
     /// as being a UPS.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answers: Option<Oid>,
+    /// Not a device: a server whose agent runs on this system.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<AgentOs>,
+    /// Not a device: the media server of this name, such as `silo`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub media: Option<String>,
+}
+
+/// The systems that an agent runs on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentOs {
+    /// Linux.
+    Linux,
+    /// Windows.
+    Windows,
 }
 
 /// Where a fact comes from.
@@ -235,10 +252,15 @@ pub struct Check {
     /// Read by Sentinel's own code, or ...
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub built_in: Option<BuiltIn>,
-    /// ... read over SNMP as described. A later format can add other ways,
-    /// such as from an agent.
+    /// ... read over SNMP as described, or ...
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub snmp: Option<Read>,
+    /// ... reported by the agent, under the name of the metric.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub agent: bool,
+    /// ... said by a media server, under the name of the metric.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub media: bool,
     /// From when on it is a problem.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thresholds: Option<Limits>,
@@ -570,8 +592,13 @@ impl Profile {
             return err("about: 2,000 characters at most".to_owned());
         }
         for (n, m) in self.matches.iter().enumerate() {
-            if m.object_id.is_none() && m.description.is_none() && m.answers.is_none() {
-                return err(format!("match {}: give object_id, description or answers", n + 1));
+            let device = m.object_id.is_some() || m.description.is_some() || m.answers.is_some();
+            let ways = [device, m.agent.is_some(), m.media.is_some()];
+            if ways.into_iter().filter(|w| *w).count() != 1 {
+                return err(format!(
+                    "match {}: give object_id, description or answers for a device, agent for a server, or media for a media server",
+                    n + 1
+                ));
             }
             if let Some(o) = m.answers.as_ref().filter(|o| !o.is_value()) {
                 return err(format!(
@@ -662,6 +689,22 @@ impl Check {
         if self.usual && (self.thresholds.is_some() || !self.unit.is_empty()) {
             return Err("usual is for a word or a text, without a unit and thresholds".to_owned());
         }
+        if self.agent {
+            if self.built_in.is_some() || self.snmp.is_some() {
+                return Err("give one of built_in, snmp, agent and media".to_owned());
+            }
+            return self.check_agent();
+        }
+        if self.media {
+            if self.built_in.is_some() || self.snmp.is_some() {
+                return Err("give one of built_in, snmp, agent and media".to_owned());
+            }
+            // The machine it runs on has a CPU and disks too.
+            if !self.metric.starts_with("media_") || !is_id(&self.metric, '_', 60) {
+                return Err("metric: those of a media server begin with media_".to_owned());
+            }
+            return Ok(());
+        }
         let read = match (&self.built_in, &self.snmp) {
             (
                 Some(
@@ -676,12 +719,31 @@ impl Check {
             }
             (Some(_), None) => return Ok(()),
             (None, Some(r)) => r,
-            _ => return Err("give either built_in or snmp".to_owned()),
+            _ => return Err("give one of built_in, snmp, agent and media".to_owned()),
         };
         if !is_id(&self.metric, '_', 60) {
             return Err("metric: use lower-case letters, digits and _".to_owned());
         }
         read.check(self)
+    }
+
+    /// What an agent reports has its name and unit already.
+    fn check_agent(&self) -> Result<(), String> {
+        let Some(m) = catalog::kept(&self.metric) else {
+            return Err(format!("metric: the agent has no {:?}", self.metric));
+        };
+        if m.unit != self.unit {
+            return Err(format!("unit: {} is in {:?}", self.metric, m.unit));
+        }
+        if m.many != self.name.contains("{label}") {
+            return Err(if m.many {
+                "name: needs {label} in it, to tell several apart"
+            } else {
+                "name: there is only one, so no {label}"
+            }
+            .to_owned());
+        }
+        Ok(())
     }
 }
 

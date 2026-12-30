@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use axum::Json;
 use axum::extract::rejection::QueryRejection;
 use axum::extract::{Query, State};
-use sentinel_store::overview::{self, Reach, Uptime};
+use sentinel_store::overview::{self, Reach, Troubled, Uptime};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
@@ -16,6 +16,8 @@ use super::status::{HostRef, folders};
 use super::{ApiError, AppState};
 
 const NOISIEST: i64 = 10;
+/// Names under each total; the rest is a number.
+const NAMED: usize = 3;
 
 /// What the figures are about.
 #[derive(Debug, Default, Deserialize, IntoParams)]
@@ -44,12 +46,122 @@ pub struct OverviewView {
     /// `unknown`, `pending`, `paused`, `disabled`, `downtime` or `affected`.
     /// The checks of outside services are left out.
     pub services: BTreeMap<String, i64>,
+    /// What is in trouble, by name.
+    pub trouble: Trouble,
     /// Open problems over time, oldest first; the last step ends now.
     pub trend: Vec<TrendStep>,
     /// What was raised most in the last 7 days, the most first.
     pub noisiest: Vec<NoisyCheck>,
     /// How much of the time hosts were up.
     pub availability: Availability,
+}
+
+/// What is in trouble, the worst first.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct Trouble {
+    /// Hosts that are down, unreachable or, without a check of their own, in
+    /// trouble.
+    pub hosts: TroubleList,
+    /// Hosts with services that are not well.
+    pub services: TroubleList,
+    /// Outside services.
+    pub outside: TroubleList,
+}
+
+/// The first few, and how many there are.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TroubleList {
+    /// The worst.
+    pub items: Vec<TroubledHost>,
+    /// How many there are in all.
+    pub total: usize,
+}
+
+/// A host in trouble.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TroubledHost {
+    /// The host.
+    pub host: HostRef,
+    /// `down` or `unreachable`, or else the worst of its services:
+    /// `critical`, `warning` or `unknown`.
+    pub state: String,
+    /// Its critical services.
+    pub critical: i64,
+    /// Warning.
+    pub warning: i64,
+    /// Unknown.
+    pub unknown: i64,
+    /// Since when (RFC 3339).
+    pub since: Option<String>,
+    /// How many of its checks this is about: 1 for the host itself, or else
+    /// its services that are not well.
+    pub checks: i64,
+    /// Of those, how many someone acknowledged, or what causes them.
+    pub acknowledged: i64,
+}
+
+impl TroubledHost {
+    /// `services`: about its services, not about the host itself.
+    fn new(t: &Troubled, services: bool) -> Self {
+        let own = t.own_state.is_some() && !services;
+        let worst = if t.critical > 0 {
+            "critical"
+        } else if t.warning > 0 {
+            "warning"
+        } else {
+            "unknown"
+        };
+        Self {
+            host: HostRef {
+                id: t.host_id,
+                name: t.host.clone(),
+            },
+            state: t.own_state.clone().unwrap_or_else(|| worst.to_owned()),
+            critical: t.critical,
+            warning: t.warning,
+            unknown: t.unknown,
+            since: t.own_since.clone().or_else(|| t.since.clone()),
+            checks: if own {
+                1
+            } else {
+                t.critical + t.warning + t.unknown
+            },
+            acknowledged: if own { i64::from(t.own_acked) } else { t.acked },
+        }
+    }
+
+    /// The worst first; of the same kind, what nobody has taken yet.
+    fn rank(&self) -> (usize, bool) {
+        let states = ["down", "critical", "warning", "unreachable", "unknown"];
+        let state = states
+            .iter()
+            .position(|s| *s == self.state)
+            .unwrap_or(states.len());
+        (state, self.acknowledged >= self.checks)
+    }
+}
+
+fn named<'a>(hosts: impl Iterator<Item = &'a Troubled>, services: bool) -> TroubleList {
+    let mut items: Vec<_> = hosts.map(|t| TroubledHost::new(t, services)).collect();
+    items.sort_by_key(TroubledHost::rank);
+    let total = items.len();
+    items.truncate(NAMED);
+    TroubleList { items, total }
+}
+
+impl Trouble {
+    fn new(all: &[Troubled]) -> Self {
+        let ours = || all.iter().filter(|t| !t.outside);
+        Self {
+            hosts: named(ours().filter(|t| t.own_state.is_some() || t.by_services), false),
+            services: named(ours().filter(|t| t.critical + t.warning + t.unknown > 0), true),
+            outside: named(
+                all.iter()
+                    .filter(|t| t.outside && (t.own_state.is_some() || t.by_services)),
+                false,
+            ),
+        }
+    }
 }
 
 /// One step of the trend.
@@ -175,6 +287,9 @@ pub async fn read(
     let services = overview::services(&mut conn, reach)
         .await
         .map_err(ApiError::internal)?;
+    let troubled = overview::troubled(&mut conn, reach)
+        .await
+        .map_err(ApiError::internal)?;
     let mut trend: Vec<TrendStep> = Vec::new();
     for bar in overview::trend(&mut conn, reach, hours, step)
         .await
@@ -210,6 +325,7 @@ pub async fn read(
         hosts: hosts.into_iter().collect(),
         outside: outside.into_iter().collect(),
         services: services.into_iter().collect(),
+        trouble: Trouble::new(&troubled),
         trend,
         noisiest: noisiest
             .into_iter()

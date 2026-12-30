@@ -11,6 +11,7 @@ pub mod channels;
 pub mod deliver;
 mod digest;
 pub mod email;
+mod jokes;
 pub mod media;
 pub mod message;
 pub mod replay;
@@ -51,6 +52,13 @@ async fn number_setting(settings: &Settings, key: &str) -> Option<i64> {
     settings.get(SettingDef::find(key)?).await.ok()?.as_i64()
 }
 
+async fn flag(settings: &Settings, key: &str) -> bool {
+    let Some(def) = SettingDef::find(key) else {
+        return false;
+    };
+    settings.get(def).await.is_ok_and(|v| v.as_bool() == Some(true))
+}
+
 pub(crate) async fn server_name(settings: &Settings) -> String {
     text_setting(settings, "general.server_name")
         .await
@@ -74,6 +82,8 @@ struct World {
     server: String,
     url: Option<String>,
     texts: Texts,
+    /// A funny last line is wanted.
+    jokes: bool,
     now: i64,
 }
 
@@ -133,6 +143,7 @@ impl World {
             server: server_name(settings).await,
             url: text_setting(settings, "general.external_url").await,
             texts: Texts::load(conn).await?,
+            jokes: flag(settings, "alerts.jokes").await,
             now,
         })
     }
@@ -354,7 +365,10 @@ impl<'a> Outbox<'a> {
             },
         );
         let (subject, body) = w.texts.get(to.channel_id, event.key());
-        let (subject, body) = message::compose(subject, body, &values);
+        let (subject, mut body) = message::compose(subject, body, &values);
+        if let Some(joke) = jokes::line(p, event, to).filter(|_| w.jokes) {
+            body = format!("{}\n\n{joke}", body.trim_end());
+        }
         store::queue(
             conn,
             &NewMessage {
@@ -636,10 +650,20 @@ async fn tell_updates(
         else {
             continue;
         };
+        // One that falls below a level and comes back got no worse for those
+        // who heard of that level before.
+        let heard = match event {
+            Event::Worse => store::told_severities(conn, p.id).await?,
+            _ => Vec::new(),
+        };
+        let news = |m: &Media| {
+            let before = heard.iter().filter(|(id, _)| *id == m.id);
+            before.map(|(_, s)| rank(s)).max() < Some(rank(&p.severity))
+        };
         let to: Vec<Media> = w
             .media
             .iter()
-            .filter(|m| told.contains(&m.id) && Some(m.user_id) != u.actor_id)
+            .filter(|m| told.contains(&m.id) && Some(m.user_id) != u.actor_id && news(m))
             .cloned()
             .collect();
         for m in &to {

@@ -27,7 +27,7 @@ use crate::ingest::Judge;
 use crate::secrets::{KeyRing, SecretsError};
 use crate::triggers::now;
 use plan::{Plan, Plans};
-use session::{NO_SYSTEM, Task, signed_in};
+use session::{NO_SYSTEM, Task, With, signed_in};
 
 /// Devices that are read at the same time.
 const AT_ONCE: usize = 8;
@@ -68,12 +68,12 @@ async fn copy(
     keys: &Arc<KeyRing>,
     plans: &Plans,
     due: &Due,
-) -> Result<Result<i64, String>, ConfigError> {
+) -> Result<Result<Option<i64>, String>, ConfigError> {
     let Some(system) = due.plan.system else {
         return Ok(Err(NO_SYSTEM.to_owned()));
     };
     let mut task = Task::Config(Zeroizing::default());
-    let done = signed_in(store_, keys, plans, due.host, &due.plan, due.last, &mut task).await?;
+    let done = signed_in(store_, keys, plans, due.host, &due.plan, due.with, &mut task).await?;
     if let (Ok(_), Task::Config(sent)) = (&done, task) {
         let mut conn = store_.pool().acquire().await.map_err(StoreError::from)?;
         kept::keep(&mut conn, keys, due.host, system, sent).await?;
@@ -100,8 +100,8 @@ async fn one(store_: Store, keys: Arc<KeyRing>, plans: Arc<Plans>, due: Due) -> 
 struct Due {
     host: i64,
     plan: Plan,
-    /// The sign-in that worked last.
-    last: Option<i64>,
+    /// The sign-ins to use.
+    with: With,
     /// It is its turn this night: if that fails, the night counts.
     nightly: bool,
 }
@@ -147,10 +147,11 @@ impl Copier {
                 continue;
             }
             let plan = plans.of(h.id);
-            if !plan.on || plan.system.is_none() || plan.credentials.is_empty() {
+            let row = rows.remove(&h.id).unwrap_or_default();
+            let own = row.own_credential_id.filter(|_| row.asked_at.is_some());
+            if !plan.on || plan.system.is_none() || (plan.credentials.is_empty() && own.is_none()) {
                 continue;
             }
-            let row = rows.remove(&h.id).unwrap_or_default();
             let nightly = row.tried_at.is_some_and(|t| t < night);
             // `running`: it fell over in the middle.
             // Not where only a rule vouches for the device: a password would go to
@@ -160,8 +161,9 @@ impl Copier {
                 let of = Due {
                     host: h.id,
                     plan,
-                    last: row.credential_id,
-                    nightly,
+                    with: own.map_or(With::Shared(row.credential_id), With::Own),
+                    // Nobody's own sign-in counts for the night.
+                    nightly: nightly && own.is_none(),
                 };
                 due.push((row.asked_at.is_none(), of));
             }
@@ -186,7 +188,7 @@ impl Copier {
                 break;
             }
             let mut conn = self.store.pool().acquire().await.map_err(StoreError::from)?;
-            if !store::begins(&mut conn, due.host).await? {
+            if !store::begins(&mut conn, due.host, due.with.own()).await? {
                 continue;
             }
             drop(conn);

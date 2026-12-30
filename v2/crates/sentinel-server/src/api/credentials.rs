@@ -55,7 +55,7 @@ fn may_see(caller: &Caller) -> Result<(), ApiError> {
 /// Whoever says where a credential is sent could have it sent to themselves.
 fn may_change(caller: &Caller) -> Result<(), ApiError> {
     may_see(caller)?;
-    caller.require_recent_mfa()
+    caller.require_person()
 }
 
 /// Credentials, by name, without their secrets.
@@ -292,7 +292,7 @@ pub async fn test(
     may_see(&caller)?;
     if body.credential.is_some() {
         // The places in the request say where it goes.
-        caller.require_recent_mfa()?;
+        caller.require_person()?;
     }
     let _slot = TRIES.try_acquire().map_err(|_| {
         ApiError::Unavailable("Other tests are still running. Try again in a few seconds.".to_owned())

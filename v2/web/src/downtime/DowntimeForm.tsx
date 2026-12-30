@@ -3,6 +3,8 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api/client'
 import { fieldError } from '../api/field-error'
 import { FormError } from '../feedback/FormError'
+import { DOWNTIME_LINE } from '../feedback/fun'
+import { useFun } from '../prefs/prefs'
 import { DAY_NAMES, DAYS, type Day } from '../settings/time-periods'
 import { useTimeZone } from '../time/useTimeZone'
 import { fromZoned, toZoned } from '../time/zoned'
@@ -39,6 +41,7 @@ export function DowntimeForm({ of, series, targets: given = [], onClose, card }:
   const own = useTimeZone()
   const client = useQueryClient()
   const toast = useToast()
+  const fun = useFun()
   const id = useId()
   const begun = of?.state === 'active'
   const old = of ?? series
@@ -83,7 +86,7 @@ export function DowntimeForm({ of, series, targets: given = [], onClose, card }:
       return d.state === 'active' ? 'Downtime has begun' : 'Downtime planned'
     },
     onSuccess: async (title) => {
-      toast.push({ kind: 'success', title })
+      toast.push({ kind: 'success', title, detail: fun && !of && !series ? DOWNTIME_LINE : undefined })
       await client.invalidateQueries()
       onClose()
     },

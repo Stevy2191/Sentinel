@@ -83,8 +83,9 @@ every host.
 | `problem_events` | A problem's timeline ([problems.md](problems.md)) | The database itself writes `opened`, `severity` and `closed` |
 | `comments` | Notes on a host (`service_id` NULL) or a service | |
 | `service_dependencies` | The services a service depends on, on any host | As `host_parents` |
-| `service_links` (view) | Those, and the ones that go without saying: checks read over SNMP depend on "SNMP answers" | Read this one for causes |
+| `service_links` (view) | Those, and the ones that go without saying: checks read over SNMP depend on "SNMP answers", those of an agent on "Agent reports" | Read this one for causes |
 | `host_parents` | The hosts a host is reached through ([one-outage-one-alert.md](one-outage-one-alert.md)) | No loops: refused under an advisory lock |
+| `first_at_site` | The first device at a site, where finding parents begins ([connections.md](connections.md#parents-from-links-b5)) | Goes with its host |
 | `downtimes`, `downtime_targets` | Planned downtime and what people picked for it ([downtime.md](downtime.md)) | Targets have no foreign key: history survives a deletion |
 | `downtime_hosts` | What that comes down to, per host or service, with the times it held | Ask through `downtime_at(host, service, time)` |
 | `downtime_series`, `downtime_series_targets` | Downtime that comes back: the pattern and what it is for | Makes `downtimes` rows a week ahead |
@@ -98,6 +99,8 @@ every host.
 | `tickets`, `ticket_problems` | Tickets that Sentinel opened, and the problems each is about | `problems.ticket` is what people see, also when they entered it |
 | `ticket_jobs`, `ticket_comments` | What the desk still has to hear; which of its comments were read | The database itself queues events, except those from the desk |
 | `credentials`, `credential_places` | Sign-ins for devices, and the folders and host groups each may be used in ([credentials.md](credentials.md)) | Secrets are sealed. Which ones a host tries are the settings `snmp.credentials` and `ssh.credentials` (ids) |
+| `user_credentials` | SSH sign-ins that belong to one person ([credentials.md](credentials.md#a-persons-own)) | Sealed. Read them only for their owner; never join them into lists for others. Go with the user, and when their password is reset |
+| `user_devices` | The devices, by SSH key, that a person said may get their password | One key per person and host |
 | `ssh_keys` | Who answers when Sentinel signs in to a host's device over SSH ([config-backup.md](config-backup.md)) | The first one stays until a person accepts another |
 | `config_copies` | How the nightly copy of a device is doing ([config-backup.md](config-backup.md#copies-g2-g3)) | One row per host; goes with it |
 | `device_configs` | Each configuration a device had, one row per change | Sealed. The numbers and names of sections beside it are plain |
@@ -211,7 +214,7 @@ retention policy, or a line with a reason in `NO_RETENTION`
 
 ## Changing it
 
-1. Write the next migration; never edit one that is on `v2`
+1. Write the next migration; never edit one that is on `main`
    ([database.md](database.md)).
 2. Give a new table retention or a reason (above).
 3. If a query changed, run `./scripts/test-db.sh --prepare` and commit

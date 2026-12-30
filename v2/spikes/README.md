@@ -1,7 +1,7 @@
 # Phase 0 protocol spikes
 
 Question: can three young Rust crates carry Sentinel 2's network side?
-Run date 2026-12-10, against `deploy/snmpsim` (Python snmpsim 1.2.2, 30
+Run date 2026-12-10, against `deploy/snmpsim` (of Sentinel 1, since removed) (Python snmpsim 1.2.2, 30
 simulated devices on UDP 1161-1190) and hand-built flow packets.
 
 ```
@@ -121,3 +121,147 @@ Notes for the build:
 Release builds of the phase 0 skeleton: `sentinel-server` 1.9 MB,
 `sentinel-agent` 0.35 MB (stripped, thin LTO). The agent budget is about
 10 MB.
+
+# Phase 5 spikes (A1)
+
+What could be tried without test machines, 2026-12-26. Still open, because they
+need real servers: every Windows value under the service account, what a
+Windows Update search costs, whether Windows and systemd say that a shutdown is
+on purpose, the wait through a real Cloudflare Tunnel, and Redfish, Proxmox and
+Prism Central with read-only accounts.
+
+## Word: docx-rs 0.4.22: go
+
+MIT, 870,000 downloads in 90 days. A report with a logo, a heading, a header,
+page numbers and a table of 60 rows took 1 ms; LibreOffice opened it and drew it
+right. The trial program was 4.5 MB in all. Hostile text (`<b>&"`) and Japanese
+came out as text. It has not been opened in Word itself yet.
+
+## PDF: Typst 0.15.1 through typst-as-lib 0.18.1: go, with two notes
+
+The same report took 20 ms (47 KB, fonts included). Text given as a value is
+never read as Typst code: `#read("/etc/passwd")` in a comment was printed as it
+is. So the template is ours and every word from people or devices goes in as a
+value, never into the template's text.
+
+- **It adds about 50 MB to the server's program**, with its fonts. Put it
+  behind a crate of its own (`sentinel-reports`), and look at which fonts are
+  needed.
+- **The fonts have no Japanese or Chinese**: boxes were printed. Say so in the
+  Help article, or let an administrator add a font.
+
+## MSI on Linux: wixl 0.103 (msitools): go
+
+LGPL, a program we only run while building, so it does not touch our license, and
+WiX with its maintenance fee is not needed. It made a 64-bit MSI with the
+service under its own account (`NT SERVICE\SentinelAgent`), upgrades, and
+registry values. It has not been installed on Windows yet. wixl leaves out some
+things without failing:
+
+- `Hidden` and `Secure` on a property are ignored, with only a message. Without
+  them the **install token would stand in the installer's log**. `msibuild -q`
+  can write `MsiHiddenProperties` and `SecureCustomProperties` afterward; the
+  build must check with `msiinfo` that both are there.
+- Restarting the service after a crash cannot be set. The agent does that
+  itself when it is installed.
+
+## The 50 second wait behind a proxy: go
+
+With the real agent and server:
+
+| In between | What happened |
+| --- | --- |
+| nginx 1.24 with its own settings (60 s) | Each wait is held for the full 50 s |
+| nginx that gives up after 30 s | One error 504, then the agent waits 25 s at a time by itself |
+
+Nginx Proxy Manager gives up after 90 s, and Cloudflare after
+[125 s](https://developers.cloudflare.com/fundamentals/reference/connection-limits/)
+below Enterprise, so both leave room.
+
+## Windows Update without a search
+
+Microsoft's page on
+[`Online`](https://learn.microsoft.com/en-us/windows/win32/api/wuapi/nf-wuapi-iupdatesearcher-put_online)
+only says that it decides whether a search goes online. Whether an offline
+search gives what Windows last found has to be tried on a real server.
+
+# Media server spikes (L1 of the later plan)
+
+Tried on 2026-12-27 on test servers of our own with two short test films: Silo built
+from its source (commit d5b08d2b, pre-release), Jellyfin 12.4.0 and Plex 1.43.6
+(not claimed, so without an account and without Plex Pass). **Still open, because they
+need a real server:** Plex with a token and a transcode,
+and all three with a large library.
+
+## Silo: go
+
+Added on 2026-12-29, same version: somebody watched a film that had to be converted, through
+its Jellyfin port. `admin/sessions` had everything the page needs, and the read-only key was
+enough for every question that Sentinel asks. The recorded answers are in
+`v2/crates/sentinel-media/recorded/silo`.
+
+`Authorization: Bearer sa_...`. A key with only `admin:monitor:read` was tried against a
+full administrator's key:
+
+| What | Under `/api/v2/` | Read-only key |
+| --- | --- | --- |
+| Start time, PostgreSQL and Redis with their delay, errors and warnings of 24 h | `admin/server/status` | Yes |
+| CPU, load, memory, disks (without their paths), network, GPU | `admin/system/resources` | Yes |
+| Who is watching | `admin/sessions` | Yes |
+| Streams and bandwidth sent, over time | `admin/stats/timeseries` | Yes |
+| Plays, top titles | `admin/stats/playback-activity`, `top-activity` | Yes |
+| History, failed starts and buffering | `admin/playback-history`, `admin/insights/problems` | Yes |
+| Libraries by name with their number of titles | `admin/insights/library` | Yes |
+| Every film with file size | `admin/catalog/items` | Yes, in pages |
+| Users, nodes | `admin/users`, `admin/nodes/summary` | Yes |
+| Version | `system/info` | Yes, as a commit |
+| Totals of films, shows, files and storage in one answer | `admin/stats` | **No, 403** |
+| Tasks, logs, build number, library settings | `admin/tasks`, `admin/logs/app`, `admin/system/build`, `libraries` | **No, 403** |
+
+- Making a library with that key was refused (403), so it does only read.
+- `admin/users` also gives e-mail addresses. Keep the number, not the answer.
+- `/metrics` is on a port of its own, off by default and without a sign-in: not used.
+
+## Jellyfin: go
+
+`Authorization: MediaBrowser Token="..."`. `/health` needs no key. With one: version and
+waiting restart (`/System/Info`), free and used space per library
+(`/System/Info/Storage`), films, shows and episodes (`/Items/Counts`), who is watching with
+bit rate and why it is transcoded (`/Sessions`), 20 tasks with their last run
+(`/ScheduledTasks`), sign-ins and errors (`/System/ActivityLog/Entries`), users.
+
+- **Every key can change everything**: the key started a library scan. There is no
+  read-only one.
+- A folder that does not exist yet has free space `-1`: that is "not known", not full.
+- Not there: CPU, memory, uptime, playback history. `HasUpdateAvailable` was always false;
+  whether it still works was not found out.
+
+## Plex: go, but less of it was tried
+
+`/identity` needs no token. `X-Plex-Token` for the rest: who is watching
+(`/status/sessions`), history (`/status/sessions/history/all`), libraries, size per
+library (`/media/providers?includeStorage=1`), tasks (`/butler`), work going on
+(`/activities`), a waiting update (`/updater/status`), number of transcodes (`/`).
+
+- CPU, memory and total bandwidth (`/statistics/...`) answered 404 without Plex Pass.
+- Without `Accept: application/json` the answers are XML.
+- Not there: free disk space, uptime, errors.
+
+## Later additions: go, tried on empty servers
+
+- **Emby 4.10.3.0**, key in `X-Emby-Token`, paths under `/emby`: `/System/Info`, `/Sessions`,
+  `/Items/Counts`, `/ScheduledTasks`, `/System/ActivityLog/Entries`,
+  `/Library/VirtualFolders`, `/Users/Query`.
+- **Audiobookshelf**, bearer token: `/healthcheck` and `/status` without one; under `/api`
+  `users/online`, `sessions`, `sessions/open`, `tasks`, `backups`. Tried with a person's
+  sign-in, not yet with an API key.
+- **Navidrome 0.66.0**: `/ping` without a sign-in, `/rest/getNowPlaying` with a user and
+  password, `/metrics` when it is turned on.
+- **Sonarr 4.0.20 and Radarr 7.1.2** (`/api/v3`), **Prowlarr 3.2.1** (`/api/v1`), key in
+  `X-Api-Key`; `/ping` needs none. `system/status`, `health`, `history`; Sonarr and Radarr
+  also `diskspace`, `queue/status`, `wanted/missing`, `system/task`, `system/backup`;
+  Prowlarr `indexer`, `indexerstatus`, `indexerstats`, `applications`. The same key made a
+  tag (201), so it is not read-only. `update` gave 500 here: do not depend on it.
+- **Seerr 3.5.2**, `X-Api-Key`: `/api/v1/status` without one. `request/count`,
+  `issue/count`, `settings/about`, `settings/jobs` gave 403 until there was an
+  administrator (added to its database by hand for this test).

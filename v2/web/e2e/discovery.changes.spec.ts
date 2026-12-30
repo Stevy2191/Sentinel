@@ -29,6 +29,20 @@ test('what a scan found is reviewed, added or ignored', async ({ page }) => {
   await ignored.getByRole('checkbox', { name: 'Select 10.20.10.88' }).check()
   await page.getByRole('button', { name: 'Do not ignore' }).click()
   await expect(ignored.locator('tbody tr')).toHaveCount(1)
+
+  // Off the list, all at once, and nothing of it is ignored.
+  await page.getByRole('tab', { name: 'Inbox' }).click()
+  await expect(found.locator('tbody tr')).toHaveCount(3)
+  await found.getByRole('checkbox', { name: 'Select 10.20.10.88' }).check()
+  await page.getByRole('button', { name: 'Unselect all' }).click()
+  await expect(found.getByRole('checkbox', { name: 'Select 10.20.10.88' })).not.toBeChecked()
+  await found.getByRole('checkbox', { name: 'Select 10.20.10.88' }).check()
+  await page.getByRole('button', { name: 'Select all 3' }).click()
+  await page.getByRole('button', { name: 'Remove from list' }).click()
+  await expect(page.getByText('3 devices were removed.')).toBeVisible()
+  await expect(page.getByText('Nothing new')).toBeVisible()
+  await page.getByRole('tab', { name: 'Ignored' }).click()
+  await expect(ignored.locator('tbody tr')).toHaveCount(1)
 })
 
 test('a scan is set up, started and stopped', async ({ page }) => {
