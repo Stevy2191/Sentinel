@@ -7,13 +7,15 @@ on:
     paths: ["v2/**", ".github/workflows/v2.yml"]
   push:
     branches: [main]
-    paths: ["v2/**", ".github/workflows/v2.yml"]
+    # Also v2-image.yml: it publishes only what was tested here.
+    paths: ["v2/**", ".github/workflows/v2.yml", ".github/workflows/v2-image.yml"]
 
 permissions:
   contents: read
 
 concurrency:
-  group: v2-${{ github.ref }}
+  # On main each commit is tested to the end: its image waits for that.
+  group: v2-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: true
 
 jobs:

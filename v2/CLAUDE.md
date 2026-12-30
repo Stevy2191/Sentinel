@@ -70,7 +70,8 @@ For small IT teams and homelabs alike.
 - Sentinel 2 is on **`main`**, in the `v2/` folder (owner, 2026-12-28; until
   then on the branch `v2`, which takes no more changes).
 - Feature work: branch from `main`, open a PR into `main`. CI must be green.
-  Every merge is published as the `edge` image that installs run.
+  Every merge whose tests pass on `main` is published as the `edge` image that installs
+  run (see "Publishing" in `docs/dev/deploy.md`).
 - Sentinel 1 (Go) was removed on 2026-12-28 (owner). Pages, Help and the README
   say "Sentinel", without a 2. "v1" in the plans means that first Sentinel. Its
   agent is still on some servers, so the installers of ours move it aside.
