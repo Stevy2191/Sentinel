@@ -809,7 +809,8 @@ pub async fn ignore(
     .await?)
 }
 
-/// Forgets these: they are hosts now, or the same as another.
+/// Forgets these: they are hosts now, the same as another, or someone took
+/// them off the list.
 pub async fn forget(conn: &mut PgConnection, ids: &[i64]) -> Result<(), StoreError> {
     sqlx::query!("DELETE FROM found_devices WHERE id = ANY($1)", ids)
         .execute(&mut *conn)

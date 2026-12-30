@@ -145,6 +145,7 @@ const ACTIONS: Record<string, string> = {
   'scan.start': 'Started scan',
   'scan.stop': 'Stopped scan',
   'discovery.ignore': 'Ignored what was found at',
+  'discovery.remove': 'Removed from the discovery inbox:',
   'discovery.restore': 'Stopped ignoring what was found at',
   'place.set': 'Said that Sentinel is plugged into',
   'place.forget': 'Let Sentinel find out where it is plugged in',
