@@ -139,6 +139,9 @@ The real app, running with made-up sites, devices and people.
     <td colspan="2"><a href="v2/docs/screenshots/network-map.png"><img src="v2/docs/screenshots/network-map.png" alt="Network map: internet, firewall, core switches and the annex behind a broken link"></a><br><sub>Network map, drawn by itself, with the use of each link</sub></td>
   </tr>
   <tr>
+    <td colspan="2"><a href="v2/docs/screenshots/own-overview.png"><img src="v2/docs/screenshots/own-overview.png" alt="An Overview page put together from boxes: a ring of hosts, hosts by site, services closest to their limits, by kind and over the last 24 hours"></a><br><sub>An Overview page of your own: pick the boxes, and how each one looks</sub></td>
+  </tr>
+  <tr>
     <td width="50%"><a href="v2/docs/screenshots/host-detail.png"><img src="v2/docs/screenshots/host-detail.png" alt="A switch with its numbers, front panel and graphs"></a><br><sub>A switch, with its front panel</sub></td>
     <td width="50%"><a href="v2/docs/screenshots/server.png"><img src="v2/docs/screenshots/server.png" alt="A server with CPU, memory, its fullest disk and network, and a day of graphs"></a><br><sub>A server with the agent</sub></td>
   </tr>
