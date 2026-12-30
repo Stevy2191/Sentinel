@@ -93,7 +93,7 @@ function About({ found }: { found: Detected }) {
       <p className="flex flex-wrap items-center gap-2">
         <Chip kind="ok">✓ It answers{found.credential && ` to ${found.credential.name}`}</Chip>
         {said.map((t) => (
-          <span key={String(t)} className="break-words rounded-full bg-raised px-2.5 py-0.5 text-xs font-medium">
+          <span key={String(t)} className="break-words rounded bg-raised px-2.5 py-0.5 text-xs font-medium">
             {t}
           </span>
         ))}

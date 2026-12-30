@@ -10,16 +10,10 @@ import { InShort } from '../overview/InShort'
 import { PlannedDowntime } from '../overview/PlannedDowntime'
 import { RecentlyFixed } from '../overview/RecentlyFixed'
 import { AvailabilityCard, Noisiest } from '../overview/Tables'
-import { CustomDraft } from '../overview/CustomDraft'
 import { Trend } from '../overview/Trend'
 
 /** Is everything all right, and if not, what is wrong? */
 export function Overview() {
-  const [params] = useSearchParams()
-  return params.has('custom') ? <CustomDraft /> : <Standard />
-}
-
-function Standard() {
   const [params, setParams] = useSearchParams()
   const site = /^\d+$/.test(params.get('site') ?? '') ? (params.get('site') ?? '') : ''
   const hours = Number(params.get('hours')) || 24

@@ -32,7 +32,7 @@
   --s6: 10 172 35;
   --s7: 152 135 239;
   --s8: 235 98 99;
-  --scroll: 78 85 91;     /* slate-600: scrollbars */
+  --scroll: 78 85 91; /* scrollbars */
 }
 
 [data-theme='light'] {
@@ -43,13 +43,13 @@
   --line: 215 220 224;
   --fg: 18 21 24;
   --muted: 84 93 101;
-  --brand: 11 114 140;
-  --ok: 24 121 82;
-  --warn: 148 96 0;
-  --crit: 204 42 20;
-  --info: 11 114 140;
+  --brand: 9 100 124;
+  --ok: 17 105 70;
+  --warn: 128 82 0;
+  --crit: 184 34 14;
+  --info: 9 100 124;
   --unkn: 106 76 175;
-  --primary: 11 114 140;
+  --primary: 9 100 124;
   --on-primary: 255 255 255;
   --nav-active: 230 234 237;
   /* Lines of a graph, in this order; checked for color blindness. */
@@ -61,7 +61,7 @@
   --s6: 0 138 23;
   --s7: 106 76 226;
   --s8: 236 70 71;
-  --scroll: 168 176 183;     /* slate-400 */
+  --scroll: 168 176 183;
 }
 
 @layer base {
@@ -119,10 +119,14 @@
   }
 }
 [data-theme='light'] input[type='checkbox']:checked { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 6.3l2.7 2.7L10 3.2' fill='none' stroke='white' stroke-width='2'/%3E%3C/svg%3E"); }
-/* Names are the thing you read: plain text that turns blue under the mouse. */
-main a.text-brand.font-medium, main a.text-brand.font-semibold { color: rgb(var(--fg)); }
-main a.text-brand.font-medium:hover, main a.text-brand.font-semibold:hover { color: rgb(var(--brand)); }
-main td .font-mono { font-family: inherit; font-size: inherit; font-variant-numeric: tabular-nums; }
+/* Names are what people read: plain text that takes the accent color under
+ * the mouse. Other links keep the accent color. */
+main :is(a, button).text-brand:is(.font-medium, .font-semibold) { color: rgb(var(--fg)); }
+main :is(a, button).text-brand:is(.font-medium, .font-semibold):hover { color: rgb(var(--brand)); }
+/* Addresses in tables are set like the words beside them, with even digits. */
+main :is(td, th).font-mono, main :is(td, .cards) .font-mono { font-family: inherit; font-size: inherit; font-variant-numeric: tabular-nums; }
 
+/* A state that needs nobody: words only, no filled badge (TONES in states.ts). */
 .quiet { padding-inline: 0; font-weight: 500; }
+/* Cards have no outline in the dark; white on near white needs one. */
 [data-theme='light'] .light-edge { box-shadow: 0 0 0 1px rgb(var(--line)); }

@@ -81,7 +81,7 @@ export function ChannelEditor({ channel, row, onSaved, onGone }: Props) {
   return (
     <form
       aria-label={channel ? channel.name : 'New channel'}
-      className="space-y-4 rounded-xl border border-line bg-surface p-5"
+      className="space-y-4 rounded-lg light-edge bg-surface p-5"
       onSubmit={(e) => {
         e.preventDefault()
         save.mutate()

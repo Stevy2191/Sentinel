@@ -22,7 +22,7 @@ export function FolderCard({ folder, folders }: { folder: Folder; folders: Folde
   const close = () => setOpen(null)
   const root = folder.parent_id === null
   return (
-    <section aria-labelledby="folder-name" className="min-w-0 rounded-xl border border-line bg-surface p-5">
+    <section aria-labelledby="folder-name" className="min-w-0 rounded-lg light-edge bg-surface p-5">
       <div className="flex flex-wrap items-center gap-2">
         <h2 id="folder-name" className="mr-auto min-w-0 break-words text-lg font-semibold">
           {folderPath(folder)}
@@ -151,7 +151,7 @@ function FolderSettings({ folder, folders, mayEdit }: { folder: Folder; folders:
   )
 }
 
-const SetHere = () => <span className="rounded-full bg-brand/15 px-2.5 py-0.5 text-xs font-medium text-brand">set here</span>
+const SetHere = () => <span className="rounded bg-brand/15 px-2.5 py-0.5 text-xs font-medium text-brand">set here</span>
 
 function FolderTagsDialog({ folder, tags, onClose }: { folder: Folder; tags: TagHere[]; onClose: () => void }) {
   const client = useQueryClient()

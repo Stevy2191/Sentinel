@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link, useSearchParams } from 'react-router'
+import { Link } from 'react-router'
 import { quietLine } from '../feedback/fun'
 import { SiteFilter } from '../list/Filters'
 import { useFun } from '../prefs/prefs'
@@ -7,8 +7,6 @@ import { HOST_STATES, SERVICE_STATES } from '../status/states'
 import { Lasted } from '../time/Lasted'
 import { cx } from '../ui'
 import { ackText, openText, servicesText, total, verdict, type Figures, type TroubledHost } from './figures'
-import { Box } from './BoxDraft'
-import { Heat } from './HeatDraft'
 import { useActiveProblems, useOpenProblems } from './active'
 
 const TEXT = { ok: 'text-ok', warn: 'text-warn', crit: 'text-crit', unkn: 'text-unkn', brand: 'text-brand', muted: 'text-muted' }
@@ -119,14 +117,6 @@ export function InShort({ f, site, onSite }: { f: Figures; site: string; onSite:
 
 const hostText = (t: TroubledHost) => (t.state === 'down' ? 'down' : t.state === 'unreachable' ? 'cannot be reached' : servicesText(t))
 
-/** DRAFT: what a box can show. */
-const VIEWS = [
-  { key: 'kinds', label: 'Kind' },
-  { key: 'sites', label: 'Site' },
-  { key: 'day', label: '24 hours' },
-  { key: 'limits', label: 'Limits' },
-]
-
 interface PanelProps {
   name: string
   /** What the first of the parts is called: "20 of 21 up". */
@@ -144,42 +134,22 @@ function Panel({ name, good, parts, trouble, say, more }: PanelProps) {
   const shown = parts.filter((p) => p.n)
   const all = parts.reduce((n, p) => n + (p.n ?? 0), 0)
   const rest = trouble.total - trouble.items.length
-  const [params] = useSearchParams()
-  const heat = params.get('heat')
-  const [view, setView] = useState('kinds')
-  const box = params.has('box') ? view : null
   return (
     <div role="group" aria-label={name} className="min-w-0 rounded-lg bg-surface light-edge p-5">
-      <div className="flex min-h-7 items-center justify-between gap-3">
-        <h2 className="text-sm font-medium text-muted">{name}</h2>
-        {box && (
-          <div role="group" aria-label={`Show ${name.toLowerCase()} by`} className="flex gap-0.5">
-            {VIEWS.map((v) => (
-              <button key={v.key} type="button" aria-pressed={v.key === box} onClick={() => setView(v.key)} className={cx('h-7 rounded px-2 text-[13px]', v.key === box ? 'bg-raised font-medium text-fg' : 'text-muted hover:bg-raised hover:text-fg')}>
-                {v.label}
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
+      <h2 className="text-sm font-medium text-muted">{name}</h2>
       <p className="tabular-nums">
         <span className="text-4xl font-semibold leading-tight tracking-tight">{(parts[0]?.n ?? 0).toLocaleString('en-US')}</span>{' '}
         <span className="text-muted">
           of {all.toLocaleString('en-US')} {good}
         </span>
       </p>
-      {box ? (
-        <Box name={name} kind={box} />
-      ) : heat ? (
-        <Heat name={name} kind={heat} parts={parts} />
-      ) : (
+      {/* The words below say the same. */}
       <div aria-hidden className="mt-3 flex h-2 gap-0.5 overflow-hidden rounded">
         {shown.length === 0 && <span className="flex-1 bg-raised" />}
         {shown.map((p) => (
           <span key={p.word} className={cx('min-w-1.5 rounded-sm', BAR[p.tone])} style={{ flexGrow: p.n, flexBasis: 0 }} />
         ))}
       </div>
-      )}
       <ul aria-label={`${name} by state`} className="mt-2.5 flex flex-wrap gap-x-4 gap-y-1 text-sm">
         {shown.map((p) => (
           <li key={p.word}>
@@ -221,7 +191,7 @@ function Trouble({ of: t, text }: { of: TroubledHost; text: string }) {
           {t.host.name}
         </Link>
         <span className="text-muted">{text}</span>
-        {ack && <span className="whitespace-nowrap rounded-full border border-line px-2 text-xs leading-5 text-muted">{ack}</span>}
+        {ack && <span className="whitespace-nowrap rounded border border-line px-2 text-xs leading-5 text-muted">{ack}</span>}
       </p>
       {t.since && (
         <span className="shrink-0 text-muted">

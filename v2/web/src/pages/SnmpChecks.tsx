@@ -74,7 +74,7 @@ export function SnmpChecks() {
           <TrapsCard module={module} />
         </div>
       ) : (
-        <div className="grid min-h-40 flex-1 place-items-center rounded-xl border border-line bg-surface p-6 text-sm text-muted">What the device answers shows here.</div>
+        <div className="grid min-h-40 flex-1 place-items-center rounded-lg light-edge bg-surface p-6 text-sm text-muted">What the device answers shows here.</div>
       )}
     </div>
   )

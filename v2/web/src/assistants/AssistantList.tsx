@@ -33,7 +33,7 @@ export function AssistantList({ assistants, address }: { assistants: Assistant[]
     gcTime: 0,
   })
   return (
-    <section aria-labelledby="assistants" className="rounded-xl border border-line bg-surface">
+    <section aria-labelledby="assistants" className="rounded-lg light-edge bg-surface">
       <h2 id="assistants" className="px-5 py-4 text-lg font-semibold">
         Connected
       </h2>

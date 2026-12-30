@@ -42,7 +42,7 @@ function Health({ h }: { h: SystemHealth }) {
         <DatabaseTile h={h} />
       </dl>
       <div className="grid items-start gap-4 xl:grid-cols-2">
-        <section aria-labelledby="parts" className="min-w-0 rounded-xl border border-line bg-surface">
+        <section aria-labelledby="parts" className="min-w-0 rounded-lg light-edge bg-surface">
           <h2 id="parts" className="px-5 pb-2 pt-4 font-semibold">
             Parts
           </h2>

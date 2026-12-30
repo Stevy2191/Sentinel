@@ -44,14 +44,14 @@ export function HelpHome() {
         </p>
       </div>
       {asked && (
-        <section aria-label="Search results" className="mb-6 rounded-xl border border-line bg-surface p-5">
+        <section aria-label="Search results" className="mb-6 rounded-lg light-edge bg-surface p-5">
           <h2 className="mb-4 font-semibold">Results for “{asked}”</h2>
           <HelpResults query={asked} hits={search(asked)} />
         </section>
       )}
       <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-5">
         {groups.map((g) => (
-          <section key={g} aria-label={g} className="rounded-xl border border-line bg-surface p-5">
+          <section key={g} aria-label={g} className="rounded-lg light-edge bg-surface p-5">
             <div className="mb-3 flex items-baseline justify-between gap-3">
               <h2 className="font-semibold">{g}</h2>
               {g === OWN_GROUP && mayWrite && (

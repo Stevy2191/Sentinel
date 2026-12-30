@@ -9,7 +9,7 @@ export function GlanceTile({ name, to, value, state = '', children }: { name: st
   const [mark, color] = LEVELS[state] ?? ['', '']
   return (
     <li className="min-w-0">
-      <Link to={`?tab=${to}`} replace className="block h-full rounded-xl border border-line bg-surface px-4 py-3.5 hover:border-brand sm:px-5">
+      <Link to={`?tab=${to}`} replace className="block h-full rounded-lg border border-surface bg-surface light-edge px-4 py-3.5 hover:border-brand sm:px-5">
         <span className="block text-sm text-muted">{name}</span>
         <span className={cx('block text-xl font-semibold tabular-nums sm:text-2xl', color)}>
           <span aria-hidden>{mark}</span>

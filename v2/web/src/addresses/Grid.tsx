@@ -22,7 +22,7 @@ export function Grid({ of, chosen, onChoose }: { of: SubnetDetails; chosen: stri
   const n = (look: keyof typeof LOOK) => cells.filter((c) => !c.none && lookOf(c) === look).length
   const { dhcp } = of.subnet
   return (
-    <section aria-label="Addresses" className="rounded-xl border border-line bg-surface p-4">
+    <section aria-label="Addresses" className="rounded-lg light-edge bg-surface p-4">
       <div className="grid grid-cols-8 gap-1 sm:grid-cols-[repeat(16,minmax(0,1fr))] xl:grid-cols-[repeat(32,minmax(0,1fr))]">
         {cells.map((c) => {
           if (c.none) return <span key={c.address} aria-hidden className="grid h-7 place-items-center text-xs text-muted/50">{c.label}</span>

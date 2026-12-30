@@ -14,8 +14,8 @@ describe('states', () => {
     expect(hostLook('none')).toBe(HOST_STATES.none)
     expect(hostLook('none', { ...counts, total: 0 })).toBe(HOST_STATES.none)
     expect(hostLook('none', counts)).toMatchObject({ word: 'OK', tone: 'ok' })
-    expect(hostLook('none', { ...counts, pending: 1, warning: 1 }).word).toBe('WARN')
-    expect(hostLook('none', { ...counts, pending: 1 }).word).toBe('PENDING')
+    expect(hostLook('none', { ...counts, pending: 1, warning: 1 }).word).toBe('Warning')
+    expect(hostLook('none', { ...counts, pending: 1 }).word).toBe('Pending')
   })
   it('never tells two states apart by color alone', () => {
     for (const looks of [HOST_STATES, SERVICE_STATES]) {

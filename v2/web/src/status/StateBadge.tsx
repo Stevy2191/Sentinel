@@ -14,7 +14,7 @@ export function StateBadge(props: StateBadgeProps) {
     <span
       title={props.soft ? `${look.name}, checking again to be sure` : look.name}
       className={cx(
-        'inline-flex items-center gap-1.5 whitespace-nowrap rounded px-2 py-0.5 text-[13px] font-medium first-letter:uppercase',
+        'inline-flex items-center gap-1.5 whitespace-nowrap rounded px-2 py-0.5 text-[13px] font-medium',
         TONES[look.tone],
         props.soft && 'border border-dashed border-current',
       )}

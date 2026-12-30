@@ -41,7 +41,7 @@ export function RunView({ id, onAgain }: { id: number; onAgain: (run: Run) => vo
     toast.push(done ? { kind: 'success', title: 'Copied' } : { kind: 'error', title: 'Your browser did not allow copying' })
   }
   return (
-    <section aria-label="Result" className="flex min-h-80 flex-1 flex-col overflow-hidden rounded-xl border border-line bg-surface">
+    <section aria-label="Result" className="flex min-h-80 flex-1 flex-col overflow-hidden rounded-lg light-edge bg-surface">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line px-5 py-3 text-sm">
         <RunStatus status={run.status} />
         <span className="min-w-0 break-words">

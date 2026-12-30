@@ -27,7 +27,7 @@ export default {
         ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8].map((n) => [`s${n}`, token(`s${n}`)])),
       },
       fontFamily: {
-        sans: ['Geist Variable', 'Inter Variable', 'Inter', 'system-ui', 'Segoe UI', 'Roboto', 'sans-serif'],
+        sans: ['Geist Variable', 'system-ui', 'Segoe UI', 'Roboto', 'sans-serif'],
         mono: ['JetBrains Mono Variable', 'ui-monospace', 'Menlo', 'monospace'],
       },
     },

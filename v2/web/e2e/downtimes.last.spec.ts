@@ -29,7 +29,7 @@ test('a host in downtime leaves the counts and the overview calm', async ({ page
   // The lists still have it, and say that it is planned.
   await page.goto('/hosts?q=annex-dist-01')
   const row = page.getByRole('table', { name: 'Hosts' }).getByRole('row', { name: /annex-dist-01/ })
-  await expect(row).toContainText('DOWN')
+  await expect(row).toContainText('Down')
   await expect(row.getByRole('link', { name: 'Planned' })).toBeVisible()
   await page.goto('/services?q=annex-dist-01')
   await expect(page.getByRole('table', { name: 'Services' }).getByRole('link', { name: 'Planned' })).toHaveCount(2)

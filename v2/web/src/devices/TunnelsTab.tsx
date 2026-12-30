@@ -68,7 +68,7 @@ export function TunnelsTab({ host }: { host: number }) {
   return (
     <div className="flex flex-col gap-3">
       {mayEdit && off.length > 1 && off.length === rows.length && (
-        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-surface px-5 py-3 text-sm">
+        <div className="flex flex-wrap items-center gap-3 rounded-lg light-edge bg-surface px-5 py-3 text-sm">
           <span>Nobody is told yet when one of these goes down.</span>
           <Button size="sm" className="ml-auto" busy={alerts.isPending} onClick={() => alerts.mutate({ items: off.map((t) => ({ ...t, instance: t.name })), on: true })}>
             Alerts on for all {off.length}
@@ -91,7 +91,7 @@ function State({ tunnel }: { tunnel: VpnTunnel }) {
   const calm = tunnel.state === 'down' && !isWatched(tunnel)
   return (
     <>
-      <span className={cx('inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold', calm ? 'bg-raised text-muted' : tone)}>
+      <span className={cx('inline-flex items-center gap-1.5 whitespace-nowrap rounded px-2 py-0.5 text-[13px] font-medium', calm ? 'bg-raised text-muted' : tone)}>
         {!calm && <span aria-hidden>{icon}</span>}
         {word}
       </span>

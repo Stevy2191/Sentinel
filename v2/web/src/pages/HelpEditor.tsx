@@ -153,5 +153,5 @@ function Preview({ body }: { body: string }) {
   if (shown.error) return <ErrorState error={shown.error} what="the preview" onRetry={() => void shown.refetch()} />
   if (!shown.data) return <Loading />
   // Made safe by the server.
-  return <div className="help-text min-h-[55vh] rounded-xl border border-line bg-surface p-5" dangerouslySetInnerHTML={{ __html: shown.data.html }} />
+  return <div className="help-text min-h-[55vh] rounded-lg light-edge bg-surface p-5" dangerouslySetInnerHTML={{ __html: shown.data.html }} />
 }

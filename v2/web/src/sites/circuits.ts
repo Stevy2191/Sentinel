@@ -30,10 +30,10 @@ export interface Circuit {
 export const useCircuits = (site: number) => useQuery({ queryKey: ['circuits', site], queryFn: ({ signal }) => api<Circuit[]>('GET', `/folders/${site}/circuits`, undefined, signal), meta: LIVE, refetchInterval: 60_000 })
 
 export const CIRCUIT_STATES: Record<Circuit['state'], StateLook> = {
-  up: { icon: '✓', word: 'UP', name: 'Up', tone: 'ok' },
-  down: { icon: '▼', word: 'DOWN', name: 'Down', tone: 'crit' },
-  off: { icon: '–', word: 'OFF', name: 'Turned off on the device', tone: 'muted' },
-  unknown: { icon: '?', word: 'UNKNOWN', name: 'Not known: no port chosen, or its device does not answer', tone: 'unkn' },
+  up: { icon: '✓', word: 'Up', name: 'Up', tone: 'ok' },
+  down: { icon: '▼', word: 'Down', name: 'Down', tone: 'crit' },
+  off: { icon: '–', word: 'Off', name: 'Turned off on the device', tone: 'muted' },
+  unknown: { icon: '?', word: 'Unknown', name: 'Not known: no port chosen, or its device does not answer', tone: 'unkn' },
 }
 
 /** What to say on the phone: "Provider A · 0000-A · 555-0100". */

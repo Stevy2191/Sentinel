@@ -112,7 +112,7 @@ Every setting is explained with its kind of check:
 [DNS checks](dns-checks.md) and [Push checks](push-checks.md) (for jobs).
 
 A domain is not a device that is up or down, so in the Hosts list these
-show how their services are, such as **OK** or **WARN**. Their page offers
+show how their services are, such as **OK** or **Warning**. Their page offers
 only what fits; see [A host's page](host-page.md#check-now-and-tools).
 
 For a job, saving shows the address the job must call, **once**. Copy it.

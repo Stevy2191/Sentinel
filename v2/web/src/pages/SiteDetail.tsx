@@ -67,7 +67,7 @@ function Detail({ site, folders }: { site: Folder; folders: Folder[] }) {
     <div className="grid gap-4">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         {state && (
-          <span title={state.name} className={cx('whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold', TONES[state.tone])}>
+          <span title={state.name} className={cx('whitespace-nowrap rounded px-2 py-0.5 text-[13px] font-medium', TONES[state.tone])}>
             <span aria-hidden>{state.icon}</span> {state.word}
           </span>
         )}

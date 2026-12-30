@@ -7,7 +7,7 @@ import { cx } from '../ui'
 import { browse, type Item } from './browse'
 import { MAX_VALUES, type GraphValue } from './graphs'
 
-const FIELD = 'h-9 w-full rounded-md border border-line bg-bg px-3 text-sm placeholder:text-muted/70'
+const FIELD = 'h-9 w-full shrink-0 rounded-md border border-line bg-bg px-3 text-sm placeholder:text-muted/70'
 /** Fewer ports need no search. */
 const SEARCH_FROM = 12
 

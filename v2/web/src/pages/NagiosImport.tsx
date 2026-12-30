@@ -165,7 +165,7 @@ function Details({ plan, folders, choices, onChange }: { plan: Plan; folders: Fo
   const people = usePeople()
   const [tab, setTab] = useState<'hosts' | 'commands' | 'groups' | 'people' | 'periods' | 'unread'>('hosts')
   return (
-    <section aria-label="What comes over" className="rounded-xl border border-line bg-surface p-5">
+    <section aria-label="What comes over" className="rounded-lg light-edge bg-surface p-5">
       <Tabs
         label="What comes over"
         value={tab}

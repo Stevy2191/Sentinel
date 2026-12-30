@@ -140,7 +140,7 @@ function Detail({ service, host }: { service: Service; host: Host }) {
         </div>
       </div>
       {off && (
-        <p className="rounded-xl border border-line bg-surface px-5 py-3 text-sm">
+        <p className="rounded-lg light-edge bg-surface px-5 py-3 text-sm">
           {off === host ? 'Its host is' : 'It is'} <strong className="font-semibold">{off.state}</strong>
           {off.state_note && `: ${off.state_note}`}. Nothing is checked meanwhile.
         </p>

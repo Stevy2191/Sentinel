@@ -4,8 +4,8 @@
 host you can see: the worst first, then the newest. The top bar and the page
 list show how many there are.
 
-A problem opens when a host stops answering, when a service is **CRIT** or
-**WARN**, or when a [trigger](triggers.md) fires. It closes by itself when
+A problem opens when a host stops answering, when a service is **Critical** or
+**Warning**, or when a [trigger](triggers.md) fires. It closes by itself when
 that is over.
 
 ## What the list says

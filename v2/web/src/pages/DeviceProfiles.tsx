@@ -58,7 +58,7 @@ export function DeviceProfiles() {
         <ErrorState error={all.error} what="the device profiles" onRetry={() => void all.refetch()} />
       ) : (
         <div className="grid min-h-0 flex-1 gap-5 lg:grid-cols-2">
-          <div className="min-h-0 overflow-y-auto rounded-xl border border-line bg-surface">
+          <div className="min-h-0 overflow-y-auto rounded-lg light-edge bg-surface">
             <table className="w-full text-sm" aria-label="Device profiles">
               <thead className={STICKY_HEAD}>
                 <tr>

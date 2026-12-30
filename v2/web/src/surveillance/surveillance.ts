@@ -32,7 +32,7 @@ export interface Cell {
   state: CellState
 }
 
-const DOWNTIME: StateLook = { icon: '☾', word: 'DOWNTIME', name: 'In downtime', tone: 'muted' }
+const DOWNTIME: StateLook = { icon: '☾', word: 'Downtime', name: 'In downtime', tone: 'muted' }
 export const look = (state: CellState): StateLook => (state === 'downtime' ? DOWNTIME : SERVICE_STATES[state])
 
 const WORST: CellState[] = ['critical', 'warning', 'unknown', 'pending', 'ok', 'downtime']

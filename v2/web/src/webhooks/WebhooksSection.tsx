@@ -11,7 +11,7 @@ export function WebhooksSection() {
   const webhooks = useWebhooks()
   if (webhooks.isError && !webhooks.data) return <ErrorState error={webhooks.error} what="the webhooks" onRetry={() => void webhooks.refetch()} />
   return (
-    <section aria-labelledby="webhooks" className="rounded-xl border border-line bg-surface">
+    <section aria-labelledby="webhooks" className="rounded-lg light-edge bg-surface">
       <div className="flex flex-wrap items-center gap-3 px-5 pb-3 pt-4">
         <h2 id="webhooks" className="flex-1 text-lg font-semibold">
           Webhooks: events for other systems

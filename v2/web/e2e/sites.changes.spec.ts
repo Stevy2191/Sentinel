@@ -7,7 +7,7 @@ test('a site shows its circuits, and one is added, changed and deleted', async (
   const list = page.getByRole('table', { name: 'Circuits' })
   const row = (name: string) => list.getByRole('row').filter({ hasText: name })
   await expect(row('0000-A')).toContainText('Provider A · 0000-A · 555-0100')
-  await expect(row('Dark fiber to Annex')).toContainText(/UP.*10 Gb\/s/)
+  await expect(row('Dark fiber to Annex')).toContainText(/Up.*10 Gb\/s/)
 
   await page.getByRole('button', { name: '+ Circuit' }).click()
   const dialog = page.getByRole('dialog', { name: 'Add a circuit to HQ' })
@@ -65,7 +65,7 @@ test('lines that back each other up are put in a group', async ({ page }) => {
   await dialog.getByRole('button', { name: 'Save' }).click()
   await expect(dialog).toBeHidden()
   const row = page.getByRole('table', { name: 'Redundancy groups' }).getByRole('row').filter({ hasText: 'Link to Annex' })
-  await expect(row).toContainText('ONE DOWN')
+  await expect(row).toContainText('One down')
   await expect(row.getByRole('cell').nth(2)).toContainText('Dark fiber to Annex')
 
   await page.getByRole('button', { name: 'Edit group Link to Annex' }).click()
@@ -80,7 +80,7 @@ test('lines that back each other up are put in a group', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Link to Annex' })).toBeVisible()
   const parts = page.getByRole('list', { name: 'In the group' }).getByRole('listitem')
   await expect(parts.filter({ hasText: 'Dark fiber' })).toContainText('In use')
-  await expect(parts.filter({ hasText: 'Radio link' })).toContainText('DOWN')
+  await expect(parts.filter({ hasText: 'Radio link' })).toContainText('Down')
   await expect(parts.filter({ hasText: 'Radio link' })).not.toContainText('In use')
   await page.getByRole('link', { name: 'Open the site' }).click()
   await page.getByRole('button', { name: 'Delete group Link to Annex' }).click()

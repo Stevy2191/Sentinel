@@ -134,7 +134,7 @@ function Builder({ saved }: { saved: SavedGraph[] }) {
         }
       />
       <div className="grid flex-1 items-start gap-4 xl:grid-cols-[19rem_minmax(0,1fr)]">
-        <section aria-label="What to show" className="flex flex-col gap-3 rounded-xl border border-line bg-surface p-4 max-xl:max-h-96 xl:sticky xl:top-0 xl:h-[calc(100dvh-11.5rem)]">
+        <section aria-label="What to show" className="flex flex-col gap-3 rounded-lg light-edge bg-surface p-4 max-xl:max-h-96 xl:sticky xl:top-0 xl:h-[calc(100dvh-11.5rem)]">
           {content.series.length > 0 && (
             <div className="grid gap-1.5 border-b border-line pb-3">
               <h2 className="text-xs font-medium text-muted">In the graph</h2>
@@ -183,7 +183,7 @@ function Builder({ saved }: { saved: SavedGraph[] }) {
             </>
           )}
         </section>
-        <section aria-label="Graph" className={cx('min-h-96 min-w-0', (content.series.length > 0 || view.host === null) && 'rounded-xl border border-line bg-surface p-5')}>
+        <section aria-label="Graph" className={cx('min-h-96 min-w-0', (content.series.length > 0 || view.host === null) && 'rounded-lg light-edge bg-surface p-5')}>
           {content.series.length === 0 && view.host !== null ? (
             <GraphsTab key={view.host} host={view.host} device compact />
           ) : content.series.length === 0 ? (

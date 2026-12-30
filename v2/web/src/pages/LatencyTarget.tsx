@@ -75,7 +75,7 @@ export function LatencyTarget() {
           </>
         }
       />
-      <section aria-label="Graph" className="flex flex-1 flex-col rounded-xl border border-line bg-surface lg:min-h-0">
+      <section aria-label="Graph" className="flex flex-1 flex-col rounded-lg light-edge bg-surface lg:min-h-0">
         <div className="flex flex-wrap items-start gap-x-10 gap-y-3 px-5 pb-2 pt-4">
           {target.status && <StateBadge of="service" state={target.status.toLowerCase() as ServiceState} soft={target.status_type === 'soft'} />}
           <dl className="flex flex-wrap gap-x-10 gap-y-3">

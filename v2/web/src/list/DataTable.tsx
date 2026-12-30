@@ -193,7 +193,7 @@ function Rows<T>({ columns, rows, rowKey, label, sort, onSort, groupOf, selectio
                 className={cx('whitespace-nowrap border-b border-line px-3 xl:px-4 text-left font-medium text-muted', compact ? 'py-2' : 'py-2.5', c.className)}
               >
                 {c.sortable ? (
-                  <button type="button" onClick={() => onSort(c.key)} className="inline-flex items-center group gap-1 hover:text-fg">
+                  <button type="button" onClick={() => onSort(c.key)} className="inline-flex group items-center gap-1 hover:text-fg">
                     {c.header}
                     <span aria-hidden className={active ? 'text-fg' : 'opacity-0 group-hover:opacity-50'}>
                       {active && sort.dir === 'desc' ? '▼' : '▲'}
@@ -275,7 +275,7 @@ function Cards<T>({ columns, rows, rowKey, label, groupOf, selection }: DataTabl
   if (!rows) return <div className="h-40 animate-pulse rounded-lg bg-raised" />
   const at = (phone: DataColumn<T>['phone'], row: T) => columns.filter((c) => c.phone === phone && !c.blank?.(row))
   return (
-    <ul aria-label={label} className="space-y-3 text-sm">
+    <ul aria-label={label} className="cards space-y-3 text-sm">
       {rows.map((row, i) => {
         const key = rowKey(row)
         const picked = selection?.selected.has(key) ?? false

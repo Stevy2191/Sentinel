@@ -19,7 +19,7 @@ export function MediaCard({ title, user, className }: { title: string; user?: nu
   })
   const problems = [...new Set(media.data?.flatMap((m) => (m.enabled ? (blocked(m, channels.data) ?? []) : [])))]
   return (
-    <section aria-label={title} className={cx('rounded-xl border border-line bg-surface p-6', className)}>
+    <section aria-label={title} className={cx('rounded-lg light-edge bg-surface p-6', className)}>
       <div className="mb-3 flex items-center gap-3">
         <h2 className="min-w-0 flex-1 break-words text-lg font-semibold">{title}</h2>
         <Button onClick={() => setOpen('new')}>+ Add media</Button>

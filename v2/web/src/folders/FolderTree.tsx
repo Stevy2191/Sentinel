@@ -43,7 +43,7 @@ function Branches({ of, depth, ...rest }: BranchesProps) {
             )}
             <Link to={`?folder=${folder.id}`} aria-current={folder.id === selected || undefined} className="flex min-w-0 flex-1 items-center gap-2 rounded-md py-1.5 pr-2">
               <span className={cx('truncate', depth === 0 && 'font-semibold')}>{folder.name}</span>
-              {folder.site && <span className={cx('rounded-full px-2 text-xs', folder.id === selected ? 'bg-fg/15' : 'bg-raised')}>site</span>}
+              {folder.site && <span className={cx('rounded px-2 text-xs', folder.id === selected ? 'bg-fg/15' : 'bg-raised')}>site</span>}
               <span className={cx('tabular-nums', folder.id === selected ? 'text-fg/80' : 'text-muted')}>
                 {folder.hosts}
                 <span className="sr-only">{folder.hosts === 1 ? ' host' : ' hosts'}</span>

@@ -101,7 +101,7 @@ export function OutsideRoute() {
           ▲ The last try found no route. {h.error}
         </p>
       )}
-      <section aria-label="Graph" className="flex flex-1 flex-col rounded-xl border border-line bg-surface lg:min-h-80">
+      <section aria-label="Graph" className="flex flex-1 flex-col rounded-lg light-edge bg-surface lg:min-h-80">
         <div className="flex flex-wrap items-center gap-x-6 gap-y-1 px-5 pt-3 text-sm">
           {!nothing && !h.end_answers && <p>The service itself does not answer these packets. This is the last router that does.</p>}
           <div className="ml-auto flex flex-wrap items-center gap-x-4 gap-y-1">
@@ -132,7 +132,7 @@ export function OutsideRoute() {
       </section>
       {!nothing && (
         <div className="grid gap-4 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_22rem]">
-          <section aria-label="Route" className="flex min-w-0 flex-col rounded-xl border border-line bg-surface lg:min-h-0">
+          <section aria-label="Route" className="flex min-w-0 flex-col rounded-lg light-edge bg-surface lg:min-h-0">
             <div className="flex min-h-12 flex-wrap items-center gap-x-3 gap-y-1 border-b border-line px-5 py-2">
               <h2 className="font-semibold">{picked === null ? 'Latest route' : 'Route'}</h2>
               {route && (
@@ -159,7 +159,7 @@ export function OutsideRoute() {
               {route ? <RouteSteps route={route} /> : found.isError ? <p className="px-5 py-4 text-sm">{found.error.message}</p> : <p className="px-5 py-4 text-sm text-muted">Loading…</p>}
             </div>
           </section>
-          <section aria-label="Changes" className="flex min-w-0 flex-col rounded-xl border border-line bg-surface lg:min-h-0">
+          <section aria-label="Changes" className="flex min-w-0 flex-col rounded-lg light-edge bg-surface lg:min-h-0">
             <h2 className="flex min-h-12 items-center border-b border-line px-5 font-semibold">Changes</h2>
             {changed.length === 0 ? (
               <p className="px-5 py-4 text-sm text-muted">The route stayed the same.</p>

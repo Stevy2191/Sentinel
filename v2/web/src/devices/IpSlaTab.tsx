@@ -67,7 +67,7 @@ function State({ operation }: { operation: SlaOperation }) {
   const [icon, tone, word] = LOOKS[lookOf(operation)]
   return (
     <>
-      <span className={cx('inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold', tone)}>
+      <span className={cx('inline-flex items-center gap-1.5 whitespace-nowrap rounded px-2 py-0.5 text-[13px] font-medium', tone)}>
         {icon && <span aria-hidden>{icon}</span>}
         {word || operation.says}
       </span>

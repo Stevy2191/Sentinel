@@ -70,7 +70,7 @@ export function DowntimeCalendar() {
       ) : narrow ? (
         <Agenda days={days.filter((d) => d.startsWith(month))} entries={entries} onOpen={setOpened} />
       ) : (
-        <div role="table" aria-label="Downtime calendar" className={cx('flex flex-1 flex-col overflow-hidden rounded-xl border border-line bg-surface', weeks > 5 ? 'min-h-[38rem]' : 'min-h-[32rem]')}>
+        <div role="table" aria-label="Downtime calendar" className={cx('flex flex-1 flex-col overflow-hidden rounded-lg light-edge bg-surface', weeks > 5 ? 'min-h-[38rem]' : 'min-h-[32rem]')}>
           <div role="row" className="grid grid-cols-7 border-b border-line text-sm text-muted">
             {WEEK.map((w) => (
               <div key={w} role="columnheader" className="px-2 py-2">

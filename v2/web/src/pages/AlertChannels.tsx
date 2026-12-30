@@ -38,7 +38,7 @@ export function AlertChannels() {
         <ErrorState error={failed.error} what="the channels" onRetry={() => void failed.refetch()} />
       ) : (
         <div className="grid min-h-0 flex-1 gap-5 lg:grid-cols-[minmax(17rem,2fr)_minmax(0,3fr)]">
-          <div className="min-h-0 overflow-y-auto rounded-xl border border-line bg-surface">
+          <div className="min-h-0 overflow-y-auto rounded-lg light-edge bg-surface">
             <table className="w-full text-sm" aria-label="Channels">
               <thead className="text-left text-xs text-muted">
                 <tr className="border-b border-line">

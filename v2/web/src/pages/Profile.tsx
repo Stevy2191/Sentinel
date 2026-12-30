@@ -54,7 +54,7 @@ export function Profile() {
       />
       <FormError error={store.error} />
       <div className="grid items-start gap-6 xl:grid-cols-2">
-        <section aria-labelledby="you" className="rounded-xl border border-line bg-surface p-6">
+        <section aria-labelledby="you" className="rounded-lg light-edge bg-surface p-6">
           <h2 id="you" className="mb-4 text-lg font-semibold">
             You
           </h2>

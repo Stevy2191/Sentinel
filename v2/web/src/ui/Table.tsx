@@ -104,7 +104,7 @@ export function Table<T>({ columns, rows, rowKey, label, initialSort, groups, se
                     {part.title} <span className="ml-1 font-normal text-muted">{part.rows.length}</span>
                   </p>
                 )}
-                <ul aria-label={part.title ? `${label}, ${part.title}` : label} className="space-y-3 text-sm">
+                <ul aria-label={part.title ? `${label}, ${part.title}` : label} className="cards space-y-3 text-sm">
                   {part.rows.map((row) => {
                     const key = rowKey(row)
                     return (

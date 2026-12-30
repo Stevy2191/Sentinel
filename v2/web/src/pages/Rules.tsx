@@ -60,7 +60,7 @@ export function Rules() {
           {picked ? (
             <SetRules key={picked.key} set={picked} rules={all.rules.get(picked.key) ?? []} shown={shown(picked)} />
           ) : (
-            <p className="rounded-xl border border-line bg-surface p-5 text-sm text-muted">Nothing matches “{q}”.</p>
+            <p className="rounded-lg light-edge bg-surface p-5 text-sm text-muted">Nothing matches “{q}”.</p>
           )}
         </div>
       )}
@@ -94,7 +94,7 @@ function SetRules({ set, rules, shown }: { set: RuleSet; rules: Rule[]; shown: R
   const ids = rules.map((r) => r.id)
   const defaults = set.settings.every((s) => s.default === null) ? ['As the device’s profile says'] : settingsText(Object.fromEntries(set.settings.map((s) => [s.key, s.default])))
   return (
-    <section aria-labelledby="set-title" className="min-w-0 rounded-xl border border-line bg-surface">
+    <section aria-labelledby="set-title" className="min-w-0 rounded-lg light-edge bg-surface">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 p-5 pb-3">
         <h2 id="set-title" className="text-lg font-semibold">
           {set.title}
@@ -196,7 +196,7 @@ function AppliesTo({ rule }: { rule: Rule }) {
 }
 
 function RuleState({ rule }: { rule: Rule }) {
-  const chip = 'inline-block whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium'
+  const chip = 'inline-block whitespace-nowrap rounded px-2 py-0.5 text-[13px] font-medium'
   if (!rule.enabled) return <span className={`${chip} bg-raised`}>off</span>
   if (rule.expired) return <span className={`${chip} bg-raised`}>expired</span>
   if (!rule.expires_at) return null

@@ -39,18 +39,18 @@ export const useGroups = (site: number) => useQuery({ queryKey: ['redundancy', s
 export const useGroup = (id: number) => useQuery({ queryKey: ['redundancy', 'one', id], queryFn: ({ signal }) => api<Group>('GET', `/redundancy/${id}`, undefined, signal), meta: LIVE, refetchInterval: 60_000 })
 
 export const MEMBER_STATES: Record<Group['members'][number]['state'], StateLook> = {
-  up: { icon: '✓', word: 'UP', name: 'Up', tone: 'ok' },
-  down: { icon: '▼', word: 'DOWN', name: 'Down', tone: 'crit' },
-  off: { icon: '–', word: 'OFF', name: 'Turned off on the device', tone: 'muted' },
-  unknown: { icon: '?', word: 'UNKNOWN', name: 'Its device does not answer', tone: 'unkn' },
+  up: { icon: '✓', word: 'Up', name: 'Up', tone: 'ok' },
+  down: { icon: '▼', word: 'Down', name: 'Down', tone: 'crit' },
+  off: { icon: '–', word: 'Off', name: 'Turned off on the device', tone: 'muted' },
+  unknown: { icon: '?', word: 'Unknown', name: 'Its device does not answer', tone: 'unkn' },
 }
 
 export const GROUP_STATES: Record<Group['state'], StateLook> = {
-  ok: { icon: '✓', word: 'ALL UP', name: 'Everything is up', tone: 'ok' },
-  one_down: { icon: '▲', word: 'ONE DOWN', name: 'One is lost, a primary still works', tone: 'warn' },
-  on_backup: { icon: '▲', word: 'ON BACKUP', name: 'Traffic goes over a backup', tone: 'warn' },
-  all_down: { icon: '✕', word: 'ALL DOWN', name: 'Nothing works', tone: 'crit' },
-  unknown: { icon: '?', word: 'UNKNOWN', name: 'The devices do not answer', tone: 'unkn' },
+  ok: { icon: '✓', word: 'All up', name: 'Everything is up', tone: 'ok' },
+  one_down: { icon: '▲', word: 'One down', name: 'One is lost, a primary still works', tone: 'warn' },
+  on_backup: { icon: '▲', word: 'On backup', name: 'Traffic goes over a backup', tone: 'warn' },
+  all_down: { icon: '✕', word: 'All down', name: 'Nothing works', tone: 'crit' },
+  unknown: { icon: '?', word: 'Unknown', name: 'The devices do not answer', tone: 'unkn' },
 }
 
 export const memberName = (m: Pick<GroupMember, 'name'>) => m.name ?? 'On a device you may not see'

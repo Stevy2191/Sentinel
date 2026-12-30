@@ -18,7 +18,7 @@ export function OpenCounts() {
     <Link
       to="/problems"
       aria-label={`Open problems: ${parts.map((p) => `${p.n} ${p.word}`).join(', ')}`}
-      className={cx('hidden items-center gap-3 whitespace-nowrap rounded px-2 py-1 text-sm font-medium tabular-nums hover:bg-raised md:flex')}
+      className="hidden items-center gap-3 whitespace-nowrap rounded px-2 py-1 text-sm font-medium tabular-nums hover:bg-raised md:flex"
     >
       {parts.map((p) => (
         <span key={p.value} title={`${p.n} ${p.word}`}>

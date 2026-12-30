@@ -34,7 +34,7 @@ export function Credentials() {
       ) : (
         <>
           {(credentials.data.length > 0 || !editing) && (
-            <div className={cx('overflow-auto rounded-xl border border-line bg-surface', editing ? 'md:max-h-72 shrink-0' : 'min-h-0 flex-1')}>
+            <div className={cx('overflow-auto rounded-lg light-edge bg-surface', editing ? 'md:max-h-72 shrink-0' : 'min-h-0 flex-1')}>
               {credentials.data.length === 0 ? (
                 <EmptyState title="No credentials yet">Sentinel needs one to read switches, UPSes and printers over SNMP.</EmptyState>
               ) : (

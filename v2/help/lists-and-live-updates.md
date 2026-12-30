@@ -9,25 +9,25 @@ runs is under [Outside services](outside-services.md) instead.
 
 | Host | Meaning |
 | --- | --- |
-| ▼ **DOWN** | It does not answer |
-| ? **UNREACH** | It cannot be judged, because something in front of it is down |
-| … **PENDING** | Not checked yet |
-| ✓ **UP** | It answers |
-| ▲ **UP** | It answers, but a service on it is in trouble; the color says how bad |
-| – **NO CHECK** | It has no host check, and no services yet |
-| ⏸ **PAUSED**, ⊘ **DISABLED** | Someone stopped its checks (see [Hosts](hosts.md)) |
+| ▼ **Down** | It does not answer |
+| ? **Unreachable** | It cannot be judged, because something in front of it is down |
+| … **Pending** | Not checked yet |
+| ✓ **Up** | It answers |
+| ▲ **Up** | It answers, but a service on it is in trouble; the color says how bad |
+| – **No check** | It has no host check, and no services yet |
+| ⏸ **Paused**, ⊘ **Disabled** | Someone stopped its checks (see [Hosts](hosts.md)) |
 
 The host marked **This Sentinel server** is Sentinel watching itself: see
 [System health](system-health.md#sentinel-monitors-itself).
 
 | Service | Meaning |
 | --- | --- |
-| ✕ **CRIT** | Broken, or past its critical limit |
-| ▲ **WARN** | Past its warning limit |
-| ? **UNKN** | The check could not find out |
-| … **PENDING** | Not checked yet |
+| ✕ **Critical** | Broken, or past its critical limit |
+| ▲ **Warning** | Past its warning limit |
+| ? **Unknown** | The check could not find out |
+| … **Pending** | Not checked yet |
 | ✓ **OK** | Fine |
-| ⏸ **PAUSED**, ⊘ **DISABLED** | Someone stopped the check (see [Services](services.md)) |
+| ⏸ **Paused**, ⊘ **Disabled** | Someone stopped the check (see [Services](services.md)) |
 
 A badge with a dashed edge is not confirmed yet: Sentinel checks again
 before it calls something a problem (see

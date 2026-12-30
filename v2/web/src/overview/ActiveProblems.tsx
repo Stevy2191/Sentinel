@@ -7,10 +7,8 @@ import { causes, fullTitle, WORST_FIRST, type Problem } from '../problems/proble
 import { useActiveProblems } from './active'
 import { SeverityBadge } from '../status/SeverityBadge'
 import { Lasted } from '../time/Lasted'
-import { Button, Card, ScrollBox, cx } from '../ui'
+import { Button, Card, ScrollBox } from '../ui'
 import { Chip } from '../ui/Chip'
-
-const EDGE: Record<string, string> = { disaster: 'border-l-crit', high: 'border-l-crit', average: 'border-l-warn', warning: 'border-l-warn' }
 
 /** Problems nobody has taken, the worst first. What another problem causes is
  * counted there; planned work is left out. Not there when nothing is active. */
@@ -55,7 +53,7 @@ export function ActiveProblems({ site }: { site: string }) {
           <ScrollBox label="Active problems">
             <ul className="border-t border-line/60 text-sm">
               {page.items.map((p) => (
-                <li key={p.id} className={cx('flex items-center gap-3 max-md:flex-wrap border-b border-line/60 last:border-b-0 py-3', EDGE[''])}>
+                <li key={p.id} className="flex items-center gap-3 border-b border-line/60 py-3 last:border-b-0 max-md:flex-wrap">
                   <div className="min-w-0 flex-1 max-md:basis-full">
                     <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
                       <SeverityBadge severity={p.severity} />

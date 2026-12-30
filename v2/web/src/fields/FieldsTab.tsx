@@ -9,7 +9,7 @@ export function FieldsTab({ onEdit }: { onEdit?: (field: CustomField) => void })
   if (fields.isError) return <ErrorState error={fields.error} what="the custom fields" onRetry={() => void fields.refetch()} />
   if (fields.isPending) return <div className="md:h-full animate-pulse rounded-xl bg-surface" />
   return (
-    <div className="flex md:h-full flex-col rounded-xl border border-line bg-surface">
+    <div className="flex md:h-full flex-col rounded-lg light-edge bg-surface">
       <div className="min-h-0 flex-1 overflow-auto">
         {fields.data.length === 0 ? (
           <EmptyState title="No custom fields">A field is something you write down about a host, such as its asset tag.</EmptyState>

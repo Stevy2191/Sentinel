@@ -44,7 +44,7 @@ export function NeighborsTab({ host }: { host: Host }) {
           type="button"
           aria-pressed={o.on}
           onClick={() => choose(o.key)}
-          className={cx('h-9 rounded-md px-3 text-sm', o.on ? 'bg-primary text-on-primary' : 'border border-line bg-raised hover:bg-raised/70')}
+          className={cx('h-9 rounded-md px-3 text-sm', o.on ? 'bg-raised font-medium text-fg' : 'text-muted hover:bg-raised hover:text-fg')}
         >
           {o.label} {o.count}
         </button>

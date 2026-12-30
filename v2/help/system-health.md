@@ -46,11 +46,11 @@ Sentinel adds a host named **sentinel** the first time it runs, marked
 **This Sentinel server** in the [Hosts](lists-and-live-updates.md) list.
 Every minute it checks itself:
 
-- The host is **UP** while Sentinel runs.
-- Each part in the table above is a service on it: **OK**, **WARN** when it
-  is slow or failing, **CRIT** when it is down or late. The service says why. Like any other
+- The host is **Up** while Sentinel runs.
+- Each part in the table above is a service on it: **OK**, **Warning** when it
+  is slow or failing, **Critical** when it is down or late. The service says why. Like any other
   service, it opens a problem when it stays that way for a few checks.
-- A part that has not been judged for three minutes turns **UNKN**.
+- A part that has not been judged for three minutes turns **Unknown**.
 
 You can rename, pause or remove these services. You cannot add them to
 another host.

@@ -49,7 +49,7 @@ export function Actions() {
         actions.data &&
         channels.data && (
           <div className="grid min-h-0 flex-1 gap-5 lg:grid-cols-[17rem_minmax(0,1fr)]">
-            <ul aria-label="Actions" className="min-h-0 space-y-1 overflow-y-auto rounded-xl border border-line bg-surface p-3">
+            <ul aria-label="Actions" className="min-h-0 space-y-1 overflow-y-auto rounded-lg light-edge bg-surface p-3">
               {adding && (
                 <li aria-current className="rounded-lg bg-raised px-3 py-2 text-sm font-semibold">
                   New action

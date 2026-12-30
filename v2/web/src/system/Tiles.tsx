@@ -21,7 +21,7 @@ interface TileProps {
 /** One number about Sentinel, inside a `dl`. */
 export function Tile({ name, value, level = 'ok', small, graph, children }: TileProps) {
   return (
-    <div className={cx('min-w-0 rounded-xl border border-line bg-surface', small ? 'px-4 py-3' : 'p-5')}>
+    <div className={cx('min-w-0 rounded-lg light-edge bg-surface', small ? 'px-4 py-3' : 'p-5')}>
       <dt className="text-sm text-muted">{name}</dt>
       <dd>
         <span className={cx('block font-semibold tabular-nums', small ? 'text-xl' : 'text-3xl', LEVEL[level])}>

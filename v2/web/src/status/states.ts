@@ -25,9 +25,9 @@ export const HOST_STATES = {
 } satisfies Record<string, StateLook>
 
 export const SERVICE_STATES = {
-  critical: { icon: '✕', word: 'critical', name: 'Critical', tone: 'crit' },
-  warning: { icon: '▲', word: 'warning', name: 'Warning', tone: 'warn' },
-  unknown: { icon: '?', word: 'unknown', name: 'Unknown', tone: 'unkn' },
+  critical: { icon: '✕', word: 'Critical', name: 'Critical', tone: 'crit' },
+  warning: { icon: '▲', word: 'Warning', name: 'Warning', tone: 'warn' },
+  unknown: { icon: '?', word: 'Unknown', name: 'Unknown', tone: 'unkn' },
   pending: { icon: '…', word: 'Pending', name: 'Pending: not checked yet', tone: 'muted' },
   ok: { icon: '✓', word: 'OK', name: 'OK', tone: 'ok' },
   paused: { icon: '⏸', word: 'Paused', name: 'Paused', tone: 'muted' },
@@ -52,6 +52,7 @@ export function hostLook(state: HostState, services?: ServiceCounts): StateLook 
   return { icon: worst === 'unknown' ? '?' : '▲', word: 'Up', name: `Up, with services that are ${name.toLowerCase()}`, tone }
 }
 
+/** Good and quiet states are plain words; only trouble gets a filled badge. */
 export const TONES: Record<Tone, string> = {
   ok: 'quiet text-ok',
   warn: 'bg-warn/15 text-warn',

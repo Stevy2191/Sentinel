@@ -34,7 +34,7 @@ export function Sites() {
         return all.length === 0 ? (
           '—'
         ) : (
-          <span title={state.name} className={cx('whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold', TONES[state.tone])}>
+          <span title={state.name} className={cx('whitespace-nowrap rounded px-2 py-0.5 text-[13px] font-medium', TONES[state.tone])}>
             <span aria-hidden>{state.icon}</span> {state.word}
           </span>
         )
