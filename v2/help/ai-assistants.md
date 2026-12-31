@@ -130,6 +130,9 @@ on.
 | **Change** | Hosts, checks, thresholds, tags, downtimes, alert rules, comments, acknowledging | No | After your yes |
 | **Delete, accounts, passwords and keys, sign-in, backups, server settings** | | No, it explains how | No, it explains how |
 
+A **Test** of a name that Sentinel does not know, or of an IPv6 address on the internet,
+also waits for your yes: both can carry information to whoever owns them.
+
 It sees every site. It never sees passwords, communities or keys, who watches
 what on your media servers, or people's accounts. **Do not type a password
 into the conversation.** Where one is needed, it tells you where in Sentinel to

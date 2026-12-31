@@ -205,11 +205,16 @@ fn may_propose(op: &Operation) -> bool {
 fn plain(text: &str) -> String {
     text.trim()
         .chars()
-        .filter(|c| {
-            (!c.is_control() || *c == '\n')
-                && !matches!(*c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
-        })
+        .filter(|c| (!c.is_control() || *c == '\n') && !hidden(*c))
         .collect()
+}
+
+/// A character that shows nothing, or turns the direction of what follows:
+/// a person would say yes to something else than they read.
+pub(super) fn hidden(c: char) -> bool {
+    matches!(c,
+        '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
+        | '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{e0000}'..='\u{e007f}')
 }
 
 /// Goes through every text and every field name in a value.
@@ -248,6 +253,10 @@ pub(super) fn wrong_with(op: &Operation, step: &Step) -> Vec<String> {
             );
         }
         each(body, &mut |name, v| {
+            // Texts come without a name, each once.
+            if name.or(v.as_str()).is_some_and(|t| t.chars().any(hidden)) {
+                wrong.push("leave out characters that cannot be seen".to_owned());
+            }
             if name.is_some_and(|n| PERSONAL.contains(&n)) && !v.is_null() {
                 wrong.push("a person's own sign-in is not for an assistant".to_owned());
             }
@@ -1044,6 +1053,19 @@ mod tests {
     fn wrong(s: &Step) -> Vec<String> {
         SPEC.find(&s.method, &s.path)
             .map_or_else(|| vec!["nothing".to_owned()], |op| wrong_with(op, s))
+    }
+
+    #[test]
+    fn what_a_person_cannot_see_is_refused() {
+        for text in ["core\u{202e}10-ws", "a\u{200b}b", "a\u{2066}b", "a\u{e0041}b"] {
+            let s = step("POST", "/hosts/1/comments", json!({ "text": text }));
+            assert_eq!(
+                wrong(&s),
+                ["leave out characters that cannot be seen"],
+                "{text:?}"
+            );
+        }
+        assert_eq!(plain(" Fan\u{202e} is\u{200b} loud\u{7} "), "Fan is loud");
     }
 
     #[test]

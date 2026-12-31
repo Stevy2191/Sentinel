@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import { api } from '../api/client'
 import { PageHeader } from '../app/PageHeader'
+import { useMe } from '../auth/session'
 import { ErrorState } from '../feedback/ErrorState'
 import { bytes, HEARTBEAT, rate, STATE, uptime, type SystemHealth } from '../system/health'
 import { PlaceCard } from '../system/PlaceCard'
@@ -27,6 +28,7 @@ export function System() {
 }
 
 function Health({ h }: { h: SystemHealth }) {
+  const me = useMe()
   const refused = h.intake?.refused ?? 0
   const beat = HEARTBEAT[h.heartbeat.state]
   return (
@@ -112,7 +114,7 @@ function Health({ h }: { h: SystemHealth }) {
             .
           </p>
         </Card>
-        <PlaceCard />
+        {me.access.scope.length === 0 && <PlaceCard />}
         </div>
       </div>
       {h.host_id !== null && (

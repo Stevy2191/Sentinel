@@ -356,11 +356,10 @@ impl Microsoft {
         let admitted = if account.disabled {
             signed_in(&mut tx, &actor, origin, Outcome::Denied, "disabled", person).await?;
             Admitted::Disabled
-        } else if users::locked_for_seconds(&mut tx, user).await?.is_some() {
+        } else if !users::record_sign_in(&mut tx, user).await? {
             signed_in(&mut tx, &actor, origin, Outcome::Denied, "locked", person).await?;
             Admitted::Locked
         } else {
-            users::record_sign_in(&mut tx, user).await?;
             signed_in(&mut tx, &actor, origin, Outcome::Success, "ok", person).await?;
             Admitted::Yes(account)
         };
@@ -423,11 +422,10 @@ async fn in_directory(
         signed_in(tx, &actor, origin, Outcome::Denied, "disabled", person).await?;
         return Ok(Some(Ok(Admitted::Disabled)));
     }
-    if users::locked_for_seconds(tx, id).await?.is_some() {
+    if !users::record_sign_in(tx, id).await? {
         signed_in(tx, &actor, origin, Outcome::Denied, "locked", person).await?;
         return Ok(Some(Ok(Admitted::Locked)));
     }
-    users::record_sign_in(tx, id).await?;
     signed_in(tx, &actor, origin, Outcome::Success, "ok", person).await?;
     Ok(Some(Ok(Admitted::Yes(account))))
 }

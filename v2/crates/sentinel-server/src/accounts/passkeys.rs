@@ -347,12 +347,15 @@ impl Accounts {
         origin: &Origin,
     ) -> Result<MfaCheck, PasskeyError> {
         let actor = Actor::user(user.id, &user.username);
-        let mut conn = self.store.pool().acquire().await.map_err(StoreError::from)?;
-        if let Some(seconds) = users::locked_for_seconds(&mut conn, user.id).await? {
-            audit_passkey(&mut conn, &actor, origin, Outcome::Denied, "auth.mfa", "locked").await?;
+        // One try at a time per account, as for codes.
+        let mut tx = self.store.pool().begin().await.map_err(StoreError::from)?;
+        users::lock(&mut tx, user.id).await?;
+        if let Some(seconds) = users::locked_for_seconds(&mut tx, user.id).await? {
+            audit_passkey(&mut tx, &actor, origin, Outcome::Denied, "auth.mfa", "locked").await?;
+            tx.commit().await.map_err(StoreError::from)?;
             return Ok(MfaCheck::Locked(seconds));
         }
-        let verified = match store::take_ceremony(&mut conn, ceremony, "verify").await? {
+        let verified = match store::take_ceremony(&mut tx, ceremony, "verify").await? {
             Some((Some(owner), state)) if owner == user.id => {
                 let state: PasskeyAuthentication = from_json(state)?;
                 webauthn(origin_url)?
@@ -363,9 +366,9 @@ impl Accounts {
         };
         let Some(result) = verified else {
             let count =
-                users::record_mfa_failure(&mut conn, user.id, LOCK_AFTER_MFA_FAILURES, LOCK_SECONDS).await?;
+                users::record_mfa_failure(&mut tx, user.id, LOCK_AFTER_MFA_FAILURES, LOCK_SECONDS).await?;
             audit_passkey(
-                &mut conn,
+                &mut tx,
                 &actor,
                 origin,
                 Outcome::Failure,
@@ -373,19 +376,21 @@ impl Accounts {
                 "not_verified",
             )
             .await?;
+            tx.commit().await.map_err(StoreError::from)?;
             return Ok(match count.locked_for_seconds {
                 Some(s) => MfaCheck::Locked(s),
                 None => MfaCheck::Failed,
             });
         };
-        for (id, mut key) in self.stored_passkeys(&mut conn, user.id).await? {
+        for (id, mut key) in self.stored_passkeys(&mut tx, user.id).await? {
             if let Some(changed) = key.update_credential(&result) {
                 let updated = if changed { Some(to_json(&key)?) } else { None };
-                store::record_use(&mut conn, id, updated.as_ref()).await?;
+                store::record_use(&mut tx, id, updated.as_ref()).await?;
             }
         }
-        users::record_mfa_success(&mut conn, user.id).await?;
-        audit_passkey(&mut conn, &actor, origin, Outcome::Success, "auth.mfa", "ok").await?;
+        users::record_mfa_success(&mut tx, user.id).await?;
+        audit_passkey(&mut tx, &actor, origin, Outcome::Success, "auth.mfa", "ok").await?;
+        tx.commit().await.map_err(StoreError::from)?;
         Ok(MfaCheck::Ok)
     }
 
@@ -544,7 +549,18 @@ impl Accounts {
         let changed = key.update_credential(&result).unwrap_or(false);
         let updated = if changed { Some(to_json(&key)?) } else { None };
         store::record_use(&mut conn, key_id, updated.as_ref()).await?;
-        users::record_sign_in(&mut conn, user.id).await?;
+        if !users::record_sign_in(&mut conn, user.id).await? {
+            audit_passkey(
+                &mut conn,
+                &actor,
+                origin,
+                Outcome::Denied,
+                "auth.passkey_sign_in",
+                "locked",
+            )
+            .await?;
+            return Ok(PasswordSignIn::Locked(super::LOCK_SECONDS));
+        }
         audit_passkey(
             &mut conn,
             &actor,

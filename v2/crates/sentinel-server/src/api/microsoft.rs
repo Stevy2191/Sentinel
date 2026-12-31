@@ -236,14 +236,16 @@ fn cookie(https: bool, value: &str, max_age: i64) -> Result<HeaderValue, ApiErro
     .map_err(ApiError::internal)
 }
 
-fn cookie_value(headers: &HeaderMap) -> Option<String> {
+/// Over HTTPS only the `__Host-` name counts, as for the session.
+fn cookie_value(headers: &HeaderMap, https: bool) -> Option<String> {
+    let wanted = if https { COOKIE_SECURE } else { COOKIE_PLAIN };
     headers
         .get_all(COOKIE)
         .iter()
         .filter_map(|v| v.to_str().ok())
         .flat_map(|v| v.split(';'))
         .filter_map(|pair| pair.trim().split_once('='))
-        .find(|(name, _)| *name == COOKIE_SECURE || *name == COOKIE_PLAIN)
+        .find(|(name, _)| *name == wanted)
         .map(|(_, value)| value.to_owned())
 }
 
@@ -326,7 +328,7 @@ pub async fn finish(
     let trip = state
         .accounts
         .microsoft()
-        .returning(cookie_value(&headers).as_deref(), &body.state)
+        .returning(cookie_value(&headers, client.https).as_deref(), &body.state)
         .map_err(for_everyone)?;
     let purpose = trip.purpose();
     let person = async {

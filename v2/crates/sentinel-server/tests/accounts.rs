@@ -178,6 +178,31 @@ async fn creating_accounts_applies_the_rules() -> Result<()> {
 }
 
 #[tokio::test]
+async fn passwords_tried_at_once_count_one_by_one() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let accounts = accounts(&db.store, &fake_api().await?).await?;
+    let origin = Origin::default();
+    accounts
+        .create_local(&new("noc", None, &pw(GOOD)), &admin(), &origin)
+        .await?;
+    let wrong = pw("wrong password, long enough");
+    let tries = (0..3 * LOCK_AFTER_FAILURES).map(|_| accounts.check_password("noc", &wrong, &origin));
+    for answer in futures_util::future::join_all(tries).await {
+        assert!(!matches!(answer?, PasswordSignIn::Ok(_)));
+    }
+    let looked_at = count(
+        &db.store,
+        "SELECT count(*) FROM audit_log WHERE action = 'auth.password' AND detail->>'reason' = 'wrong_password'",
+    )
+    .await?;
+    assert_eq!(looked_at, i64::from(LOCK_AFTER_FAILURES));
+    db.drop_db().await?;
+    Ok(())
+}
+
+#[tokio::test]
 async fn sign_in_locks_after_ten_failures() -> Result<()> {
     let Some(db) = TestDb::migrated().await? else {
         return Ok(());
