@@ -137,6 +137,11 @@ function Detail({ host }: { host: Host }) {
             <Chip kind="brand">In downtime</Chip>
           </Link>
         )}
+        {status?.runs_at && (
+          <Link to="/help/running-at-another-site" title={`It belongs to ${status.site?.name ?? 'another site'}. What does this mean?`}>
+            <Chip kind="warn">Running at {status.runs_at.name}</Chip>
+          </Link>
+        )}
         {status?.outside && (
           <Link to="/outside" title="Show all outside services">
             <Chip kind="plain">Outside service</Chip>

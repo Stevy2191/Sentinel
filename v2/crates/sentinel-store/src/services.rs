@@ -370,7 +370,7 @@ pub async fn quiet(conn: &mut PgConnection, before: i64) -> Result<Vec<Quiet>, S
              AND CASE WHEN cs.service = '' THEN h.check_mode = 'agent' ELSE s.id IS NOT NULL END
              -- That of a redundancy group says nothing while its devices do not; those
              -- of a configuration are judged when there is something new.
-             AND (s.kind IS NULL OR s.kind NOT IN ('group', 'config'))
+             AND (s.kind IS NULL OR s.kind NOT IN ('group', 'moved', 'config'))
              -- Nor does a media server whose own check is paused.
              AND (s.kind IS DISTINCT FROM 'media' OR s.params ->> 'part' = 'answers'
                   OR EXISTS (SELECT 1 FROM services a WHERE a.host_id = cs.host_id AND a.kind = 'media'

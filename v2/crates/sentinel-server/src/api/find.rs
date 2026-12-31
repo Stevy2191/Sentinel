@@ -249,7 +249,7 @@ impl<'a> About<'a> {
         let switch_ports: BTreeSet<i64> = stays.values().flatten().map(|s| s.port_id).collect();
         let switch_ports: Vec<i64> = switch_ports.into_iter().collect();
         let sees = |f: i64| scope.sees_folder(f);
-        let leads = super::connected::ports(conn, &switch_ports, at, &sees).await?;
+        let leads = crate::connections::leads::ports(conn, &switch_ports, at, &sees).await?;
         let mut all_ports = switch_ports;
         all_ports.extend(addresses.values().flatten().filter_map(|a| a.port_id));
         let mut about = Self {

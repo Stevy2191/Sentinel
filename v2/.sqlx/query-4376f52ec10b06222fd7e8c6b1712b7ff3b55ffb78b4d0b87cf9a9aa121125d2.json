@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO host_sightings (host_id, port_id, since)\n         SELECT n.host, n.port, to_timestamp(n.since) FROM unnest($1::BIGINT[], $2::BIGINT[], $3::BIGINT[]) AS n (host, port, since)\n         ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Int8Array",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4376f52ec10b06222fd7e8c6b1712b7ff3b55ffb78b4d0b87cf9a9aa121125d2"
+}

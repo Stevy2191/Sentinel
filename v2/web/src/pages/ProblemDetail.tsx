@@ -22,8 +22,9 @@ import { Facts } from '../problems/Facts'
 import { helpPath } from '../help/data'
 import type { ServiceRunbook } from '../help/own'
 import { HostName } from '../problems/HostName'
+import { MovedServers } from '../problems/MovedServers'
 import { OtherProblems } from '../problems/OtherProblems'
-import { fullTitle, graphHours, type Problem, type ProblemAction } from '../problems/problems'
+import { fullTitle, graphHours, movedTitle, type Problem, type ProblemAction } from '../problems/problems'
 import { Symptoms } from '../problems/Symptoms'
 import { Timeline } from '../problems/Timeline'
 import { isMeasured, kindDef, paramText } from '../service/kinds'
@@ -67,6 +68,8 @@ function Detail({ problem: p, title }: { problem: Problem; title: string }) {
   const services = useHostServices(p.host.id).data?.items
   const service = useService(p.service_id ?? 0, p.service_id !== null).data
   const open = !p.closed_at
+  // About several servers: the one that carries it says nothing by itself.
+  const moved = movedTitle(p) !== null
   const ticket = useTicketState(p.id).data
   useKeys(
     mayAct
@@ -112,20 +115,20 @@ function Detail({ problem: p, title }: { problem: Problem; title: string }) {
       )}
       <div className="grid items-start gap-5 lg:grid-cols-3">
         <div className="grid min-w-0 gap-5 lg:col-span-2">
-          <WhatHappened problem={p} host={host} service={service} />
+          {moved ? <MovedServers problem={p.id} over={!open} /> : <WhatHappened problem={p} host={host} service={service} />}
           {p.service_id !== null && service?.kind === 'group' && <GroupCard id={Number(service.params.group)} />}
           {p.service_id !== null && service && <UsualCard service={service} />}
         </div>
         <Status problem={p} />
       </div>
-      {host && services && <QuickActions host={host} services={services} />}
+      {host && services && !moved && <QuickActions host={host} services={services} />}
       {hours !== null && p.service_id !== null && service && isMeasured(service) && <CheckGraphs of={`services/${service.id}`} service={service} start={hours} trouble={trouble} />}
       {hours !== null && p.service === '' && host && !['none', 'self'].includes(host.check_mode) && <CheckGraphs of={`hosts/${host.id}`} start={hours} trouble={trouble} />}
       <div className="grid items-start gap-5 lg:grid-cols-2">
         <Timeline problem={p.id} comment={mayAct ? comment : undefined} />
         <div className="grid min-w-0 gap-5">
           {p.symptoms + p.hosts_cut_off > 0 && <Symptoms problem={p.id} />}
-          <OtherProblems problem={p} />
+          {!moved && <OtherProblems problem={p} />}
         </div>
       </div>
       {action === 'downtime' && <DowntimeForm targets={problemTargets([p])} onClose={() => setAction(null)} />}

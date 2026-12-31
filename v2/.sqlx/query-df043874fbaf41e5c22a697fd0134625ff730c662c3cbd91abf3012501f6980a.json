@@ -1,0 +1,81 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT g.home_id, g.site_id, s.id AS \"id?\", s.host_id AS \"host_id?\", s.name AS \"name?\",\n                  coalesce(h.state = 'enabled' AND h.alerts, false) AS \"usable!\"\n           FROM moved_groups g LEFT JOIN services s ON s.id = g.service_id LEFT JOIN hosts h ON h.id = s.host_id\n           ORDER BY g.home_id, g.site_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "home_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "moved_groups",
+            "name": "home_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "site_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "moved_groups",
+            "name": "site_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "id?",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "services",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "host_id?",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "services",
+            "name": "host_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "name?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "services",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "usable!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "df043874fbaf41e5c22a697fd0134625ff730c662c3cbd91abf3012501f6980a"
+}

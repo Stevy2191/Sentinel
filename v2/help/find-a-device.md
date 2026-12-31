@@ -43,6 +43,9 @@ do on Wi-Fi. Such a device can come back with another address.
 The table has every port it was on in the last 30 days, with its VLAN and address
 there. Switches are read every five minutes, so a stop of a few minutes may not show.
 
+A host that runs at another site than its own is marked on its page and in the
+Hosts list: see [When a server runs at another site](running-at-another-site.md).
+
 ## Look up a list
 
 Press **Paste a list** and put a MAC address, address, name or serial number on each

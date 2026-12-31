@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE host_stays SET until = greatest(since, to_timestamp($2::BIGINT)) WHERE host_id = $1 AND until IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "30f7da5d86f75e057c0ba99615945836e3f0bba795cc0414bfaf432a00aabc58"
+}

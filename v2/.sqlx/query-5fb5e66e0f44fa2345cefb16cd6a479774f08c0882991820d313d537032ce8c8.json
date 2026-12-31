@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO host_unclear (host_id, why, site_id, other_id)\n         SELECT * FROM unnest($1::BIGINT[], $2::TEXT[], $3::BIGINT[], $4::BIGINT[])\n         ON CONFLICT (host_id) DO UPDATE SET why = EXCLUDED.why, site_id = EXCLUDED.site_id, other_id = EXCLUDED.other_id\n         WHERE (host_unclear.why, host_unclear.site_id, host_unclear.other_id)\n               IS DISTINCT FROM (EXCLUDED.why, EXCLUDED.site_id, EXCLUDED.other_id)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "TextArray",
+        "Int8Array",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5fb5e66e0f44fa2345cefb16cd6a479774f08c0882991820d313d537032ce8c8"
+}

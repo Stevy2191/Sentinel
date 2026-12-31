@@ -82,6 +82,9 @@ pub struct StatusParams {
     /// `false` leaves out outside services (for services, their checks);
     /// `true` leaves out everything else. Without it, both are there.
     pub outside: Option<bool>,
+    /// Hosts only: `true` leaves out all but those that run at another site
+    /// than their own, `false` those.
+    pub away: Option<bool>,
     /// Hosts only: `true` adds each host's last 24 hours (`day`).
     pub day: Option<bool>,
     /// Column. Hosts: `state` (default), `name`, `address`, `site`,
@@ -158,6 +161,8 @@ pub struct HostStatusView {
     pub output: String,
     /// Its services that are being checked.
     pub services: ServiceCounts,
+    /// The site it runs at, when that is not its own.
+    pub runs_at: Option<SiteRef>,
     /// It is the Sentinel server itself.
     pub is_sentinel: bool,
     /// It is an outside service.
@@ -243,6 +248,7 @@ impl From<HostStatus> for HostStatusView {
                 unknown: h.unknown,
                 pending: h.pending,
             },
+            runs_at: site(h.runs_at_id, h.runs_at),
             is_sentinel: h.is_sentinel,
             outside: h.outside,
             in_downtime: h.in_downtime,
@@ -303,7 +309,7 @@ impl From<ServiceStatus> for ServiceStatusView {
             id: s.id,
             name: s.name,
             automatic: match s.kind.as_str() {
-                "date" | "group" | "config" => true,
+                "date" | "group" | "moved" | "config" => true,
                 "agent" => s.part.as_deref() == Some(silence::PART),
                 _ => false,
             },
@@ -376,6 +382,7 @@ impl StatusParams {
             host_id: self.host_id,
             service_id: self.service_id,
             outside: self.outside,
+            away: self.away,
             group: self.group,
             desc: self.dir == Some(Direction::Desc),
             limit,

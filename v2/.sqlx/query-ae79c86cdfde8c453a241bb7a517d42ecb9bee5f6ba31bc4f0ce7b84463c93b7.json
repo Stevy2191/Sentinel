@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE host_stays s SET switch_id = n.switch, port_id = n.port, seen = to_timestamp(n.seen)\n         FROM unnest($1::BIGINT[], $2::BIGINT[], $3::BIGINT[], $4::BIGINT[]) AS n (host, switch, port, seen)\n         WHERE s.host_id = n.host AND s.until IS NULL\n           AND (s.port_id IS DISTINCT FROM n.port OR s.seen <> to_timestamp(n.seen))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Int8Array",
+        "Int8Array",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ae79c86cdfde8c453a241bb7a517d42ecb9bee5f6ba31bc4f0ce7b84463c93b7"
+}

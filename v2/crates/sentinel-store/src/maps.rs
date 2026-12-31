@@ -28,6 +28,8 @@ pub struct Candidate {
     pub site_id: Option<i64>,
     /// That site's name.
     pub site: Option<String>,
+    /// The name of the site it runs at, when that is not its own.
+    pub runs_at: Option<String>,
     /// `up`, `down`, `unreachable`, `pending`, `paused`, `disabled`, or
     /// `none` when it is not checked. While a change is being confirmed it is
     /// the one before, as in the list of problems.
@@ -42,6 +44,7 @@ pub async fn candidates(conn: &mut PgConnection, folder: i64) -> Result<Vec<Cand
         "WITH {PLACES}
          SELECT h.id, h.name, h.kind, host(h.address) AS address, h.folder_id,
                 h.folder_id IN (SELECT id FROM below) AS inside, p.site_id, p.site,
+                (SELECT f.name FROM hosts_away a JOIN folders f ON f.id = a.site_id WHERE a.host_id = h.id) AS runs_at,
                 CASE WHEN h.state <> 'enabled' THEN h.state
                      WHEN h.check_mode = 'none' THEN 'none'
                      ELSE lower(coalesce(cs.state, 'PENDING')) END AS state,

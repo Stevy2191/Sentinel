@@ -33,6 +33,10 @@ cut off. UNREACHABLE opens no problem and leaves an open one as it is.
 A host is also cut off while every link of its site is down
 ([redundancy.md](redundancy.md#a-site-that-is-cut-off)).
 
+While a host runs at another site, the switch it is seen on there is its only parent, and the
+links of that site count instead (`parents_now`, `runs_within`;
+[where-a-host-runs.md](where-a-host-runs.md#away-and-cut-off)).
+
 ## Service dependencies and alerts off
 
 `service_dependencies` (`GET/PUT /services/{id}/dependencies`): while a

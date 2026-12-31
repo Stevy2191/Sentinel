@@ -112,6 +112,7 @@ impl Repoint {
             | ServiceKind::Snmp
             | ServiceKind::Date
             | ServiceKind::Group
+            | ServiceKind::Moved
             | ServiceKind::Config
             | ServiceKind::Agent
             | ServiceKind::Media

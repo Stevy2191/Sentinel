@@ -1,0 +1,71 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH own AS (\n               SELECT i.host_id, i.mac FROM interfaces i WHERE i.mac IS NOT NULL AND i.if_index IS NOT NULL\n               UNION\n               SELECT a.host_id, m.mac FROM agents a CROSS JOIN LATERAL unnest(a.macs) AS m (mac)\n               WHERE a.host_id IS NOT NULL\n           ), routed AS (\n               SELECT DISTINCT h.id AS host_id, s.mac FROM hosts h\n               JOIN arp_stays s ON s.address = host(h.address)::INET AND s.until IS NULL\n               WHERE NOT EXISTS (SELECT 1 FROM own o WHERE o.mac = s.mac)\n           ), known AS (\n               SELECT mac, min(host_id) AS host_id FROM (SELECT * FROM own UNION ALL SELECT * FROM routed) AS a\n               GROUP BY mac HAVING count(DISTINCT host_id) = 1\n           )\n           SELECT k.host_id AS \"host_id!\", s.host_id AS switch_id, w.folder_id, s.interface_id AS port_id,\n                  extract(epoch FROM min(g.since))::BIGINT AS since, extract(epoch FROM max(r.at))::BIGINT AS \"read!\"\n           FROM known k\n           JOIN mac_stays s ON s.mac = k.mac AND s.until IS NULL AND s.host_id <> k.host_id\n           JOIN interfaces i ON i.id = s.interface_id AND i.kind <> 'virtual'\n           JOIN hosts w ON w.id = s.host_id\n           JOIN table_reads r ON r.host_id = s.host_id AND r.kind = 'mac' AND r.vlan = s.vlan\n           LEFT JOIN host_sightings g ON g.host_id = k.host_id AND g.port_id = s.interface_id\n           GROUP BY k.host_id, s.host_id, w.folder_id, s.interface_id\n           ORDER BY 1, 4",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "host_id!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "switch_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "mac_stays",
+            "name": "host_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "folder_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "hosts",
+            "name": "folder_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "port_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "mac_stays",
+            "name": "interface_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "since",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "read!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null,
+      false,
+      false,
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "14e8474ca4c456bfa407eda39127e3b4d80cfb815774dfacc39415a3155909f7"
+}

@@ -95,6 +95,7 @@ pub mod users;
 pub mod versions;
 pub mod views;
 pub mod webhooks;
+pub mod whereabouts;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -416,6 +417,8 @@ pub struct AppState {
         ports::set_role,
         ports::neighbors,
         connected::connected,
+        whereabouts::whereabouts,
+        whereabouts::moved_hosts,
         tunnels::list,
         ip_sla::operations,
         ip_sla::classes,
@@ -902,6 +905,11 @@ pub struct AppState {
         ports::PortRef,
         ports::NeighborView,
         connected::Connected,
+        whereabouts::Whereabouts,
+        whereabouts::AtSite,
+        whereabouts::CannotTell,
+        whereabouts::Moved,
+        whereabouts::MovedHost,
         tunnels::VpnTunnel,
         ip_sla::SlaOperation,
         ip_sla::QosClass,
@@ -1238,6 +1246,7 @@ pub fn routes() -> Router<AppState> {
                 .merge(services::host_routes())
                 .merge(triggers::host_routes())
                 .merge(history::host_routes())
+                .merge(whereabouts::host_routes())
                 .merge(tools::host_routes())
                 .nest("/several", several::routes())
                 .merge(snmp_tool::host_routes())
@@ -1263,7 +1272,10 @@ pub fn routes() -> Router<AppState> {
         .merge(redundancy::routes())
         .merge(offers::routes())
         .merge(webhooks::routes())
-        .nest("/problems", problems::routes())
+        .nest(
+            "/problems",
+            problems::routes().merge(whereabouts::problem_routes()),
+        )
         .nest("/help", help::routes())
         .nest("/acknowledge", links::acknowledge_routes())
         .nest("/time-periods", time_periods::routes())

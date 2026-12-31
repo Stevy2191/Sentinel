@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO moved_hosts (problem_id, host_id, switch_id, port_id, since)\n         VALUES ($1, $2, $3, $4, to_timestamp($5::BIGINT))\n         ON CONFLICT (problem_id, host_id) DO UPDATE\n             SET switch_id = EXCLUDED.switch_id, port_id = EXCLUDED.port_id, since = EXCLUDED.since, until = NULL\n         WHERE (moved_hosts.switch_id, moved_hosts.port_id, moved_hosts.since, moved_hosts.until)\n               IS DISTINCT FROM (EXCLUDED.switch_id, EXCLUDED.port_id, EXCLUDED.since, NULL)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "baa5f7ad65216b2558c08cdcbd2de6c19de588150cc42f2efa9530d2616ffd85"
+}

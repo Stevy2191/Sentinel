@@ -15,8 +15,8 @@ use super::auth::Caller;
 use super::ports::PortRef;
 use super::status::HostRef;
 use super::{ApiError, AppState};
-use crate::connections::maker;
-use crate::connections::place::{self, How, Port, Sighting};
+use crate::connections::place::{self, How, Sighting};
+use crate::connections::{leads, maker};
 
 /// Routes of one host.
 pub fn host_routes() -> Router<AppState> {
@@ -77,51 +77,6 @@ pub struct Connected {
     pub stations: Vec<Station>,
 }
 
-/// What each of these ports leads to.
-pub(super) async fn ports(
-    conn: &mut PgConnection,
-    ids: &[i64],
-    at: i64,
-    sees: &(dyn Fn(i64) -> bool + Sync),
-) -> Result<HashMap<i64, Port>, sentinel_store::StoreError> {
-    let mut out: HashMap<i64, Port> = HashMap::new();
-    for (id, n) in store::stations_on(conn, ids, at).await? {
-        out.entry(id).or_default().stations = n;
-    }
-    let mut others: HashMap<i64, BTreeSet<String>> = HashMap::new();
-    for s in store::said_of(conn, ids).await? {
-        let p = out.entry(s.port_id).or_default();
-        match s.kind.as_str() {
-            "switch" | "router" => p.switch = true,
-            "access_point" => p.access_point = true,
-            _ => p.end = true,
-        }
-        if s.kind != "phone" {
-            others
-                .entry(s.port_id)
-                .or_default()
-                .insert(s.host_id.map_or_else(|| s.name.clone(), |h| h.to_string()));
-        }
-        p.host_id = p.host_id.or(s.host_id);
-        let host = s.host.filter(|_| s.folder_id.is_some_and(sees));
-        let name = host.or(Some(s.name).filter(|n| !n.is_empty()));
-        p.name = p.name.take().or(name);
-    }
-    for (id, names) in others {
-        // Two that both speak: something that does not is in between.
-        if names.len() > 1
-            && let Some(p) = out.get_mut(&id)
-        {
-            *p = Port {
-                switch: true,
-                stations: p.stations,
-                ..Port::default()
-            };
-        }
-    }
-    Ok(out)
-}
-
 /// What is connected to a device, from its MAC table and those of all other
 /// switches, or from its ARP table.
 #[utoipa::path(get, path = "/api/v2/hosts/{id}/connected", tag = "devices",
@@ -172,7 +127,7 @@ pub async fn stations(
         owners.entry(o.mac.clone()).or_default().push(o);
     }
     let ids: BTreeSet<i64> = seen.iter().map(|s| s.port_id).collect();
-    let ports = ports(conn, &ids.into_iter().collect::<Vec<_>>(), at, sees).await?;
+    let ports = leads::ports(conn, &ids.into_iter().collect::<Vec<_>>(), at, sees).await?;
     let all: Vec<Sighting> = seen
         .into_iter()
         .map(|s| Sighting {

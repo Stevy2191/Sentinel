@@ -60,6 +60,7 @@ pub mod metrics;
 pub mod mfa;
 pub mod mib_files;
 pub mod microsoft;
+pub mod moved;
 pub mod nagios;
 pub mod neighbors;
 pub mod on_call;
@@ -101,6 +102,7 @@ pub mod user_groups;
 pub mod users;
 pub mod views;
 pub mod webhooks;
+pub mod whereabouts;
 
 use sqlx::migrate::{MigrateError, Migrator};
 use sqlx::postgres::{PgConnectOptions, PgPool, PgPoolOptions};

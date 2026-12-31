@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT i.id AS \"port!\", c.leads_to AS \"site!\" FROM circuits c JOIN interfaces p ON p.id = c.interface_id\n           JOIN interfaces i ON i.id = p.id OR i.id = p.bundle_id OR i.bundle_id = p.id\n           WHERE i.id = ANY($1) AND c.leads_to IS NOT NULL ORDER BY 1, 2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "port!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "interfaces",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "site!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "circuits",
+            "name": "leads_to"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "786361bc99d8f78ff335b31b7de8a61f6f9b7a48a21b5e5a601632af4a96a774"
+}

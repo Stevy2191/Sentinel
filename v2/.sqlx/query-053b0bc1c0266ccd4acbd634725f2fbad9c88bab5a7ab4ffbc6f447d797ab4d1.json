@@ -1,0 +1,102 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT m.host_id, h.name, h.folder_id, cs.state AS \"state?\", m.switch_id, m.port_id,\n                  extract(epoch FROM m.since)::BIGINT AS \"since!\", extract(epoch FROM m.until)::BIGINT AS until\n           FROM moved_hosts m JOIN hosts h ON h.id = m.host_id\n           LEFT JOIN check_status cs ON cs.host_id = h.id AND cs.service = ''\n           WHERE m.problem_id = $1 ORDER BY m.until IS NOT NULL, lower(h.name), h.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "host_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "moved_hosts",
+            "name": "host_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "hosts",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "folder_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "hosts",
+            "name": "folder_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "state?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "check_status",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "switch_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "moved_hosts",
+            "name": "switch_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "port_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "moved_hosts",
+            "name": "port_id"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "since!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "until",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      null,
+      null
+    ]
+  },
+  "hash": "053b0bc1c0266ccd4acbd634725f2fbad9c88bab5a7ab4ffbc6f447d797ab4d1"
+}

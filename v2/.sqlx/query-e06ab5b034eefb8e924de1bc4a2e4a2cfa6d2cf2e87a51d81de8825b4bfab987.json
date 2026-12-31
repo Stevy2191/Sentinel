@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE host_stays SET away = (until IS NULL AND host_id = ANY($1))\n         WHERE until IS NULL AND away IS DISTINCT FROM (host_id = ANY($1))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e06ab5b034eefb8e924de1bc4a2e4a2cfa6d2cf2e87a51d81de8825b4bfab987"
+}
