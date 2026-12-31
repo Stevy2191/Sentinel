@@ -13,8 +13,8 @@ One down uplink is one alert; a port nobody cares about is none.
 
 **Exit criteria (from the plan):** every v1 device reads the same values in
 v2, side by side, for 7 days. Added here, because it is the first phase at
-network scale: 500 simulated devices with 25,000 ports run for 72 hours with
-poll lag under 10 seconds. As in every phase, every page has its Help
+network scale: 500 simulated devices with 25,000 ports run with poll lag
+under 10 seconds (met in 90 minutes; there is no 72-hour run, see J1). As in every phase, every page has its Help
 article, a security review is done, and the owner signs off.
 
 ## How to work this plan
@@ -262,7 +262,7 @@ article, loading, empty and error states, and a browser test.
 
 | ID | Task | Needs | Status |
 | --- | --- | --- | --- |
-| J1 | Scale run: 500 simulated devices and 25,000 ports for 72 hours: lag under 10 seconds, memory level, database growth against the plan's estimate, and a dead site of 50 devices that does not slow the rest | all of B, D, E | 90 minutes done, 72 hours to run |
+| J1 | Scale run: 500 simulated devices and 25,000 ports: lag under 10 seconds, memory level, database growth against the plan's estimate, and a dead site of 50 devices that does not slow the rest | all of B, D, E | done (90 minutes: 0.9 s late at worst, memory level). The 72-hour run was dropped (owner, 2026-12-30); a [three-day watch](../dev/load-test.md#still-to-do-the-three-day-watch) during the first production rollout takes its place and does not hold up this phase |
 | J2 | Side by side with v1: a script reads v1's values with a read-only database user, compares them with v2's for 7 days and lists every difference; each is fixed, or explained | all of C to E | dropped (owner, 2026-12-28: Sentinel 1 is gone, nothing moves from it) |
 | J3 | Phase security review: threat model for SNMP, credentials, MIB uploads and imports; fuzz tests for answers and files; `cargo audit`, `cargo deny`, `npm audit` | all | done |
 | J4 | Owner sign-off: walk through every phase 3 page with real devices; update the "Phases" line in `v2/CLAUDE.md` | J1 to J3 | todo |
@@ -281,8 +281,8 @@ article, loading, empty and error states, and a browser test.
 5. **Shoulds** (B6 is a Must; E4, G5, I2 to I4, PoE and the profile editor
    are not) fill gaps and can slip without holding up J.
 
-J2 needs the owner's devices for 7 days and J1 needs a machine for 72
-hours. Start both as soon as their tasks are in, not at the very end.
+J1 and J2 no longer need days of waiting: the 72-hour run and the comparison
+with v1 were both dropped by the owner.
 
 ## Issues that become named tests
 

@@ -16,7 +16,7 @@ L=target/release/sentinel-loadtest
 $L targets &                                   # TCP 21000-21099 and HTTP 20999 on 127.0.0.1
 $L seed --url http://127.0.0.1:3000 --token sntl_... --hosts 300 --services 20000
 $L push --url http://127.0.0.1:3000 &          # 1,000 push checks, a ping each every 5 min
-$L report --url http://127.0.0.1:3000 --token sntl_... --minutes 4320 --pid $(pgrep -f sentinel-server)
+$L report --url http://127.0.0.1:3000 --token sntl_... --minutes 60 --pid $(pgrep -f sentinel-server)
 $L cleanup --url http://127.0.0.1:3000 --token sntl_...
 rm pushes.txt                                  # holds the push URLs (secrets)
 ```
@@ -31,8 +31,7 @@ rm pushes.txt                                  # holds the push URLs (secrets)
 `report` samples `GET /api/v2/system/health` (poll lag p50/p95/p99,
 checks per second, results per minute, queue, refused, write errors,
 database and metrics size) and `/proc/PID` (CPU, resident memory) into a
-CSV, then prints a summary. The phase 1 plan asks for a 72-hour run;
-that one runs on the G2 sandbox.
+CSV, then prints a summary.
 
 ## Simulated switches (phase 3, B7)
 
@@ -208,9 +207,29 @@ Known and left as it is:
 - A computer behind a firewall holds a scan up for the time its ports take to
   not answer.
 
-## Still open: the 72 hours
+## Still to do: the three-day watch
 
-They need a machine that is on that long, with `report --minutes 4320` as above.
+**Not done yet.** The plans asked for a separate 72-hour run at full size. The owner
+dropped it on 2026-12-30: the shorter runs on this page already show that checks stay on time.
+What they cannot show is whether memory or the database slowly grows over days,
+so that is watched on the first production rollout. It holds up no phase.
+
+1. Add the devices in batches. Start once most of them are in.
+2. Leave Sentinel without an update or a restart for three days: a restart
+   empties its memory, and the count starts again.
+3. At the start and at the end, note the memory of Sentinel's own container
+   (`docker stats --no-stream`). The host **sentinel** keeps the rest by itself
+   ([System health](../../help/system-health.md#sentinel-monitors-itself)):
+   `memory_pct`, `db_size_bytes`, `disk_free_bytes` and `poll_lag_p95_ms`.
+4. Compare the same hour of the first and the last day.
+
+| What | Good | Look into it |
+| --- | --- | --- |
+| Memory | Levels off | Still rising on the third day |
+| Database and disk | Grow evenly, and slower once compression starts after 2 days | Growth speeds up, or the disk would fill within the retention |
+| Checks start late by | Under 10 seconds all the time | Later each day |
+
+Write the result here, with sizes only: no names or addresses of the network it ran on.
 
 ## Results
 
@@ -226,7 +245,7 @@ full size after seeding:
 | Results per minute | 19,500; none refused, no write errors |
 | Result queue | peak 8,929 of 10,000 right after seeding (first runs of 20,000 checks at once), then 0 to 150 |
 | Server CPU | 35 % of one core median, 51 % peak |
-| Server memory | 406 MB at start of the run, 489 MB peak, still rising slowly at the end: the 72-hour run must show it levels off |
+| Server memory | 406 MB at start of the run, 489 MB peak, still rising slowly at the end: the three-day watch must show it levels off |
 | Push pings | 3,000 sent, 0 failed |
 | Scheduler reload | about 100 ms for 20,000 checks, every 5 s |
 | Problems opened | none (all targets answered) |
@@ -251,7 +270,7 @@ requirements is plenty for a few hundred.
 
 ## Still to watch
 
-- Memory growth over 72 hours.
+- Memory growth over days: see [the three-day watch](#still-to-do-the-three-day-watch).
 - The first minute after adding thousands of checks fills the result
   queue to about 90 %. First runs are spread over a minute at most
   ([scheduler.md](scheduler.md)); a longer spread would leave new checks
