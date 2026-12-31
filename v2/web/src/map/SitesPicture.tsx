@@ -11,7 +11,7 @@ import type { Camera } from './use-zoom'
 
 const STROKE: Record<LineLook['tone'], string> = { ok: 'stroke-ok', warn: 'stroke-warn', crit: 'stroke-crit', unkn: 'stroke-unkn', muted: 'stroke-muted', drawn: 'stroke-brand' }
 const FILL: Record<LineLook['tone'], string> = { ok: 'fill-muted', warn: 'fill-warn', crit: 'fill-crit', unkn: 'fill-unkn', muted: 'fill-muted', drawn: 'fill-brand' }
-const DASH = { broken: '4 3', guess: '2 4', drawn: '12 4' }
+const DASH = { broken: '4 3', guess: '2 4', drawn: '12 4', reached: '10 4 2 4' }
 
 interface SitesPictureProps {
   map: SitesMap

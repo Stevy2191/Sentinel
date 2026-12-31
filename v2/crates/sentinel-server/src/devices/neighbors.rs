@@ -426,7 +426,12 @@ pub fn host_of(h: &Heard, all: &Candidates) -> Option<i64> {
             return Some(id);
         }
     }
-    one(h.address.as_ref().and_then(|a| all.addresses.get(a))).filter(fits)
+    if let Some(id) = one(h.address.as_ref().and_then(|a| all.addresses.get(a))).filter(fits) {
+        return Some(id);
+    }
+    // Many say no more than their MAC address, and one that cannot be read
+    // has no ports to know it by. Routers have its address.
+    one(all.held.get(&h.key)).filter(|id| lldp && fits(id))
 }
 
 /// Looks at neighbors that no host fitted, now that this host is new or says
@@ -440,7 +445,16 @@ pub async fn recognize(conn: &mut PgConnection, host: i64) -> Result<(), StoreEr
     let ports = interfaces::list(&mut *conn, host).await?;
     for n in unknown {
         let [chassis, macs, addresses, names] = clues(std::slice::from_ref(&n.heard));
-        let ours = heard::candidates(&mut *conn, n.host_id, &chassis, &macs, &addresses, &names).await?;
+        let ours = heard::candidates(
+            &mut *conn,
+            n.host_id,
+            &chassis,
+            &macs,
+            &addresses,
+            &names,
+            crate::triggers::now(),
+        )
+        .await?;
         if host_of(&n.heard, &ours) == Some(host) {
             heard::set_peer(&mut *conn, n.id, host, port_of(&n.heard, &ports)).await?;
         }
@@ -600,6 +614,11 @@ mod tests {
                 (b.to_owned(), vec![2]),
                 ("02:00:00:00:00:03".to_owned(), vec![2, 3]),
             ]),
+            held: BTreeMap::from([
+                ("02:00:00:00:00:04".to_owned(), vec![9]),
+                ("02:00:00:00:00:05".to_owned(), vec![9, 10]),
+                ("02:00:00:00:00:06".to_owned(), vec![1]),
+            ]),
             addresses: BTreeMap::from([("10.20.0.4".to_owned(), vec![4])]),
             names: vec![
                 (5, "core-sw-01.example.org".to_owned()),
@@ -620,6 +639,14 @@ mod tests {
         assert_eq!(of("x", "UBNT", None), None, "everyone's name");
         assert_eq!(of("x", "UBNT", Some("10.20.0.4")), Some(4));
         assert_eq!(of("x", "other", None), None, "that one is another chassis");
+        assert_eq!(of("02:00:00:00:00:04", "", None), Some(9), "a router has it");
+        assert_eq!(
+            of("02:00:00:00:00:04", "core-sw-01", None),
+            Some(5),
+            "the name first"
+        );
+        assert_eq!(of("02:00:00:00:00:05", "", None), None, "two with one address");
+        assert_eq!(of("02:00:00:00:00:06", "", None), None, "it is another chassis");
         let mut cdp = heard("other", "other", None);
         cdp.protocol = "cdp".to_owned();
         assert_eq!(host_of(&cdp, &all), Some(1));

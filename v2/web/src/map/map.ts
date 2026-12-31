@@ -119,7 +119,7 @@ export interface MapLink {
   id: number
   a: MapEnd
   b: MapEnd
-  basis: 'both_ends' | 'one_end' | 'person' | 'worked_out' | 'port'
+  basis: 'both_ends' | 'one_end' | 'person' | 'worked_out' | 'port' | 'reached'
   sources: string[]
   state: 'up' | 'down' | 'unknown'
   /** Nobody has seen it for a day. */
@@ -366,9 +366,15 @@ export function boxLook(node: Node, devices: Map<number, MapDevice>, view: Pick<
 
 const SAID: Record<string, string> = { lldp: 'LLDP', cdp: 'CDP', person: 'by hand', mac_table: 'MAC tables', arp: 'ARP tables', vpn: 'VPN tunnel', ospf: 'OSPF', bgp: 'BGP' }
 
+/** Nobody has seen a link: `a` is reached through `b`, as its host page says. */
+export const isReached = (l: MapLink) => l.basis === 'reached'
+
+const REACHED: Record<string, string> = { person: 'By hand, on the page of the host', links: 'Links that were seen before', traceroute: 'Traceroute' }
+
 /** How a link is known. */
 export function saidBy(l: MapLink): string {
   if (l.basis === 'port') return "The port's role is internet"
+  if (isReached(l)) return l.sources.map((s) => REACHED[s] ?? s).join(', ')
   const by = l.sources.map((s) => SAID[s] ?? s).join(', ')
   if (l.basis === 'person') return 'Drawn by hand'
   if (l.basis === 'worked_out') return 'Probably: from MAC tables only'
@@ -390,8 +396,8 @@ export interface LineLook {
   /** `drawn`: by hand, and nothing gives it a color. */
   tone: Tone | 'drawn'
   /** `broken`: down. `guess`: worked out from MAC tables only. `drawn`: no
-   * cable. */
-  dash: 'broken' | 'guess' | 'drawn' | null
+   * cable. `reached`: only known as Reached through. */
+  dash: 'broken' | 'guess' | 'drawn' | 'reached' | null
   /** The words on the line, the longest first. */
   words: string[]
 }
@@ -426,8 +432,11 @@ function drawnLook(links: MapLink[]): LineLook {
 
 /** How a line looks: what is down first, then what `color` asks for. */
 export function lineLook(links: MapLink[], color: MapView['color'], now: number): LineLook {
-  const cables = links.filter((l) => !l.line)
-  if (cables.length === 0 && links.length > 0) return drawnLook(links)
+  const cables = links.filter((l) => !l.line && !isReached(l))
+  if (cables.length === 0 && links.length > 0) {
+    const drawn = links.filter((l) => l.line)
+    return drawn.length > 0 ? drawnLook(drawn) : { tone: 'muted', dash: 'reached', words: ['reached through'] }
+  }
   const look = cableLook(cables, color, now)
   const label = links.flatMap((l) => l.label ?? []).join(', ')
   return label ? { ...look, words: [[label, look.words[0]].filter(Boolean).join(' · '), ...look.words] } : look
@@ -507,11 +516,14 @@ export const waits = (line: Line, links: Array<MapLink | undefined>) => line.pai
 
 const ORDER: Array<LineLook['tone']> = ['muted', 'drawn', 'ok', 'warn', 'unkn', 'crit']
 
+/** Worked out, or not seen at all. */
+export const unsure = (look: LineLook | undefined) => look?.dash === 'guess' || look?.dash === 'reached'
+
 /** The order to draw lines in. Those of a trunk come together, the worst
- * last, so that the part they share has its color. Those that are not certain
- * come first: their dots would hide the others. */
+ * last, so that the part they share has its color. Those that nobody is sure
+ * of come first: their dots would hide the others. */
 export function inOrder(lines: Line[], looks: LineLook[]): number[][] {
-  const rank = (i: number) => (looks[i]?.dash === 'guess' ? -ORDER.length : 0) + ORDER.indexOf(looks[i]?.tone ?? 'muted')
+  const rank = (i: number) => (unsure(looks[i]) ? -ORDER.length : 0) + ORDER.indexOf(looks[i]?.tone ?? 'muted')
   const groups = new Map<string, number[]>()
   lines.forEach((l, i) => {
     const key = l.trunk === null ? `line ${i}` : `trunk ${l.trunk}`

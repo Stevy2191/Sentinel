@@ -5,7 +5,7 @@ import { EmptyState } from '../feedback/EmptyState'
 import { ErrorState } from '../feedback/ErrorState'
 import { Loading } from '../feedback/Loading'
 import { Legend } from '../map/Legend'
-import { downOn, nameOf, openWhich, useMapChoices, useNetworkMap, type MapView } from '../map/map'
+import { downOn, isReached, nameOf, openWhich, useMapChoices, useNetworkMap, type MapView } from '../map/map'
 import { SitesPicture } from '../map/SitesPicture'
 import { looksOf, showsOf, siteIsDown, useSitesMap, type SitesMap } from '../map/sites'
 import { Still } from '../map/Still'
@@ -52,7 +52,7 @@ export function TvMap() {
             ) : (
               <Down down={downOn(map)} />
             )}
-            <Legend color={view.color} drawn={map.links.some((l) => l.line)} standby={map.links.some((l) => l.redundancy)} hypervisors={map.devices.some((x) => x.kind === 'hypervisor')} traffic={view.traffic} />
+            <Legend color={view.color} drawn={map.links.some((l) => l.line)} reached={map.links.some(isReached)} standby={map.links.some((l) => l.redundancy)} hypervisors={map.devices.some((x) => x.kind === 'hypervisor')} traffic={view.traffic} />
           </div>
         </section>
       ) : choices.isError || query.isError ? (

@@ -11,7 +11,7 @@ import { Details, DeviceList } from '../map/Details'
 import { again, area, gridAt, movedHosts, moves, rectOf, slotAt, unitsOf, without, withMore, type Change, type Slot } from '../map/edit'
 import { EditBar, type Tool } from '../map/EditBar'
 import { EditPanel, type Draft } from '../map/EditPanel'
-import { count, downOn, find, lineOf, nodeOf, openWhich, useMapChoices, useNetworkMap, type Chosen, type Grid, type MapView, type NetworkMap as Shown, type Rect } from '../map/map'
+import { count, downOn, find, isReached, lineOf, nodeOf, openWhich, useMapChoices, useNetworkMap, type Chosen, type Grid, type MapView, type NetworkMap as Shown, type Rect } from '../map/map'
 import { Legend } from '../map/Legend'
 import { Held } from '../map/Held'
 import { MapSettings } from '../map/MapSettings'
@@ -371,7 +371,7 @@ function Whole({ more, switcher, map: loaded, view, old, updated, onChange }: Wh
         </div>
       </div>
       <div className="border-t border-line px-4 py-2.5">
-        <Legend color={view.color} drawn={map.links.some((l) => l.line)} standby={map.links.some((l) => l.redundancy)} hypervisors={map.devices.some((x) => x.kind === 'hypervisor')} traffic={view.traffic && !on} />
+        <Legend color={view.color} drawn={map.links.some((l) => l.line)} reached={map.links.some(isReached)} standby={map.links.some((l) => l.redundancy)} hypervisors={map.devices.some((x) => x.kind === 'hypervisor')} traffic={view.traffic && !on} />
       </div>
     </section>
   )

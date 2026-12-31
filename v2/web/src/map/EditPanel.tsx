@@ -1,10 +1,11 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
+import { Link } from 'react-router'
 import { portState, usePorts } from '../devices/ports'
 import { useHostServices } from '../host/host'
 import { Time } from '../time/Time'
 import { Button, Card, Checkbox, Select, TextInput } from '../ui'
 import { again, cleared, confirmed, describe, isUnsaved, MOST, movedHosts, portChoices, without, withMore, type Change, type Pending } from './edit'
-import { lineOf, nameOf, type Chosen, type MapLink, type NetworkMap } from './map'
+import { isReached, lineOf, nameOf, type Chosen, type MapLink, type NetworkMap } from './map'
 import type { Editing } from './use-editing'
 
 const PANEL = 'max-h-full overflow-y-auto shadow-2xl'
@@ -255,7 +256,8 @@ function ServiceSelect({ hosts: [a, b], map, value, onChange }: { hosts: [number
 /** What a line stands for: drawn links can be changed, others only hidden. */
 function LinksCard({ map, links, busy, close, onChange }: { map: NetworkMap; links: MapLink[]; busy: boolean; close: ReactNode; onChange: (to: (p: Pending) => Pending) => void }) {
   const [first] = links
-  const found = links.filter((l) => l.change_id === null)
+  const reached = links.filter(isReached)
+  const found = links.filter((l) => l.change_id === null && !isReached(l))
   const port = found.some((l) => l.basis === 'port')
   const guess = found.length > 0 && found.every((l) => l.basis === 'worked_out' && l.a.host_id !== null && l.b.host_id !== null)
   return (
@@ -276,6 +278,20 @@ function LinksCard({ map, links, busy, close, onChange }: { map: NetworkMap; lin
             ))}
           </>
         )}
+        {reached.map((l) => (
+          <div key={l.id} className="grid gap-2">
+            <p>
+              Sentinel has not seen this link. The line shows because <strong>Reached through</strong> of {nameIn(map, l.a.host_id)} says {nameIn(map, l.b.host_id)}. Change it on{' '}
+              <Link to={`/hosts/${l.a.host_id}`} className="text-brand hover:underline">
+                the host page
+              </Link>
+              .
+            </p>
+            <Button variant="primary" size="sm" className="justify-self-end" busy={busy} onClick={() => onChange((p) => withMore(p, ...confirmed(l)))}>
+              Draw as a cable
+            </Button>
+          </div>
+        ))}
         {port && <p className="text-muted">It shows as long as the role of its port is internet.</p>}
         {found.length > 0 && !port && (
           <div className="flex items-center gap-2">

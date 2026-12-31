@@ -4,14 +4,14 @@ import type { Tone } from '../status/states'
 import { flowsOf, rateWords, type FlowLine } from './flow'
 import { flowLines } from './traffic'
 import { pathOf } from './bend'
-import { boxLook, count, cut, cutName, deviceLook, fitting, inOrder, isDown, lineLook, nameOf, shrunk, waits, width, worstTone, type BoxLook, type Chosen, type LineLook, type MapChange, type MapDevice, type MapView, type NetworkMap, type Node, type Rect } from './map'
+import { boxLook, count, cut, cutName, deviceLook, fitting, inOrder, isDown, lineLook, nameOf, shrunk, unsure, waits, width, worstTone, type BoxLook, type Chosen, type LineLook, type MapChange, type MapDevice, type MapView, type NetworkMap, type Node, type Rect } from './map'
 import { Stream } from './Stream'
 import type { Camera } from './use-zoom'
 
 const STROKE: Record<Tone, string> = { ok: 'stroke-ok', warn: 'stroke-warn', crit: 'stroke-crit', unkn: 'stroke-unkn', muted: 'stroke-muted' }
 const LINE: Record<LineLook['tone'], string> = { ...STROKE, drawn: 'stroke-brand' }
 const FILL: Record<LineLook['tone'], string> = { drawn: 'fill-brand',  ok: 'fill-ok', warn: 'fill-warn', crit: 'fill-crit', unkn: 'fill-unkn', muted: 'fill-muted' }
-const DASH = { broken: '6 5', guess: '2 4', drawn: '12 4' }
+const DASH = { broken: '6 5', guess: '2 4', drawn: '12 4', reached: '10 4 2 4' }
 const TIER_NAMES = { internet: 'INTERNET', edge: 'EDGE', core: 'CORE', distribution: 'DISTRIBUTION', access: 'ACCESS' }
 
 /** So many pixels high on the screen, and never more than `most` units, which
@@ -115,7 +115,7 @@ const Drawn = memo(function Drawn({ map, view, level, scale, chosen, found, rate
     return d.lines.map((l) => waits(l, l.links.map((id) => links.get(id))))
   }, [d.lines, map.links])
   const groups = useMemo(() => inOrder(d.lines, looks), [d.lines, looks])
-  const isGuess = (i: number) => looks[i]?.dash === 'guess'
+  const isGuess = (i: number) => unsure(looks[i])
   const has = (n: Node) => chosen !== null && 'device' in chosen && n.devices.includes(chosen.device)
   const names = new Map(map.sites.map((s) => [s.id, nameOf(s)]))
   const frames = d.frames.map((f) => {
@@ -255,7 +255,7 @@ function LineShape({ path, look, thin, scale }: { path: string; look: LineLook |
   if (!look) return null
   const dash = thin ? DASH.broken : look.dash ? DASH[look.dash] : undefined
   // From far away, a line stays wide enough to see its color.
-  const wide = (thin ? 1.5 : look.dash === 'drawn' ? 2 : 3) * (scale < 0.5 ? 0.5 / scale : 1)
+  const wide = (thin ? 1.5 : look.dash === 'drawn' || look.dash === 'reached' ? 2 : 3) * (scale < 0.5 ? 0.5 / scale : 1)
   const tone = thin && look.tone === 'ok' ? 'muted' : look.tone
   return (
     <>

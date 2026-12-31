@@ -70,6 +70,7 @@ cables to the most other switches, routers and firewalls. Access points do not c
 | Dotted line with **?** | Not certain: worked out from MAC tables only |
 | Thin, dashed line | Standby: a backup that waits. When it is in use, it looks like any other line |
 | Thin, dashed line with **HA** | Between the two devices of a pair |
+| Gray dashes and dots | [Reached through](one-outage-one-alert.md), but Sentinel has not seen a link |
 | Blue, long dashes | Drawn by hand |
 | **2×10G** | Two cables of 10 Gb/s |
 | **+ 6 more** | Devices in the same place, folded into one box. It turns red when one of them is down |
@@ -77,6 +78,14 @@ cables to the most other switches, routers and firewalls. Access points do not c
 Sentinel does not guess what is a backup. Add a [redundancy group](redundancy.md)
 on the page of the site: the links of its backups are standby, and a link between
 two devices of the same group is that of a pair.
+
+**A gray line of dashes and dots** joins a host to what its page names under **Reached
+through**, as long as Sentinel has seen no link that leads there. It says how you set it
+up, not what is plugged in, so it has no traffic and never turns red. It goes by itself
+once Sentinel sees the real link. If it stays, one of the two does not tell Sentinel who
+its neighbors are: check that both answer over SNMP, or draw the cable yourself. There is
+no such line for something reached through a device that is not on this map, and none
+under **Layer 3 only**.
 
 **Links: errors** colors the lines by errors per second instead.
 
@@ -97,7 +106,7 @@ sites too.
 - Ten times the traffic is always the same step, from 1 kb/s to 10 Gb/s, so that small
   networks show a difference too. Where links share a line, their traffic adds up.
 - A link stays still when it has no traffic or nothing was read lately, and when it is
-  down, standby, not certain or drawn as a line that is no cable.
+  down, standby, not certain, not seen or drawn as a line that is no cable.
 - If your computer is set to show less motion, the dots do not move.
 
 ## Look at it another way
@@ -192,6 +201,7 @@ shows at once, but only to you, until you press **Save layout**.
 | Let it go back | Click it, then **Unpin** |
 | Draw a link | **Draw link**, then click the two devices |
 | Confirm a dotted link | Click it, then **Confirm link**. It counts as a cable that you drew. To choose other ports, draw the link instead: it takes the place of the dotted one |
+| Draw a link that was not seen | Click its gray dashes and dots, then **Draw as a cable** |
 | Write a note | **Add note**, then click where it goes. Drag it to move it |
 | Name a part of a site | **Add zone**, then drag over the devices |
 | Rename a device or a site | Click it. The name is for this map only |

@@ -255,6 +255,13 @@ drawing as SVG and never moves anything.
   What is down comes first, then the color that was asked for. A reading older
   than 15 minutes counts as none, and links that were only worked out are
   dotted.
+- **Not seen, but reached through** (`maps/reached.rs`): a host and a parent (`host_parents`) get a
+  line with the basis `reached` when both are on the map and no way over links leads from one to
+  the other. A way over another parent of the host does not count, so a second uplink that nobody
+  saw still shows; links that somebody hid do count, so none comes back that way. The line is made
+  for the drawing only: it is in no table, counts for no site's main switch, is not on the map of
+  the sites, and has no state. The layout treats it as a link, so the box stays in its place when
+  the real one takes over.
 - **Trunks:** the lines of a trunk are drawn together, the worst last, so the
   part they share has its color.
 - **Three levels of detail** (`Picture.tsx`): everything from a scale of 0.65,
