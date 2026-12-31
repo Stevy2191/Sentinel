@@ -10,7 +10,7 @@ import { HoverGraph } from '../status/HoverGraph'
 import { StateBadge } from '../status/StateBadge'
 import type { ServiceStatus } from '../status/types'
 import { Time } from '../time/Time'
-import { Button, Modal, STICKY_HEAD, cx } from '../ui'
+import { Button, Modal, STICKY_HEAD, cx, type SortState } from '../ui'
 
 interface ServiceTableProps {
   services: ServiceStatus[]
@@ -18,11 +18,13 @@ interface ServiceTableProps {
   times?: boolean
   /** One line each. */
   lines?: boolean
+  /** Its headings sort it (`useSifted`). */
+  order?: { sort: SortState | null; onSort: (key: string) => void }
 }
 
 /** A host's services: state, name and what the last check said, with Edit and
  * Delete for who may. */
-export function ServiceTable({ services, times, lines }: ServiceTableProps) {
+export function ServiceTable({ services, times, lines, order }: ServiceTableProps) {
   const mayEdit = can(useMe(), 'inventory.edit')
   const [open, setOpen] = useState<{ do: 'edit' | 'delete'; service: ServiceStatus } | null>(null)
   const close = () => setOpen(null)
@@ -31,11 +33,11 @@ export function ServiceTable({ services, times, lines }: ServiceTableProps) {
       <table className={cx('stack flush w-full text-sm', lines && 'table-fixed')} aria-label="Services">
         <thead className={lines ? STICKY_HEAD : 'text-left text-xs text-muted'}>
           <tr className="border-b border-line">
-            <th className="w-28 py-2 pr-3 font-medium">State</th>
-            <th className={cx('py-2 pr-3 font-medium', lines && 'w-[30%]')}>Service</th>
-            <th className="py-2 pr-3 font-medium">Now</th>
-            {times && <th className="py-2 pr-3 font-medium">Since</th>}
-            {times && <th className="py-2 pr-3 font-medium">Checked</th>}
+            <Head id="state" name="State" order={order} className="w-28" />
+            <Head id="name" name="Service" order={order} className={lines ? 'w-[30%]' : undefined} />
+            <Head id="now" name="Now" order={order} />
+            {times && <Head id="since" name="Since" order={order} />}
+            {times && <Head id="checked" name="Checked" order={order} />}
             {mayEdit && (
               <th className={cx('py-2', lines ? 'w-28' : 'w-px')}>
                 <span className="sr-only">Change</span>
@@ -85,6 +87,24 @@ export function ServiceTable({ services, times, lines }: ServiceTableProps) {
       {open?.do === 'edit' && <EditService service={open.service} onClose={close} />}
       {open?.do === 'delete' && <DeleteServiceDialog service={open.service} host={open.service.host.name} onClose={close} />}
     </div>
+  )
+}
+
+function Head({ id, name, order, className }: { id: string; name: string; order: ServiceTableProps['order']; className?: string }) {
+  const dir = order?.sort?.key === id && order.sort.dir
+  return (
+    <th className={cx('py-2 pr-3 font-medium', className)} aria-sort={dir ? (dir === 'asc' ? 'ascending' : 'descending') : undefined}>
+      {order ? (
+        <button type="button" onClick={() => order.onSort(id)} className="group inline-flex items-center gap-1 hover:text-fg">
+          {name}
+          <span aria-hidden className={dir ? 'text-fg' : 'opacity-0 group-hover:opacity-50'}>
+            {dir === 'desc' ? '▼' : '▲'}
+          </span>
+        </button>
+      ) : (
+        name
+      )}
+    </th>
   )
 }
 

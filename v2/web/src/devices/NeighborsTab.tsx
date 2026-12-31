@@ -7,8 +7,11 @@ import { ErrorState } from '../feedback/ErrorState'
 import { fileName, save as saveFile } from '../graphs/export'
 import { csvTable } from '../graphs/csv'
 import type { Host } from '../host/host'
+import { SiftedView } from '../list/SiftedTable'
+import type { Facet } from '../list/sift'
+import { useSifted } from '../list/use-sifted'
 import { Time } from '../time/Time'
-import { Button, Card, Table, buttonClass, cx, type Column } from '../ui'
+import { Button, Card, buttonClass, cx, type Column } from '../ui'
 import { Chip } from '../ui/Chip'
 import { ConnectedList } from './ConnectedList'
 import { useConnected } from './connected'
@@ -54,6 +57,22 @@ export function NeighborsTab({ host }: { host: Host }) {
   return all ? <ConnectedList host={host} picker={picker} /> : <NeighborList host={host} picker={picker} />
 }
 
+const KIND = { switch: 'Switch', router: 'Router', access_point: 'Access point', phone: 'Phone', server: 'Server', other: 'Other' }
+const FACETS: Facet<Neighbor>[] = [
+  { key: 'kind', label: 'Kind', of: (n) => ({ key: n.kind, name: KIND[n.kind] }) },
+  { key: 'here', label: 'State', of: (n) => (n.gone ? { key: 'gone', name: 'Gone' } : n.in_sentinel ? { key: 'known', name: 'In Sentinel' } : { key: 'new', name: 'Not in Sentinel' }) },
+]
+const SEARCH = (n: Neighbor) => [n.port?.name, n.host?.name, n.name, n.its_port, n.address, whatIs(n)]
+const VALUES = [
+  { key: 'port', value: (n: Neighbor) => n.port?.name },
+  { key: 'name', value: (n: Neighbor) => n.host?.name ?? n.name },
+  { key: 'its_port', value: (n: Neighbor) => n.its_port },
+  { key: 'what', value: whatIs },
+  { key: 'address', value: (n: Neighbor) => n.address },
+  { key: 'told_by', value: (n: Neighbor) => toldBy(n) },
+  { key: 'seen', value: (n: Neighbor) => n.last_seen },
+]
+
 /** What the device hears on its ports, and the ports that work as one. */
 function NeighborList({ host, picker }: { host: Host; picker: ReactNode }) {
   const all = useNeighbors(host.id)
@@ -61,11 +80,12 @@ function NeighborList({ host, picker }: { host: Host; picker: ReactNode }) {
   const mayAdd = can(useMe(), 'inventory.edit')
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set())
   const [adding, setAdding] = useState(false)
+  const list = useSifted({ rows: all.data?.neighbors, columns: VALUES, facets: FACETS, search: SEARCH })
   if (!all.data && all.isError) return <ErrorState error={all.error} what="the neighbors" onRetry={() => void all.refetch()} />
   const bundles = all.data?.bundles.filter((b) => b.ports.length > 0) ?? []
   const rows = all.data?.neighbors ?? []
-  // One that is heard on two ports is still one host.
-  const wanted = [...new Map(rows.filter((n) => picked.has(keyOf(n))).filter(canAdd).map((n) => [n.address, n])).values()]
+  // One that is heard on two ports is still one host. Not those that the filters hide.
+  const wanted = [...new Map(list.matching.filter((n) => picked.has(keyOf(n))).filter(canAdd).map((n) => [n.address, n])).values()]
   const here = rows.filter((n) => !n.gone).length
   // Behind a port that is down it may still be there: nobody can hear it.
   const unheard = (n: Neighbor) => {
@@ -73,7 +93,7 @@ function NeighborList({ host, picker }: { host: Host; picker: ReactNode }) {
     return !!port && portState(port) !== 'up'
   }
   const dim = (n: Neighbor, text: string, more?: string) => <span className={cx('break-words', n.gone && 'text-muted', more)}>{text}</span>
-  const columns: Column<Neighbor>[] = [
+  const looks: Column<Neighbor>[] = [
     {
       key: 'port',
       header: 'Port',
@@ -89,7 +109,6 @@ function NeighborList({ host, picker }: { host: Host; picker: ReactNode }) {
     {
       key: 'name',
       header: 'Neighbor',
-      sortValue: (n) => n.host?.name ?? n.name,
       render: (n) => (
         <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
           {n.host ? (
@@ -103,14 +122,13 @@ function NeighborList({ host, picker }: { host: Host; picker: ReactNode }) {
         </span>
       ),
     },
-    { key: 'its_port', header: 'Its port', sortValue: (n) => n.its_port, render: (n) => dim(n, n.its_port || '—') },
-    { key: 'what', header: 'What it is', sortValue: whatIs, render: (n) => <span title={n.description || undefined}>{dim(n, whatIs(n))}</span> },
+    { key: 'its_port', header: 'Its port', render: (n) => dim(n, n.its_port || '—') },
+    { key: 'what', header: 'What it is', render: (n) => <span title={n.description || undefined}>{dim(n, whatIs(n))}</span> },
     { key: 'address', header: 'Address', render: (n) => dim(n, n.address ?? '—') },
     { key: 'told_by', header: 'Told by', render: (n) => dim(n, toldBy(n)) },
     {
       key: 'seen',
       header: 'Last seen',
-      sortValue: (n) => n.last_seen,
       render: (n) =>
         unheard(n) ? (
           <Chip kind="warn">
@@ -142,11 +160,12 @@ function NeighborList({ host, picker }: { host: Host; picker: ReactNode }) {
         ]
       : []),
   ]
+  const columns = looks.map((c) => ({ ...c, sortValue: VALUES.find((v) => v.key === c.key)?.value }))
   const exportCsv = () => {
     const time = (at: number) => new Date(at * 1000).toISOString().slice(0, 19).replace('T', ' ')
     const table = [
       ['Port', 'Neighbor', 'Its port', 'What it is', 'Address', 'Told by', 'Last seen (UTC)', 'Gone'],
-      ...rows.map((n) => [n.port?.name ?? '', n.host?.name ?? n.name, n.its_port, n.description || n.kind, n.address ?? '', toldBy(n), time(n.last_seen), n.gone ? 'yes' : 'no']),
+      ...list.matching.map((n) => [n.port?.name ?? '', n.host?.name ?? n.name, n.its_port, n.description || n.kind, n.address ?? '', toldBy(n), time(n.last_seen), n.gone ? 'yes' : 'no']),
     ]
     saveFile(`${fileName(`${host.name} neighbors`)}.csv`, new Blob([csvTable(table)], { type: 'text/csv;charset=utf-8' }))
   }
@@ -155,7 +174,10 @@ function NeighborList({ host, picker }: { host: Host; picker: ReactNode }) {
       {picker}
       {bundles.length > 0 && <Bundles bundles={bundles} host={host.id} />}
       <div className="min-h-0 flex-1">
-        <Table
+        <SiftedView
+          list={list}
+          facets={FACETS}
+          placeholder="Name, port or address"
           label="Neighbors"
           columns={columns}
           rows={rows}

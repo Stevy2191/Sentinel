@@ -31,7 +31,7 @@ test('a group is added, changed and deleted, and guesses are answered', async ({
   await page.getByRole('button', { name: 'Edit Department' }).click()
   await dialog.getByRole('button', { name: 'Delete…' }).click()
   await dialog.getByRole('button', { name: 'Delete group' }).click()
-  await expect(page.getByText('No group or choice matches “courts”.')).toBeVisible()
+  await expect(page.getByText('Nothing matches')).toBeVisible()
   await expect(dialog).toBeHidden()
   await page.getByLabel('Search groups or choices').fill('')
 

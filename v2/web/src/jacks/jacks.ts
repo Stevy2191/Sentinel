@@ -64,12 +64,3 @@ export function useSaveJack() {
 
 /** "Room 214, jack 2B-17". */
 export const jackText = ({ room, jack }: WallJack) => [room, jack && `jack ${jack}`].filter(Boolean).join(', ')
-
-/** Those with the words in the switch, the port, the room or the jack. */
-export function fitting(all: Jack[], text: string): Jack[] {
-  const words = text.trim().toLowerCase().split(/\s+/).filter(Boolean)
-  return all.filter((j) => {
-    const said = [j.host.name, j.port.name, j.room, j.jack].join(' ').toLowerCase()
-    return words.every((w) => said.includes(w))
-  })
-}

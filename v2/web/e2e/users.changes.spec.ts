@@ -46,7 +46,7 @@ test('a person and a role are added, changed and taken away', async ({ page }) =
 
   // A new password, then turned off.
   await expect(dialog).toBeHidden()
-  await page.getByLabel('Search people').fill('RIVERA')
+  await page.getByRole('searchbox').fill('RIVERA')
   await expect(people.getByRole('row')).toHaveCount(2)
   await page.getByRole('button', { name: 'Edit srivera' }).click()
   await dialog.getByRole('button', { name: 'New password…' }).click()

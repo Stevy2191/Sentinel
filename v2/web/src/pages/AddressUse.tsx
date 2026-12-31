@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
-import { fitting, looks, percent, subnetPath, useNeedsLook, useSubnets, type NeedsLook, type Subnet } from '../addresses/addresses'
+import { fitsSubnet, looks, numberOf, rangeOf, percent, subnetPath, useNeedsLook, useSubnets, type NeedsLook, type Subnet } from '../addresses/addresses'
 import { DeviceName } from '../addresses/DeviceName'
 import { AddressLooks, SubnetLooks } from '../addresses/Looks'
 import { SubnetDialog } from '../addresses/SubnetDialog'
@@ -11,8 +11,11 @@ import { ErrorState } from '../feedback/ErrorState'
 import { Where } from '../find/FoundDetail'
 import { csvTable } from '../graphs/csv'
 import { save as saveFile } from '../graphs/export'
+import { SiftedTable, SiftedView } from '../list/SiftedTable'
+import type { Facet } from '../list/sift'
+import { useSifted } from '../list/use-sifted'
 import { Time } from '../time/Time'
-import { Button, Table, cx, type Column } from '../ui'
+import { Button, cx, type Column } from '../ui'
 import { Chip } from '../ui/Chip'
 
 const LINK = 'font-medium text-brand hover:underline'
@@ -22,6 +25,7 @@ const SUBNETS: Column<Subnet>[] = [
   {
     key: 'network',
     header: 'Subnet',
+    sortValue: (s) => rangeOf(s.network)[0],
     render: (s) => (
       <Link to={subnetPath(s.network)} className={`${LINK} whitespace-nowrap font-mono text-[13px]`}>
         {s.network}
@@ -29,7 +33,7 @@ const SUBNETS: Column<Subnet>[] = [
     ),
   },
   { key: 'name', header: 'Name', sortValue: (s) => s.name.toLowerCase(), render: (s) => <span className="block min-w-32 break-words">{s.name || '—'}{s.hidden && <> <Chip kind="plain">Hidden</Chip></>}</span> },
-  { key: 'vlan', header: 'VLAN', phone: 'small', align: 'right', sortValue: (s) => s.vlan ?? 0, render: (s) => <span title={(s.vlan_from && VLAN_FROM[s.vlan_from]) ?? undefined}>{s.vlan ?? '—'}</span> },
+  { key: 'vlan', header: 'VLAN', phone: 'small', align: 'right', sortValue: (s) => s.vlan, render: (s) => <span title={(s.vlan_from && VLAN_FROM[s.vlan_from]) ?? undefined}>{s.vlan ?? '—'}</span> },
   { key: 'site', header: 'Site', phone: 'small', sortValue: (s) => s.folder?.toLowerCase(), render: (s) => s.folder ?? '—' },
   {
     key: 'share',
@@ -50,9 +54,23 @@ const SUBNETS: Column<Subnet>[] = [
   { key: 'look', header: 'Needs a look', sortValue: (s) => -looks(s), render: (s) => <SubnetLooks of={s} /> },
 ]
 
+const FACETS: Facet<Subnet>[] = [
+  { key: 'site', label: 'Site', of: (s) => (s.folder ? { key: s.folder, name: s.folder } : null) },
+  { key: 'look', label: 'Needs a look', of: (s) => (looks(s) > 0 ? { key: 'yes', name: 'Yes' } : { key: 'no', name: 'No' }) },
+  { key: 'dhcp', label: 'DHCP range', of: (s) => (s.dhcp ? { key: 'yes', name: 'Yes' } : { key: 'no', name: 'No' }) },
+]
+const NO_ROWS: Subnet[] = []
+
+const LOOK_NAMES = { twice: 'Used twice', dhcp: 'DHCP nearly full', dns: 'DNS does not match' }
+const LOOK_FACETS: Facet<NeedsLook>[] = [
+  { key: 'what', label: 'What', of: (l) => ({ key: l.kind, name: LOOK_NAMES[l.kind] }) },
+  { key: 'subnet', label: 'Subnet', of: (l) => ({ key: l.network, name: l.name || l.network }) },
+]
+const LOOK_SEARCH = (l: NeedsLook) => [l.network, l.name, l.address?.address, ...(l.address?.devices.flatMap((d) => [d.name, d.mac, d.maker]) ?? [])]
+
 const LOOK: Column<NeedsLook>[] = [
-  { key: 'what', header: 'What', render: (l) => (l.address ? <AddressLooks of={{ ...l.address, twice: l.kind === 'twice', dns: l.kind === 'dns' ? l.address.dns : null }} /> : <Chip kind="warn">▲ DHCP nearly full</Chip>) },
-  { key: 'address', header: 'Address', render: (l) => <span className="whitespace-nowrap font-mono text-[13px]">{l.address?.address ?? (l.dhcp && `${l.dhcp.first} to ${l.dhcp.last}`)}</span> },
+  { key: 'what', header: 'What', sortValue: (l) => LOOK_NAMES[l.kind], render: (l) => (l.address ? <AddressLooks of={{ ...l.address, twice: l.kind === 'twice', dns: l.kind === 'dns' ? l.address.dns : null }} /> : <Chip kind="warn">▲ DHCP nearly full</Chip>) },
+  { key: 'address', header: 'Address', sortValue: (l) => numberOf(l.address?.address ?? l.dhcp?.first ?? ''), render: (l) => <span className="whitespace-nowrap font-mono text-[13px]">{l.address?.address ?? (l.dhcp && `${l.dhcp.first} to ${l.dhcp.last}`)}</span> },
   {
     key: 'subnet',
     header: 'Subnet',
@@ -66,6 +84,7 @@ const LOOK: Column<NeedsLook>[] = [
   {
     key: 'who',
     header: 'Device',
+    sortValue: (l) => l.address?.devices[0]?.name,
     render: (l) => {
       if (l.dhcp) return `${l.dhcp.used} of ${l.dhcp.size} in use`
       const at = l.address
@@ -85,6 +104,7 @@ const LOOK: Column<NeedsLook>[] = [
   {
     key: 'where',
     header: 'Plugged into',
+    sortValue: (l) => l.address?.devices[0]?.place?.on?.name,
     render: (l) => (
       <span className="block space-y-1.5">
         {l.address?.devices.map((d) => (
@@ -109,16 +129,16 @@ export function AddressUse() {
   const mayEdit = can(useMe(), 'inventory.edit')
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
-  const [text, setText] = useState('')
   const [adding, setAdding] = useState(false)
   const [hidden, setHidden] = useState(false)
   const looking = params.get('show') === 'look'
   const all = useSubnets()
   const look = useNeedsLook(looking)
+  const known = useMemo(() => (hidden ? all.data : all.data?.filter((s) => !s.hidden)) ?? NO_ROWS, [all.data, hidden])
+  const list = useSifted({ rows: known, columns: SUBNETS, facets: FACETS, fits: fitsSubnet })
   if (all.isError && !all.data) return <ErrorState error={all.error} what="the subnets" onRetry={() => void all.refetch()} full />
   const shown = (all.data ?? []).filter((s) => !s.hidden)
   const hides = (all.data?.length ?? 0) - shown.length
-  const rows = fitting(hidden ? (all.data ?? []) : shown, text)
   const count = shown.reduce((n, s) => n + s.twice + s.dns + (s.dhcp?.nearly_full ? 1 : 0), 0)
   const add = mayEdit && (
     <Button variant="primary" onClick={() => setAdding(true)}>
@@ -142,8 +162,7 @@ export function AddressUse() {
                 {tab(false, 'Subnets')}
                 {tab(true, 'Needs a look')}
               </div>
-              {!looking && <input type="search" aria-label="Find a subnet" placeholder="Address, name or VLAN" value={text} onChange={(e) => setText(e.target.value)} className="h-9 w-56 max-md:w-full rounded-md border border-line bg-bg px-3 text-sm" />}
-              {!looking && <Button onClick={() => saveFile('subnets.csv', new Blob([csv(rows)], { type: 'text/csv;charset=utf-8' }))}>Export</Button>}
+              {!looking && <Button onClick={() => saveFile('subnets.csv', new Blob([csv(list.matching)], { type: 'text/csv;charset=utf-8' }))}>Export</Button>}
               {add}
             </>
           ) : undefined
@@ -158,13 +177,13 @@ export function AddressUse() {
           <ErrorState error={look.error} what="what needs a look" onRetry={() => void look.refetch()} />
         ) : (
           <div className="min-h-80 flex-1">
-            <Table label="Needs a look" columns={LOOK} rows={look.data ?? []} rowKey={(l) => `${l.kind} ${l.address?.address ?? l.network}`} loading={look.isPending} empty="Nothing needs a look." />
+            <SiftedTable facets={LOOK_FACETS} search={LOOK_SEARCH} placeholder="Address or device" label="Needs a look" columns={LOOK} rows={look.data ?? []} rowKey={(l) => `${l.kind} ${l.address?.address ?? l.network}`} loading={look.isPending} empty="Nothing needs a look." />
           </div>
         )
       ) : (
         <>
           <div className="min-h-80 flex-1">
-            <Table label="Subnets" columns={SUBNETS} rows={rows} rowKey={(s) => s.network} loading={all.isPending} empty="No subnet fits." />
+            <SiftedView label="Subnets" list={list} facets={FACETS} placeholder="Address, name or VLAN" columns={SUBNETS} rows={known} rowKey={(s) => s.network} loading={all.isPending} empty="No subnet fits." />
           </div>
           <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-muted">
             Used: somebody had the address in the last 30 days. DHCP range: in the last 24 hours.

@@ -38,7 +38,6 @@ const OWN = {
   checks: { key: 'checks', header: 'Will monitor', value: (f: Found) => f.checks.length },
 }
 const SORTED: DataColumn<Found>[] = [...BASE, ...SEEN, ...Object.values(OWN).map((c) => ({ ...c, render: () => null }))]
-const KEEP = ['tab']
 const BY_ADDRESS = { key: 'address', dir: 'asc' } as const
 
 /** What scans found: to add as hosts, to ignore, or to take off the list. With `ignored`, those
@@ -64,7 +63,6 @@ export function Inbox({ ignored = false, onScan }: { ignored?: boolean; onScan?:
     search: SEARCH,
     group: 'scan',
     usual: BY_ADDRESS,
-    keep: KEEP,
     about: (facet, key) => (facet === 'scan' ? scans?.find((s) => String(s.id) === key)?.ranges.slice(0, 3).join(', ') : undefined),
   })
   // Nothing happens to a device that the filters hide.

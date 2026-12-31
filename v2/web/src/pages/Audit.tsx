@@ -10,12 +10,21 @@ import { EntryDialog } from '../audit/EntryDialog'
 import { EmptyState } from '../feedback/EmptyState'
 import { ErrorState } from '../feedback/ErrorState'
 import { FilterBar, SearchFilter, SelectFilter } from '../list/Filters'
+import { ListSort } from '../list/DataTable'
+import { nextSort } from '../list/list-state'
 import { Time } from '../time/Time'
-import { Button, buttonClass, cx } from '../ui'
+import { Button, buttonClass, cx, type SortState } from '../ui'
 import { Chip } from '../ui/Chip'
 import { STICKY_HEAD } from '../ui/sticky-head'
 
 const PAGE = 100
+const SORTS = [
+  { key: 'at', header: 'When', sortable: true },
+  { key: 'who', header: 'Who', sortable: true },
+  { key: 'action', header: 'Action', sortable: true },
+  { key: 'object', header: 'Object', sortable: true },
+  { key: 'from', header: 'From', sortable: true },
+]
 const WEEK = '168'
 
 // The table never scrolls sideways. Its columns share the width of its box
@@ -51,13 +60,44 @@ export function Audit() {
   if (params.get('kind')) query.set('kind', params.get('kind') ?? '')
   if (params.get('result')) query.set('refused', 'true')
   if (period !== 'all') query.set('hours', period || WEEK)
+  const sort: SortState | null = SORTS.some((c) => c.key === params.get('sort')) ? { key: params.get('sort') ?? '', dir: params.get('dir') === 'desc' ? 'desc' : 'asc' } : null
+  if (sort) {
+    query.set('sort', sort.key)
+    query.set('dir', sort.dir)
+  }
   const filter = query.toString()
+  const sortBy = (to: SortState | null) =>
+    setParams(
+      (old) => {
+        const next = new URLSearchParams(old)
+        next.delete('sort')
+        next.delete('dir')
+        if (to) next.set('sort', to.key)
+        if (to?.dir === 'desc') next.set('dir', 'desc')
+        return next
+      },
+      { replace: true, flushSync: true },
+    )
+  const head = (key: string, className: string) => {
+    const dir = sort?.key === key && sort.dir
+    return (
+      <th className={cx(className, 'font-medium')} aria-sort={dir ? (dir === 'asc' ? 'ascending' : 'descending') : undefined}>
+        <button type="button" onClick={() => sortBy(nextSort(sort, key))} className="group inline-flex items-center gap-1 hover:text-fg">
+          {SORTS.find((c) => c.key === key)?.header}
+          <span aria-hidden className={dir ? 'text-fg' : 'opacity-0 group-hover:opacity-50'}>
+            {dir === 'desc' ? '▼' : '▲'}
+          </span>
+        </button>
+      </th>
+    )
+  }
 
   const log = useInfiniteQuery({
     queryKey: ['audit', 'list', filter],
-    queryFn: ({ pageParam, signal }) => api<AuditEntry[]>('GET', `/audit?limit=${PAGE}${filter && `&${filter}`}${pageParam ? `&before=${pageParam}` : ''}`, undefined, signal),
+    queryFn: ({ pageParam, signal }) => api<AuditEntry[]>('GET', `/audit?limit=${PAGE}${filter && `&${filter}`}${pageParam ? `&${sort ? 'offset' : 'before'}=${pageParam}` : ''}`, undefined, signal),
     initialPageParam: 0,
-    getNextPageParam: (last) => (last.length === PAGE ? last.at(-1)?.seq : undefined),
+    // Sorted, a new entry can come before the page: at worst one shows twice.
+    getNextPageParam: (last, pages) => (last.length < PAGE ? undefined : sort ? pages.length * PAGE : last.at(-1)?.seq),
     placeholderData: keepPreviousData,
   })
   const rows = log.data?.pages.flat()
@@ -79,6 +119,7 @@ export function Audit() {
         <SelectFilter label="About" none="everything" value={params.get('kind') ?? ''} onChange={(v) => set('kind', v)} options={KINDS} />
         <SelectFilter label="Result" value={params.get('result') ?? ''} onChange={(v) => set('result', v)} options={[{ value: 'refused', label: 'failed or refused' }]} />
         <SelectFilter label="When" none="last 7 days" value={period} onChange={(v) => set('period', v)} options={PERIODS} />
+        <ListSort columns={SORTS} sort={sort} onSort={sortBy} />
       </FilterBar>
       <div className={cx('flex-1 md:min-h-72 overflow-y-auto overflow-x-hidden rounded-lg [container-type:inline-size] light-edge bg-surface', log.isPlaceholderData && 'opacity-60')} aria-busy={log.isFetching}>
         {log.isError && !rows ? (
@@ -94,12 +135,12 @@ export function Audit() {
             <table className="stack w-full table-fixed text-sm [overflow-wrap:anywhere]" aria-label="Audit log">
               <thead className={STICKY_HEAD}>
                 <tr>
-                  <th className="w-36 py-2 pl-5 pr-3 font-medium">When</th>
-                  <th className={cx(WIDE, 'w-[12%] px-3 py-2 font-medium')}>Who</th>
-                  <th className="w-[32%] px-3 py-2 font-medium [@container(min-width:56rem)]:w-[19%]">Action</th>
-                  <th className="px-3 py-2 font-medium [@container(min-width:56rem)]:w-[19%]">Object</th>
+                  {head('at', 'w-36 py-2 pl-5 pr-3')}
+                  {head('who', cx(WIDE, 'w-[12%] px-3 py-2'))}
+                  {head('action', 'w-[32%] px-3 py-2 [@container(min-width:56rem)]:w-[19%]')}
+                  {head('object', 'px-3 py-2 [@container(min-width:56rem)]:w-[19%]')}
                   <th className={cx(WIDE, 'px-3 py-2 font-medium')}>Detail</th>
-                  <th className={cx(WIDE, 'w-40 py-2 pl-3 pr-5 font-medium')}>From</th>
+                  {head('from', cx(WIDE, 'w-40 py-2 pl-3 pr-5'))}
                 </tr>
               </thead>
               <tbody>

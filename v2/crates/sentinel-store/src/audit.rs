@@ -375,7 +375,16 @@ pub struct AuditFilter {
     pub since: Option<String>,
     /// Only entries before this position (for the next page).
     pub before: Option<i64>,
+    /// The column to sort by, one of `SORTS`; without it the newest come first.
+    pub sort: Option<String>,
+    /// From the end.
+    pub desc: bool,
+    /// How many to skip; `before` is no help when sorted by something else.
+    pub offset: i64,
 }
+
+/// What the log can be sorted by.
+pub const SORTS: &[&str] = &["at", "who", "action", "object", "from"];
 
 /// An audit entry for people to read.
 #[derive(Debug, Clone, PartialEq)]
@@ -524,7 +533,7 @@ pub async fn names(
     Ok(out)
 }
 
-/// Audit entries, newest first.
+/// Audit entries, newest first unless the filter says otherwise.
 pub async fn list(
     conn: &mut PgConnection,
     filter: &AuditFilter,
@@ -575,6 +584,11 @@ pub async fn list(
                                 coalesce(h.name, sf.name,
                                          CASE WHEN a.target_type NOT IN ('folder', 'host', 'user', 'user_access')
                                               THEN gone.name END)) AS name) n
+           CROSS JOIN LATERAL (SELECT CASE $7::text
+                   WHEN 'at' THEN to_char(a.at AT TIME ZONE 'UTC', 'YYYYMMDDHH24MISSUS')
+                   WHEN 'who' THEN lower(a.actor_name) WHEN 'action' THEN a.action
+                   WHEN 'object' THEN lower(nullif(n.name, ''))
+                   WHEN 'from' THEN inet_send(a.source_ip)::text END AS key) o
            WHERE ($1::bigint IS NULL OR a.chain_seq < $1)
              AND ($2::text[] IS NULL OR split_part(a.action, '.', 1) = ANY($2))
              AND (NOT $3 OR a.outcome <> 'success')
@@ -582,14 +596,18 @@ pub async fn list(
              AND ($5::text IS NULL
                   OR strpos(lower(concat_ws(' ', a.actor_name, a.action, a.target_type, a.target_id,
                                             n.name, host(a.source_ip))), lower($5)) > 0)
-           ORDER BY a.chain_seq DESC
-           LIMIT $6"#,
+           ORDER BY CASE WHEN NOT $8 THEN o.key END NULLS LAST, CASE WHEN $8 THEN o.key END DESC NULLS LAST,
+                    a.chain_seq DESC
+           LIMIT $6 OFFSET $9"#,
         filter.before,
         filter.kinds.as_deref(),
         filter.refused,
         filter.since,
         search,
         limit,
+        filter.sort,
+        filter.desc,
+        filter.offset,
     )
     .fetch_all(&mut *conn)
     .await?;

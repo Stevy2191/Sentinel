@@ -25,6 +25,7 @@ whole of Sentinel, so an account limited to some sites cannot open it.
 - **Result: failed or refused** shows wrong passwords, lockouts and actions
   someone was not allowed to do.
 - **When** starts at the last 7 days. Choose "everything" for the rest.
+- Click a heading, such as **Who**, to sort by it.
 
 **Detail** says what happened in a few words: a setting's new value, the
 folder a host moved to, or why a sign-in failed. "Password accepted, second

@@ -10,8 +10,10 @@ import { can, useMe } from '../auth/session'
 import { ErrorState } from '../feedback/ErrorState'
 import { Loading } from '../feedback/Loading'
 import { Where } from '../find/FoundDetail'
+import { SiftedTable } from '../list/SiftedTable'
+import type { Facet } from '../list/sift'
 import { Time } from '../time/Time'
-import { Button, Table, type Column } from '../ui'
+import { Button, type Column } from '../ui'
 
 interface Row {
   at: Address
@@ -25,6 +27,13 @@ const COLUMNS: Column<Row>[] = [
   { key: 'seen', header: 'Last seen', sortValue: (r) => r.at.seen, render: (r) => (r.at.seen ? <Time at={r.at.seen} style="relative" /> : <span className="text-muted">Does not answer</span>) },
   { key: 'look', header: 'Needs a look', sortValue: (r) => (r.at.twice ? 0 : r.at.dns ? 1 : 2), render: (r) => <AddressLooks of={r.at} /> },
 ]
+
+const FACETS: Facet<Row>[] = [
+  { key: 'look', label: 'Needs a look', of: (r) => (r.at.twice ? { key: 'twice', name: 'Used twice' } : r.at.dns ? { key: 'dns', name: 'DNS does not match' } : { key: 'no', name: 'No' }) },
+  { key: 'maker', label: 'Maker', none: 'Not known', of: (r) => (r.device?.maker ? { key: r.device.maker, name: r.device.maker } : null) },
+  { key: 'host', label: 'Device', of: (r) => (r.device?.host ? { key: 'yes', name: 'In Sentinel' } : { key: 'no', name: 'Not in Sentinel' }) },
+]
+const SEARCH = (r: Row) => [r.at.address, r.at.dns?.name, r.device?.name, r.device?.mac, r.device?.maker, r.device?.host?.name]
 
 /** One subnet: every address of it, and who has which. */
 export function SubnetDetail() {
@@ -94,7 +103,7 @@ export function SubnetDetail() {
         </p>
       )}
       <div className="min-h-80 flex-1">
-        <Table label="Addresses in use" columns={COLUMNS} rows={rows} rowKey={(r) => `${r.at.address} ${r.device?.mac ?? ''}`} empty="Nobody had an address here in the last 30 days." />
+        <SiftedTable facets={FACETS} search={SEARCH} placeholder="Address, name or MAC" label="Addresses in use" columns={COLUMNS} rows={rows} rowKey={(r) => `${r.at.address} ${r.device?.mac ?? ''}`} empty="Nobody had an address here in the last 30 days." />
       </div>
       {editing && <SubnetDialog subnet={subnet} onClose={() => setEditing(false)} onGone={() => void navigate('/tools/addresses')} />}
     </div>

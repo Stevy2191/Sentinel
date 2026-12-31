@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { NONE, arrange, optionsOf, sift, sizes, type Facet, type Sifting } from './sift'
+import { withParam } from './address'
+import { NONE, arrange, canGroup, optionsOf, sift, sizes, type Facet, type Sifting } from './sift'
 
 interface Row {
   at: string
@@ -35,5 +36,26 @@ describe('a list that is all in the page', () => {
     const down = arrange(ROWS, (r) => r.at, { key: 'at', dir: 'desc' }, scan)
     expect(names(down)).toEqual(['core', 'edge', 'cam', 'old'])
     expect(sizes(ROWS, kind).get('switch')).toBe(3)
+  })
+  it('finds a row by each of several, and groups by none of them', () => {
+    const people = [{ name: 'Sam', roles: ['Viewer', 'Editor'] }, { name: 'Alex', roles: ['Viewer'] }, { name: 'Jo', roles: [] }]
+    const role: Facet<(typeof people)[number]> = { key: 'role', label: 'Role', none: 'No role', of: (p) => p.roles.map((r) => ({ key: r, name: r })) }
+    const s = { search: (p: (typeof people)[number]) => [p.name], facets: [role], q: '', chosen: {} }
+    expect(optionsOf(people, s, role).map((o) => [o.name, o.rows])).toEqual([['Editor', 1], ['Viewer', 2], ['No role', 1]])
+    expect(sift(people, { ...s, chosen: { role: 'Viewer' } }).map((p) => p.name)).toEqual(['Sam', 'Alex'])
+    expect(canGroup(role, people)).toBe(false)
+    expect(canGroup(scan, ROWS)).toBe(true)
+  })
+  it('puts choices in their own order, such as the worst first', () => {
+    const state: Facet<Row> = { key: 'state', label: 'State', of: (r) => (r.kind === 'camera' ? { key: 'down', name: 'Down', order: 0 } : { key: 'a', name: 'All right', order: 1 }) }
+    expect(optionsOf(ROWS, by({ facets: [state] }), state).map((o) => o.name)).toEqual(['Down', 'All right'])
+  })
+  it('lets a list decide what a text means', () => {
+    expect(names(sift(ROWS, { facets: [], chosen: {}, q: 'first', fits: (r, q) => q === 'first' && r.name === 'core' }))).toEqual(['core'])
+  })
+  it('changes one thing of the address and keeps the filters', () => {
+    const old = new URLSearchParams('tab=people&role=3')
+    expect(withParam('tab', 'roles')(old).toString()).toBe('tab=roles&role=3')
+    expect(withParam('tab', null)(old).toString()).toBe('role=3')
   })
 })

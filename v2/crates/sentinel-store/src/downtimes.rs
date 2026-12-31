@@ -78,7 +78,14 @@ pub struct Filter<'a> {
     pub single: bool,
     /// Only those that go on at some time between these.
     pub between: Option<(i64, i64)>,
+    /// The column to sort by, one of `SORTS`; without it what goes on comes first.
+    pub sort: Option<&'a str>,
+    /// From the end.
+    pub desc: bool,
 }
+
+/// What downtimes can be sorted by.
+pub const SORTS: &[&str] = &["reason", "for", "when", "by"];
 
 /// Only one refresh or change at a time.
 pub async fn lock(conn: &mut PgConnection) -> Result<(), StoreError> {
@@ -200,6 +207,11 @@ pub async fn page(
                   extract(epoch FROM ended_at)::BIGINT AS ended_at, ended_by,
                   series_id, series_day::text AS series_day, count(*) OVER () AS "total!"
            FROM d
+           CROSS JOIN LATERAL (SELECT CASE $12::text
+                   WHEN 'reason' THEN lower(reason) WHEN 'by' THEN lower(author)
+                   WHEN 'when' THEN to_char(starts_at AT TIME ZONE 'UTC', 'YYYYMMDDHH24MISS')
+                   WHEN 'for' THEN (SELECT min(lower(t.name)) FROM downtime_targets t WHERE t.downtime_id = d.id)
+                   END AS key) o
            WHERE ($1::bigint[] IS NULL OR EXISTS (
                      SELECT 1 FROM downtime_hosts c JOIN hosts h ON h.id = c.host_id
                      WHERE c.downtime_id = d.id AND h.folder_id = ANY($1))
@@ -217,7 +229,8 @@ pub async fn page(
                      starts_at < to_timestamp($11::BIGINT)
                      -- One that was canceled is shown where it would have been.
                      AND CASE WHEN ended_at < starts_at THEN ends_at ELSE until END > to_timestamp($10)))
-           ORDER BY array_position(ARRAY['active', 'upcoming', 'ended'], state),
+           ORDER BY CASE WHEN NOT $13 THEN o.key END NULLS LAST, CASE WHEN $13 THEN o.key END DESC NULLS LAST,
+                    array_position(ARRAY['active', 'upcoming', 'ended'], state),
                     CASE WHEN state = 'upcoming' THEN starts_at END,
                     CASE WHEN state = 'active' THEN until END, until DESC, id DESC
            LIMIT $7 OFFSET $8"#,
@@ -231,7 +244,9 @@ pub async fn page(
         offset,
         f.single,
         from,
-        until
+        until,
+        f.sort,
+        f.desc
     )
     .fetch_all(&mut *conn)
     .await?;

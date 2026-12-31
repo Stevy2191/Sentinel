@@ -362,6 +362,41 @@ async fn the_team_is_told_until_someone_acknowledges() -> Result<()> {
     assert_eq!(log["total"], 11, "{log}");
     assert_eq!(log["items"][0]["state"], "sent");
     assert_eq!(log["items"][0]["kind"], "recovery");
+    // By a heading, either way around.
+    let ids = |v: &Value| -> Vec<i64> {
+        v["items"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|n| n["id"].as_i64())
+            .collect()
+    };
+    let up = w.c.ok("GET", "/api/v2/delivery-log?sort=at", None).await?;
+    let mut down = ids(&w
+        .c
+        .ok("GET", "/api/v2/delivery-log?sort=at&dir=desc", None)
+        .await?);
+    assert!(down.len() > 1);
+    assert_eq!(up["total"], down.len(), "{up}");
+    down.sort_unstable();
+    let mut all = ids(&up);
+    let times: Vec<&str> = up["items"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|n| n["at"].as_str())
+        .collect();
+    assert!(times.len() == all.len() && times.is_sorted(), "{times:?}");
+    all.sort_unstable();
+    assert_eq!(all, down);
+    for key in ["problem", "action", "to", "state"] {
+        let v =
+            w.c.ok("GET", &format!("/api/v2/delivery-log?sort={key}"), None)
+                .await?;
+        assert_eq!(v["total"], down.len(), "{key}");
+    }
+    let r = w.c.send("GET", "/api/v2/delivery-log?sort=error", None).await?;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST);
     let csv =
         w.c.send("GET", "/api/v2/delivery-log.csv?state=sent", None)
             .await?;

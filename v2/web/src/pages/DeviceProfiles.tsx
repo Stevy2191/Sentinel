@@ -3,13 +3,23 @@ import { useSearchParams } from 'react-router'
 import { PageHeader } from '../app/PageHeader'
 import { can, useMe } from '../auth/session'
 import { ErrorState } from '../feedback/ErrorState'
+import { withParam } from '../list/address'
+import { SiftedTable } from '../list/SiftedTable'
+import type { Facet } from '../list/sift'
 import { ProfileCard } from '../profiles/ProfileCard'
 import { ProfileEditor, type Editing } from '../profiles/ProfileEditor'
-import { STARTER, copyOf, matchText, useProfiles } from '../profiles/profiles'
-import { Button, STICKY_HEAD, cx, useToast } from '../ui'
+import { STARTER, copyOf, matchText, useProfiles, type DeviceProfile } from '../profiles/profiles'
+import { Button, cx, useToast, type Column } from '../ui'
 import { Chip } from '../ui/Chip'
 
 const MAX_BYTES = 64 * 1024
+
+const from = (p: DeviceProfile) => (p.problem ? { key: 'unused', name: 'Not used' } : p.hidden ? { key: 'hidden', name: 'Hidden' } : p.own ? { key: 'own', name: 'Yours' } : { key: 'sentinel', name: 'Sentinel' })
+const FACETS: Facet<DeviceProfile>[] = [
+  { key: 'from', label: 'From', of: from },
+  { key: 'used', label: 'Hosts', of: (p) => (p.hosts > 0 ? { key: 'yes', name: 'With hosts' } : { key: 'no', name: 'Without' }) },
+]
+const SEARCH = (p: DeviceProfile) => [p.name, p.id, p.about, ...p.matches.map(matchText)]
 
 /** What Sentinel knows about kinds of devices, and people's own. */
 export function DeviceProfiles() {
@@ -20,7 +30,37 @@ export function DeviceProfiles() {
   const [editing, setEditing] = useState<Editing>()
   const file = useRef<HTMLInputElement>(null)
   const shown = all.data?.find((p) => p.id === params.get('profile')) ?? all.data?.[0]
-  const open = (profile: string) => void setParams({ profile }, { flushSync: true })
+  const open = (profile: string) => void setParams(withParam('profile', profile), { flushSync: true })
+  const columns: Column<DeviceProfile>[] = [
+    {
+      key: 'name',
+      header: 'Profile',
+      sortValue: (p) => p.name,
+      render: (p) => (
+        <button type="button" aria-current={p === shown || undefined} onClick={() => open(p.id)} className={cx('text-left [overflow-wrap:anywhere] hover:underline', p === shown && 'font-semibold')}>
+          {p.name}
+        </button>
+      ),
+    },
+    {
+      key: 'given',
+      header: 'Given to',
+      render: (p) => (
+        <span className="text-muted [overflow-wrap:anywhere]">
+          {p.matches[0] ? matchText(p.matches[0]) : '—'}
+          {p.matches.length > 1 && ` +${p.matches.length - 1}`}
+        </span>
+      ),
+    },
+    { key: 'hosts', header: 'Hosts', phone: 'small', sortValue: (p) => p.hosts, render: (p) => <span className="tabular-nums">{p.hosts}</span> },
+    {
+      key: 'from',
+      header: 'From',
+      phone: 'mark',
+      sortValue: (p) => from(p).name,
+      render: (p) => <span className="whitespace-nowrap">{p.problem ? <Chip kind="crit">✕ Not used</Chip> : p.hidden ? <Chip kind="plain">Hidden</Chip> : p.own ? <Chip kind="brand">Yours</Chip> : <span className="text-muted">Sentinel</span>}</span>,
+    },
+  ]
   const read = async (chosen: File | undefined) => {
     if (!chosen) return
     if (chosen.size > MAX_BYTES) return void toast.push({ kind: 'error', title: 'The file is too large', detail: 'A profile has 64 KB at most.' })
@@ -58,43 +98,14 @@ export function DeviceProfiles() {
         <ErrorState error={all.error} what="the device profiles" onRetry={() => void all.refetch()} />
       ) : (
         <div className="grid min-h-0 flex-1 gap-5 lg:grid-cols-2">
-          <div className="min-h-0 overflow-y-auto rounded-lg light-edge bg-surface">
-            <table className="w-full text-sm" aria-label="Device profiles">
-              <thead className={STICKY_HEAD}>
-                <tr>
-                  {['Profile', 'Given to', 'Hosts', 'From'].map((h) => (
-                    <th key={h} className={cx('px-4 py-2.5 font-medium', h === 'Given to' && 'max-md:hidden')}>
-                      {h}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {all.data?.map((p) => (
-                  <tr key={`${p.id} ${p.own}`} className={cx('border-b border-line/60 align-top', p === shown && 'bg-raised')}>
-                    <td className={cx('px-4 py-2.5', p === shown && 'font-semibold')}>
-                      <button type="button" aria-current={p === shown || undefined} onClick={() => open(p.id)} className="text-left [overflow-wrap:anywhere] hover:underline">
-                        {p.name}
-                      </button>
-                    </td>
-                    <td className="px-4 py-2.5 text-muted max-md:hidden [overflow-wrap:anywhere]">
-                      {p.matches[0] ? matchText(p.matches[0]) : '—'}
-                      {p.matches.length > 1 && ` +${p.matches.length - 1}`}
-                    </td>
-                    <td className="px-4 py-2.5 tabular-nums">{p.hosts}</td>
-                    <td className="whitespace-nowrap px-4 py-2.5">{p.problem ? <Chip kind="crit">✕ Not used</Chip> : p.hidden ? <Chip kind="plain">Hidden</Chip> : p.own ? <Chip kind="brand">Yours</Chip> : <span className="text-muted">Sentinel</span>}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <SiftedTable label="Device profiles" columns={columns} rows={all.data ?? []} rowKey={(p) => `${p.id} ${p.own}`} current={shown && `${shown.id} ${shown.own}`} facets={FACETS} search={SEARCH} placeholder="Profile" loading={all.isPending} />
           {shown && (
             <ProfileCard
               key={`${shown.id} ${shown.own}`}
               profile={shown}
               onEdit={(source) => setEditing({ title: `Edit ${shown.name}`, source, hidden: shown.hidden, id: shown.id })}
               onCopy={(source) => setEditing({ title: `Copy ${shown.name}`, source: copyOf(source, all.data?.map((p) => p.id) ?? []), hidden: false })}
-              onGone={() => setParams({}, { flushSync: true })}
+              onGone={() => setParams(withParam('profile', null), { flushSync: true })}
             />
           )}
         </div>

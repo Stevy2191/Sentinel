@@ -1,9 +1,11 @@
 import { useMutation } from '@tanstack/react-query'
 import { api } from '../api/client'
 import { FormError } from '../feedback/FormError'
+import { SiftedTable } from '../list/SiftedTable'
+import type { Facet } from '../list/sift'
 import { bytes } from '../system/health'
 import { Time } from '../time/Time'
-import { Button, Table, type Column } from '../ui'
+import { Button, type Column } from '../ui'
 import { Chip } from '../ui/Chip'
 import { HOLDS, REASON, type Backup } from './backups'
 
@@ -14,6 +16,14 @@ interface Props {
   busy: boolean
   onRestore: (b: Backup) => void
 }
+
+const FACETS: Facet<Backup>[] = [
+  { key: 'kind', label: 'Kind', none: 'Cannot be read', of: (b) => b.about && { key: b.about.reason, name: REASON[b.about.reason] } },
+  { key: 'holds', label: 'Holds', none: 'Not known', of: (b) => b.about && { key: b.about.contents, name: HOLDS[b.about.contents] } },
+  { key: 'verified', label: 'Verified', of: (b) => (!b.tried ? { key: 'no', name: 'Not yet' } : b.tried.error === null ? { key: 'yes', name: 'Yes' } : { key: 'failed', name: 'Failed' }) },
+]
+const SEARCH = (b: Backup) => [b.name, b.about?.sentinel, b.about && new Date(b.about.made_at * 1000).toLocaleString('en-US', { dateStyle: 'long' })]
+const NEWEST = { key: 'made', dir: 'desc' } as const
 
 export function BackupTable({ backups, loading, busy, onRestore }: Props) {
   const download = useMutation({
@@ -71,7 +81,7 @@ export function BackupTable({ backups, loading, busy, onRestore }: Props) {
     <>
       <FormError error={download.error} />
       <div className="min-h-64 flex-1">
-        <Table label="Backups" columns={columns} rows={backups} rowKey={(b) => b.name} initialSort={{ key: 'made', dir: 'desc' }} loading={loading} empty="No backups yet." />
+        <SiftedTable label="Backups" facets={FACETS} search={SEARCH} placeholder="Date or version" columns={columns} rows={backups} rowKey={(b) => b.name} usual={NEWEST} loading={loading} empty="No backups yet." />
       </div>
     </>
   )

@@ -13,15 +13,17 @@ import { SeriesWhen } from '../downtime/SeriesWhen'
 import { StateChip } from '../downtime/StateChip'
 import { When } from '../downtime/When'
 import { EmptyState } from '../feedback/EmptyState'
-import { DataTable, type DataColumn } from '../list/DataTable'
+import { DataTable, ListSort, type DataColumn } from '../list/DataTable'
 import { HostFilter, SearchFilter, SelectFilter } from '../list/Filters'
 import { PAGE_SIZE, listQuery, useListState } from '../list/list-state'
 import { useWide } from '../ui/narrow'
 import { LIVE } from '../live/live'
-import { Button, buttonClass } from '../ui'
+import { Button, buttonClass, sortRows } from '../ui'
 
 const FILTERS = ['q', 'state', 'host_id'] as const
-const NO_SORTS: string[] = []
+const SORTS = ['reason', 'for', 'when', 'by']
+/** As many as the server gives at once. */
+const MOST = 500
 const CURRENT = 'active,upcoming'
 const STATES = [
   { value: 'ended', label: 'past' },
@@ -32,9 +34,16 @@ const STATES = [
 type Row = Downtime | Series
 const comesBack = (r: Row): r is Series => 'repeats' in r
 
+const SORT_VALUES = {
+  reason: (r: Row) => r.reason,
+  for: (r: Row) => appliesTo(r),
+  when: (r: Row) => Date.parse((comesBack(r) ? r.next?.starts_at : r.starts_at) ?? '') || null,
+  by: (r: Row) => r.by,
+}
+
 /** Planned work, during which nobody is told of problems. */
 export function Downtimes() {
-  const { state, setFilters, setSort, setPage, setAll } = useListState(FILTERS, NO_SORTS)
+  const { state, setFilters, setSort, sortBy, setPage, setAll } = useListState(FILTERS, SORTS)
   const mayPlan = can(useMe(), 'problems.act')
   const wide = useWide()
   const [adding, setAdding] = useState(false)
@@ -42,14 +51,17 @@ export function Downtimes() {
   const f = state.filters
   // A recurring one is one row, not one for each time to come. For one host,
   // the times themselves say more.
-  const grouped = f.state !== 'ended' && !f.host_id
+  // Sorted, what recurs has its place among the others, so all of them are
+  // here. Past ones can be too many for that: the server sorts those.
+  const grouped = f.state !== 'ended' && !f.host_id && !(state.sort && f.state)
+  const here = grouped && state.sort !== null
   const all = useQuery({ queryKey: ['downtimes', 'series'], queryFn: ({ signal }) => api<Series[]>('GET', '/downtimes/series', undefined, signal), enabled: grouped, meta: LIVE })
   const series = useMemo(() => (grouped ? all.data?.filter((s) => matches(s, f.q)) : []), [grouped, all.data, f.q])
   const { mine, offset, limit } = split(state.page, PAGE_SIZE, series?.length ?? 0)
   const params = new URLSearchParams(listQuery({ ...state, filters: { ...f, state: f.state || CURRENT } }))
   if (grouped) params.set('single', 'true')
-  params.set('limit', String(Math.max(1, limit)))
-  params.set('offset', String(offset))
+  params.set('limit', String(here ? MOST : Math.max(1, limit)))
+  params.set('offset', String(here ? 0 : offset))
   const query = params.toString()
   const downtimes = useQuery({
     queryKey: ['downtimes', 'list', query],
@@ -61,10 +73,14 @@ export function Downtimes() {
   const [from, to] = mine
   const rows = useMemo(() => {
     if (!downtimes.data || !series) return undefined
+    if (here && state.sort) {
+      const all: Row[] = [...downtimes.data.items, ...series]
+      return sortRows(all, SORT_VALUES[state.sort.key as keyof typeof SORT_VALUES], state.sort.dir).slice((state.page - 1) * PAGE_SIZE, state.page * PAGE_SIZE)
+    }
     const items = downtimes.data.items.slice(0, limit)
     const begun = items.filter((d) => d.state === 'active')
     return [...begun, ...series.slice(from, to), ...items.filter((d) => d.state !== 'active')]
-  }, [downtimes.data, series, from, to, limit])
+  }, [downtimes.data, series, from, to, limit, here, state.sort, state.page])
   const total = downtimes.data && series ? downtimes.data.total + series.length : undefined
   const summary = useQuery({ queryKey: ['downtimes', 'summary'], queryFn: ({ signal }) => api<Summary>('GET', '/downtimes/summary', undefined, signal), meta: LIVE })
   const failed = downtimes.error ?? all.error
@@ -72,6 +88,7 @@ export function Downtimes() {
     () => [
       {
         key: 'reason',
+        sortable: true,
         header: 'Reason',
         phone: 'title',
         fixed: true,
@@ -91,6 +108,7 @@ export function Downtimes() {
       },
       {
         key: 'for',
+        sortable: true,
         header: 'Applies to',
         className: 'w-1/3',
         render: (d) => (
@@ -100,8 +118,8 @@ export function Downtimes() {
           </span>
         ),
       },
-      { key: 'when', header: 'When', render: (d) => (comesBack(d) ? <SeriesWhen of={d} next /> : <When of={d} />) },
-      { key: 'by', header: 'By', render: (d) => <span className="break-words">{d.by}</span> },
+      { key: 'when', sortable: true, header: 'When', render: (d) => (comesBack(d) ? <SeriesWhen of={d} next /> : <When of={d} />) },
+      { key: 'by', sortable: true, header: 'By', render: (d) => <span className="break-words">{d.by}</span> },
     ],
     [],
   )
@@ -127,6 +145,7 @@ export function Downtimes() {
         <SearchFilter value={f.q} onChange={(q) => setFilters({ q })} placeholder="Reason, host, person" />
         <SelectFilter label="Show" none="active and upcoming" value={f.state} onChange={(v) => setFilters({ state: v })} options={STATES} />
         <HostFilter id={f.host_id} onClear={() => setFilters({ host_id: '' })} clear="Show the downtimes of all hosts" />
+        <ListSort columns={columns} sort={state.sort} onSort={sortBy} />
       </div>
       <div className="flex min-h-72 flex-1 gap-5">
         <div className="min-w-0 flex-1">
@@ -138,7 +157,7 @@ export function Downtimes() {
             rows={rows}
             total={total}
             rowKey={(d) => (comesBack(d) ? -d.id : d.id)}
-            sort={null}
+            sort={state.sort}
             onSort={setSort}
             page={state.page}
             onPage={setPage}

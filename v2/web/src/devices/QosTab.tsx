@@ -5,11 +5,20 @@ import { EmptyState } from '../feedback/EmptyState'
 import { ErrorState } from '../feedback/ErrorState'
 import { FormError } from '../feedback/FormError'
 import { bits } from '../status/graph'
-import { Checkbox, Table, cx, type Column } from '../ui'
+import { Checkbox, cx, type Column } from '../ui'
+import { SiftedTable } from '../list/SiftedTable'
+import type { Facet } from '../list/sift'
 import { AlertsButton } from './AlertsButton'
 import { DayArea } from './DayArea'
 import { percent, useQos, type QosClass } from './ip-sla'
 import { useWatch } from './watching'
+
+const FACETS: Facet<QosClass>[] = [
+  { key: 'port', label: 'Port', of: (c) => ({ key: c.port, name: c.port }) },
+  { key: 'way', label: 'Way', of: (c) => ({ key: c.direction, name: c.direction === 'out' ? 'Out' : 'In' }) },
+  { key: 'class', label: 'Class', of: (c) => ({ key: c.class, name: c.class }) },
+]
+const SEARCH = (c: QosClass) => [c.port, c.description, c.class]
 
 /** The QoS classes of a switch or router, by port, and what they drop. */
 export function QosTab({ host }: { host: number }) {
@@ -26,6 +35,7 @@ export function QosTab({ host }: { host: number }) {
     {
       key: 'port',
       header: 'Port',
+      sortValue: (c) => c.port,
       render: (c) => (
         <>
           {c.port_id !== null ? (
@@ -65,7 +75,7 @@ export function QosTab({ host }: { host: number }) {
       </div>
       {watch.isError && <FormError error={watch.error} />}
       <div className="lg:h-[max(24rem,calc(100dvh-17rem))]">
-        <Table label="QoS classes" columns={columns} rows={rows} rowKey={(c) => c.instance} loading={all.isPending} empty={only ? 'Nothing is dropped right now.' : undefined} />
+        <SiftedTable facets={FACETS} search={SEARCH} placeholder="Port or class" label="QoS classes" columns={columns} rows={rows} rowKey={(c) => c.instance} loading={all.isPending} empty={only ? 'Nothing is dropped right now.' : undefined} />
       </div>
     </div>
   )

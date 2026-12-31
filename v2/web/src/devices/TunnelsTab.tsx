@@ -4,12 +4,21 @@ import { EmptyState } from '../feedback/EmptyState'
 import { ErrorState } from '../feedback/ErrorState'
 import { FormError } from '../feedback/FormError'
 import { bits } from '../status/graph'
+import { SiftedTable } from '../list/SiftedTable'
+import type { Facet } from '../list/sift'
 import { Time } from '../time/Time'
-import { Button, Table, cx, type Column } from '../ui'
+import { Button, cx, type Column } from '../ui'
 import { AlertsButton } from './AlertsButton'
 import { DayArea } from './DayArea'
 import { useTunnels, type VpnTunnel } from './tunnels'
 import { isWatched, useWatch } from './watching'
+
+const WORDS = { up: 'Up', partly: 'Partly up', down: 'Down' }
+const FACETS: Facet<VpnTunnel>[] = [
+  { key: 'state', label: 'State', of: (t) => ({ key: t.state, name: WORDS[t.state] }) },
+  { key: 'alerts', label: 'Alerts', of: (t) => (isWatched(t) ? { key: 'on', name: 'On' } : { key: 'off', name: 'Off' }) },
+]
+const SEARCH = (t: VpnTunnel) => [t.name, t.peer?.name, t.gateway, ...t.networks]
 
 /** The site-to-site VPN tunnels of a firewall. */
 export function TunnelsTab({ host }: { host: number }) {
@@ -39,6 +48,7 @@ export function TunnelsTab({ host }: { host: number }) {
     {
       key: 'gateway',
       header: 'Other end',
+      sortValue: (t) => t.peer?.name ?? t.gateway,
       render: (t) => (
         <>
           {t.peer && (
@@ -62,6 +72,7 @@ export function TunnelsTab({ host }: { host: number }) {
     {
       key: 'alerts',
       header: 'Alerts',
+      sortValue: (t) => (isWatched(t) ? 0 : 1),
       render: (t) => <AlertsButton item={t} instance={t.name} watch={alerts} mayEdit={mayEdit} />,
     },
   ]
@@ -77,7 +88,7 @@ export function TunnelsTab({ host }: { host: number }) {
       )}
       {alerts.isError && <FormError error={alerts.error} />}
       <div className="lg:h-[max(24rem,calc(100dvh-15rem))]">
-        <Table label="VPN tunnels" columns={columns} rows={rows} rowKey={(t) => t.name} loading={all.isPending} />
+        <SiftedTable facets={FACETS} search={SEARCH} placeholder="Tunnel, address or network" label="VPN tunnels" columns={columns} rows={rows} rowKey={(t) => t.name} loading={all.isPending} />
       </div>
     </div>
   )

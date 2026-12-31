@@ -117,7 +117,17 @@ good for the second step. An unfinished setup (`GET /setup` says
 - A list that is all in the page is sorted, searched, filtered and grouped with
   `list/use-sifted.ts` and `list/SiftBar.tsx`: give each column a `value`, and name
   the facets. The inbox of Discovery is the example. A list that the server pages
-  (Hosts) asks the server instead.
+  (Hosts, the audit log) asks the server instead, with `sort` and `dir`
+  (`api::sorting` checks them against the store's list of columns).
+- Every new list sorts by its headings and is searched and filtered; short
+  tables in dialogs and cards need not be. For a `ui/Table`, `list/SiftedTable.tsx`
+  is all of it: `facets`, `search` (or `fits`, when a text means more than its
+  letters, as an address does for a subnet) and `usual`, its order before anyone
+  clicks. `SiftedView` takes the `useSifted` of a page that also needs
+  `list.matching`: exports and buttons for the whole list act only on what shows.
+  A tab or another parameter of the page changes with `withParam`, which keeps
+  the filters.
+- `useFolders` gives folders by path (`byPath`): never sort them again in a menu.
 - On a phone (under 768 px, `useNarrow`, Tailwind's `md:`) only the page
   scrolls, never a box in it. So write a list's height limit as
   `md:max-h-…` and a page's as `md:h-full`, or use `ScrollBox`, which ends a

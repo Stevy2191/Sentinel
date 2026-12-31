@@ -3,13 +3,19 @@ import { Link, useSearchParams } from 'react-router'
 import { PageHeader } from '../app/PageHeader'
 import { can, useMe } from '../auth/session'
 import { CopyBadge } from '../configs/CopyBadge'
-import { deltaText, useChanges, useCopies, useCopyNow, useRules, type Change, type DeviceCopy, type Rule } from '../configs/configs'
+import { COPY_WORDS, deltaText, useChanges, useCopies, useCopyNow, useRules, type Change, type DeviceCopy, type Rule } from '../configs/configs'
 import { systemName } from '../configs/systems'
 import { RuleDialog } from '../configs/RuleDialog'
 import { EmptyState } from '../feedback/EmptyState'
 import { ErrorState } from '../feedback/ErrorState'
+import { SiftedTable } from '../list/SiftedTable'
+import type { Facet } from '../list/sift'
+import { withParam } from '../list/address'
+import { FilterBar, SearchFilter } from '../list/Filters'
+import { listQuery, useListState } from '../list/list-state'
+import { DataTable, ListSort, type DataColumn } from '../list/DataTable'
 import { Time } from '../time/Time'
-import { Button, Pager, Table, Tabs, buttonClass, useToast, type Column } from '../ui'
+import { Button, Tabs, buttonClass, useToast, type Column } from '../ui'
 import { Chip } from '../ui/Chip'
 
 const LINK = 'font-medium text-brand hover:underline'
@@ -65,20 +71,30 @@ const DEVICES: Column<DeviceCopy>[] = [
   },
 ]
 
-const CHANGES: Column<Change>[] = [
-  { key: 'at', header: 'Seen', phone: 'small', width: 'w-48', render: (c) => <Time at={c.at} /> },
+const FACETS: Facet<DeviceCopy>[] = [
+  { key: 'state', label: 'Backup', of: (d) => ({ key: d.state, name: COPY_WORDS[d.state] }) },
+  { key: 'system', label: 'System', none: 'Not known', of: (d) => (d.system ? { key: d.system, name: systemName(d.system) } : null) },
+  { key: 'site', label: 'Folder', of: (d) => ({ key: d.folder, name: d.folder }) },
+]
+const SEARCH = (d: DeviceCopy) => [d.host.name, d.folder, systemName(d.system)]
+const WORST = { key: 'state', dir: 'asc' } as const
+
+const CHANGES: DataColumn<Change>[] = [
+  { key: 'at', header: 'Seen', phone: 'small', fixed: true, sortable: true, className: 'w-48', render: (c) => <Time at={c.at} /> },
   {
     key: 'host',
     header: 'Device',
     phone: 'title',
+    fixed: true,
+    sortable: true,
     render: (c) => (
       <Link to={`${configPath(c.host.id)}&version=${c.id}`} className={LINK}>
         {c.host.name}
       </Link>
     ),
   },
-  { key: 'delta', header: 'Lines', phone: 'small', render: (c) => <span className="whitespace-nowrap tabular-nums">{deltaText(c)}</span> },
-  { key: 'where', header: 'Where', phone: 'wide', width: 'w-1/2', render: (c) => <span className="font-mono text-[13px] [overflow-wrap:anywhere]">{c.sections.join(', ') || 'Top level'}</span> },
+  { key: 'delta', header: 'Lines', phone: 'small', sortable: true, render: (c) => <span className="whitespace-nowrap tabular-nums">{deltaText(c)}</span> },
+  { key: 'where', header: 'Where', className: 'w-1/2', render: (c) => <span className="font-mono text-[13px] [overflow-wrap:anywhere]">{c.sections.join(', ') || 'Top level'}</span> },
 ]
 
 type Tab = 'devices' | 'changes' | 'rules'
@@ -88,7 +104,6 @@ export function ConfigBackup() {
   const me = useMe()
   const toast = useToast()
   const [params, setParams] = useSearchParams()
-  const [text, setText] = useState('')
   const [editing, setEditing] = useState<Rule | 'new' | null>(null)
   const tab = (['changes', 'rules'] as const).find((t) => t === params.get('tab')) ?? 'devices'
   const breaking = Number(params.get('rule'))
@@ -97,7 +112,7 @@ export function ConfigBackup() {
   const now = useCopyNow()
   if (copies.isError && !copies.data) return <ErrorState error={copies.error} what="the devices" onRetry={() => void copies.refetch()} full />
   const all = copies.data ?? []
-  const rows = all.filter((d) => (!breaking || d.broken.some((r) => r.id === breaking)) && `${d.host.name} ${d.folder} ${systemName(d.system)}`.toLowerCase().includes(text.trim().toLowerCase()))
+  const rows = breaking ? all.filter((d) => d.broken.some((r) => r.id === breaking)) : all
   const good = all.filter((d) => d.state === 'ok').length
   const rule = rules.data?.find((r) => r.id === breaking)
   const mayEdit = can(me, 'settings.manage')
@@ -127,11 +142,10 @@ export function ConfigBackup() {
         actions={
           <>
             {tab === 'devices' && rule && (
-              <Button size="sm" onClick={() => setParams({}, { replace: true })}>
+              <Button size="sm" onClick={() => setParams(withParam('rule', null), { replace: true })}>
                 Breaks “{rule.name}” ✕
               </Button>
             )}
-            {tab === 'devices' && <input type="search" aria-label="Find a device" placeholder="Name, site or system" value={text} onChange={(e) => setText(e.target.value)} className="h-9 w-56 max-md:w-full rounded-md border border-line bg-bg px-3 text-sm" />}
             {tab === 'devices' && can(me, 'problems.act') && (
               <Button variant="primary" busy={now.isPending} onClick={() => now.mutate(undefined, { onSuccess: () => toast.push({ kind: 'success', title: 'Backing up now' }) })}>
                 Back up all now
@@ -156,7 +170,7 @@ export function ConfigBackup() {
           { key: 'rules', label: 'Rules', count: rules.data?.length, bad: rules.data?.filter((r) => r.broken > 0).length },
         ]}
       >
-        {tab === 'devices' && <Table label="Devices" columns={DEVICES} rows={rows} rowKey={(d) => String(d.host.id)} loading={copies.isPending} initialSort={{ key: 'state', dir: 'asc' }} empty="No device fits." />}
+        {tab === 'devices' && <SiftedTable label="Devices" columns={DEVICES} rows={rows} facets={FACETS} search={SEARCH} placeholder="Name, site or system" usual={WORST} rowKey={(d) => String(d.host.id)} loading={copies.isPending} empty="No device fits." />}
         {tab === 'changes' && <Changes />}
         {tab === 'rules' && <Rules rules={rules.data} loading={rules.isPending} onOpen={mayEdit ? setEditing : undefined} onBroken={(r) => setParams({ rule: String(r.id) })} />}
       </Tabs>
@@ -165,21 +179,50 @@ export function ConfigBackup() {
   )
 }
 
+const CHANGE_FILTERS = ['tab', 'q'] as const
+const CHANGE_SORTS = ['at', 'host', 'delta']
+
 function Changes() {
-  const [page, setPage] = useState(1)
-  const list = useChanges((page - 1) * 50)
-  if (list.isError && !list.data) return <ErrorState error={list.error} what="the changes" onRetry={() => void list.refetch()} />
+  const { state, setFilters, setSort, sortBy, setPage } = useListState(CHANGE_FILTERS, CHANGE_SORTS)
+  const { q } = state.filters
+  const list = useChanges(listQuery({ ...state, filters: { q } }))
   return (
-    <div className="flex h-full flex-col">
+    <div className="flex h-full min-h-0 flex-col gap-3">
+      <FilterBar label="Filter the changes" on={0} search={<SearchFilter value={q} onChange={(v) => setFilters({ q: v })} placeholder="Device or section" />}>
+        <ListSort columns={CHANGES} sort={state.sort} onSort={sortBy} />
+      </FilterBar>
       <div className="min-h-0 flex-1">
-        <Table label="Changes" columns={CHANGES} rows={list.data?.items ?? []} rowKey={(c) => String(c.id)} loading={list.isPending} empty="Nothing has changed since the first copies." />
+        <DataTable
+          label="Changes"
+          noun="changes"
+          columns={CHANGES}
+          hidden={[]}
+          rows={list.data?.items}
+          total={list.data?.total}
+          rowKey={(c) => c.id}
+          sort={state.sort}
+          onSort={setSort}
+          page={state.page}
+          onPage={setPage}
+          error={list.error}
+          onRetry={() => void list.refetch()}
+          stale={list.isPlaceholderData}
+          empty={q ? <EmptyState title="Nothing matches" action={<Button onClick={() => setFilters({ q: '' })}>Clear the search</Button>} /> : <EmptyState title="Nothing has changed since the first copies" />}
+        />
       </div>
-      {list.data && <Pager label="Pages of changes" page={page} size={50} total={list.data.total} onPage={setPage} />}
     </div>
   )
 }
 
 const STATES = { none: 'Only shown here', warning: 'Warning', critical: 'Critical' }
+
+const RULE_FACETS: Facet<Rule>[] = [
+  { key: 'met', label: 'Devices', of: (r) => (!r.enabled ? { key: 'off', name: 'Off' } : r.broken > 0 ? { key: 'broken', name: 'Broken' } : { key: 'met', name: 'Met' }) },
+  { key: 'state', label: 'Problem', of: (r) => ({ key: r.state, name: STATES[r.state] }) },
+  { key: 'for', label: 'For', none: 'Every system', of: (r) => r.systems.map((s) => ({ key: s, name: systemName(s) })) },
+]
+const RULE_SEARCH = (r: Rule) => [r.name, ...r.lines]
+const MOST_BROKEN = { key: 'broken', dir: 'asc' } as const
 
 function Rules({ rules, loading, onOpen, onBroken }: { rules?: Rule[]; loading: boolean; onOpen?: (r: Rule) => void; onBroken: (r: Rule) => void }) {
   const columns: Column<Rule>[] = [
@@ -237,5 +280,5 @@ function Rules({ rules, loading, onOpen, onBroken }: { rules?: Rule[]; loading: 
         ),
     },
   ]
-  return <Table label="Rules" columns={columns} rows={rules ?? []} rowKey={(r) => String(r.id)} loading={loading} initialSort={{ key: 'broken', dir: 'asc' }} empty="No rules." />
+  return <SiftedTable facets={RULE_FACETS} search={RULE_SEARCH} placeholder="Rule or line" usual={MOST_BROKEN} label="Rules" columns={columns} rows={rules ?? []} rowKey={(r) => String(r.id)} loading={loading} empty="No rules." />
 }

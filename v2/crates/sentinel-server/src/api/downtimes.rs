@@ -72,6 +72,10 @@ pub struct DowntimeParams {
     /// `true`: leave out what recurring downtimes are yet to do, for a list
     /// that shows those themselves (`/downtimes/series`).
     pub single: Option<bool>,
+    /// Column to sort by: `reason`, `for`, `when` or `by`. Without it what goes on comes first, then what comes next.
+    pub sort: Option<String>,
+    /// `asc` (default) or `desc`.
+    pub dir: Option<String>,
     /// Rows to return, 1 to 500 (default 50).
     pub limit: Option<i64>,
     /// Rows to skip.
@@ -81,7 +85,8 @@ pub struct DowntimeParams {
 /// One page of downtimes.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct DowntimePage {
-    /// What goes on first, then what comes next, then what ended last.
+    /// What goes on first, then what comes next, then what ended last, unless
+    /// sorted otherwise.
     pub items: Vec<DowntimeView>,
     /// How many match in all.
     pub total: i64,
@@ -128,7 +133,14 @@ pub async fn list(
     if !(1..=500).contains(&limit) || offset < 0 {
         return Err(bad("limit must be 1 to 500, and offset 0 or more."));
     }
+    let (sort, desc) = super::sorting(
+        p.sort.as_deref(),
+        p.dir.as_deref(),
+        sentinel_store::downtimes::SORTS,
+    )?;
     let f = Filter {
+        sort,
+        desc,
         states: states.as_deref(),
         host_id: p.host_id,
         search: p.q.as_deref(),

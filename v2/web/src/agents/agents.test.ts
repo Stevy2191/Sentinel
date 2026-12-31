@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { byName, installCommand, isProxmox, lookOf, looksLike, matches, placeOf, reachable, reasonOf, uninstallCommand, wgetCommand, windowsCommand, withoutSudo, type Agent } from './agents'
+import { installCommand, isProxmox, lookOf, looksLike, placeOf, reachable, reasonOf, uninstallCommand, wgetCommand, windowsCommand, withoutSudo, type Agent } from './agents'
 
 const AGENT: Agent = {
   id: 1,
@@ -56,21 +56,11 @@ test('a reason of a newer server is shown as it is', () => {
   expect(reasonOf('odd_clock')).toEqual({ short: 'odd clock', long: '' })
 })
 
-test('an agent is found by what the list shows', () => {
-  expect(['APP-01', '10.20.4', 'debian', ''].map((t) => matches(AGENT, t))).toEqual([true, true, true, true])
-  expect(matches(AGENT, 'web')).toBe(false)
-})
-
 test('where a server is: its own address, and where it connects from', () => {
   expect(placeOf(AGENT)).toBe('10.20.4.11, connects from 203.0.113.7')
   expect(placeOf({ own_address: '10.20.4.11', address: '10.20.4.11' })).toBe('10.20.4.11')
   expect(placeOf({ own_address: null, address: '203.0.113.7' })).toBe('203.0.113.7')
   expect(placeOf({ own_address: null, address: null })).toBe('')
-})
-
-test('the list is in the order of the names it shows', () => {
-  const named = (hostname: string, host: string | null): Agent => ({ ...AGENT, hostname, host: host === null ? null : { id: 1, name: host } })
-  expect([named('a', 'web-10'), named('b', 'web-2'), named('app-01', null)].sort(byName).map((a) => a.hostname)).toEqual(['app-01', 'b', 'a'])
 })
 
 test('an agent is taken off with what put it there', () => {

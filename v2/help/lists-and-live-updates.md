@@ -92,6 +92,22 @@ the screen.
 The filters are in the page's address. Bookmark it, or send it to a
 colleague; they see the same list, limited to the sites they have access to.
 
+## In every list
+
+The other lists, from [Sites](sites.md) to users, credentials and what a
+[scan](discovery.md) found, work the same way:
+
+- Click a column's name to sort by it, again to turn the order around, and
+  once more for the usual order. On a phone it is **Sort**, behind **Filters**.
+- The search box takes several words; a row has to have all of them.
+- The filters beside it show only what differs in that list, with how many rows
+  each choice has. **Group by**, where there is one, puts the rows under headings.
+- What you chose is in the address, so **Back** and a bookmark bring it
+  back. **Export** and buttons for a whole list take only what the filters show.
+
+Folders and sites are in alphabetical order everywhere, with **All hosts**
+first and numbers counted as numbers: "Site 9" comes before "Site 10".
+
 ## With the keyboard
 
 | Key | Does |
