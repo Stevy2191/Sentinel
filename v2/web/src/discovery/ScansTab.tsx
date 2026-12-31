@@ -1,12 +1,13 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { Link } from 'react-router'
 import { api } from '../api/client'
 import { Confirm } from '../feedback/Confirm'
 import { EmptyState } from '../feedback/EmptyState'
 import { ErrorState } from '../feedback/ErrorState'
 import { Time } from '../time/Time'
 import { Button, Table, useToast, type Column } from '../ui'
-import { going, runText, useScans, whenText, type Scan } from './discovery'
+import { count, going, runText, useFound, useScans, whenText, type Scan } from './discovery'
 
 const lines = (all: string[]) => (all.length <= 2 ? all.join(', ') : `${all.slice(0, 2).join(', ')} and ${all.length - 2} more`)
 
@@ -15,6 +16,8 @@ export function ScansTab({ onEdit, onNew }: { onEdit: (s: Scan) => void; onNew: 
   const client = useQueryClient()
   const toast = useToast()
   const scans = useScans()
+  const found = useFound(false).data
+  const waiting = (s: Scan) => found?.filter((f) => f.scan?.id === s.id).length ?? 0
   const [gone, setGone] = useState<Scan | null>(null)
   const act = useMutation({
     mutationFn: ({ scan, what }: { scan: Scan; what: 'run' | 'stop' }) => api('POST', `/discovery/scans/${scan.id}/${what}`),
@@ -59,6 +62,19 @@ export function ScansTab({ onEdit, onNew }: { onEdit: (s: Scan) => void; onNew: 
           {s.last_run?.state === 'running' && <progress className="mt-1 block h-1.5 w-40 accent-brand" aria-label={`Progress of ${s.name}`} value={s.last_run.done} max={s.last_run.total || 1} />}
         </>
       ),
+    },
+    {
+      key: 'inbox',
+      header: 'Inbox',
+      sortValue: waiting,
+      render: (s) =>
+        waiting(s) > 0 ? (
+          <Link to={`/config/discovery?scan=${s.id}`} className="tabular-nums text-brand hover:underline">
+            {count(waiting(s), 'device')}
+          </Link>
+        ) : (
+          <span className="text-muted">—</span>
+        ),
     },
     {
       key: 'actions',
