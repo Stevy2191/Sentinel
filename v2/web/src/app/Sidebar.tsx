@@ -1,4 +1,5 @@
 import { Link } from 'react-router'
+import { WaitingBadge } from '../assistants/WaitingBadge'
 import { mayOpen, useMe } from '../auth/session'
 import { OpenBadge } from '../problems/OpenCounts'
 import { usePrefs } from '../prefs/prefs'
@@ -40,13 +41,14 @@ export function Sidebar({ under, onNavigate }: { under?: string; onNavigate?: ()
           if (pages.length === 0) return null
           return (
             <div key={group} className="pt-3">
-              <MenuGroup name={group} icon={group} here={group === here} open={!prefs.closedGroups.includes(group)} onToggle={() => toggle(group)}>
+              <MenuGroup name={group} icon={group} here={group === here} open={!prefs.closedGroups.includes(group)} onToggle={() => toggle(group)} folded={group === 'Configure' && me.access.admin && <WaitingBadge />}>
                 {pages.map((p) => (
                   <li key={p.path}>
                     <Link to={p.path} onClick={onNavigate} aria-current={marked(p.path) ? 'page' : undefined} className={menuItemClass(marked(p.path))}>
                       {p.title}
                       {p.path === '/problems' && <OpenBadge />}
                       {p.path === '/outside' && <OpenBadge outside />}
+                      {p.path === '/config/integrations' && me.access.admin && <WaitingBadge />}
                     </Link>
                   </li>
                 ))}

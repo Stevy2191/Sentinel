@@ -44,6 +44,10 @@ test('an assistant is connected, proposes, and waits for a yes', async ({ page, 
   await ask('overview', {})
   const hosts = JSON.parse(await ask('read', { path: '/hosts', query: { q: 'print-hq-01' } })) as Array<{ id: number }>
   const host = hosts[0]?.id
+  const links = `/api/v2/hosts/${host}/relatives`
+  const { parents } = (await (await page.request.get(links)).json()) as { parents: Array<{ id: number }> }
+  const [other] = JSON.parse(await ask('read', { path: '/hosts', query: { q: 'core-sw-01' } })) as Array<{ id: number }>
+  await page.request.put(links, { data: { parents: [other?.id] } })
   await ask('propose_changes', {
     title: 'Watch the web page of the printer',
     why: 'print-hq-01 only answers ping. Its web page shows when the printer itself hangs.',
@@ -52,7 +56,7 @@ test('an assistant is connected, proposes, and waits for a yes', async ({ page, 
       { method: 'POST', path: `/hosts/${host}/services`, body: { name: 'Web page', kind: 'tcp', params: { port: 443 } } },
     ],
   })
-  const plan = await ask('propose_changes', { title: 'Name the printer differently', why: 'A test.', steps: [{ method: 'PUT', path: `/hosts/${host}`, body: { name: 'print-hq-99' } }] })
+  const plan = await ask('propose_changes', { title: 'Name the printer differently', why: 'A test.', steps: [{ method: 'PUT', path: `/hosts/${host}`, body: { name: 'print-hq-99' } }, { method: 'PUT', path: `/hosts/${host}/relatives`, body: { parents: [] } }] })
 
   await page.reload()
   const first = page.getByRole('article', { name: 'Watch the web page of the printer' })
@@ -68,10 +72,15 @@ test('an assistant is connected, proposes, and waits for a yes', async ({ page, 
   const second = page.getByRole('article', { name: 'Name the printer differently' })
   // The number that the assistant knows it by.
   await expect(second.getByRole('heading')).toContainText(`Plan ${(JSON.parse(plan) as { proposal: number }).proposal}`)
+  await expect(second).toContainText('Takes awayprint-hq-01 behind core-sw-01')
+  const menu = page.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name: /^Integrations/ })
+  await expect(menu).toHaveText(/1 waiting for your yes/)
   await second.getByRole('button', { name: 'No' }).click()
   await page.getByRole('dialog').getByLabel(/Why/).fill('The name is on its label')
   await page.getByRole('dialog').getByRole('button', { name: 'Say no' }).click()
   await expect(page.getByText('Nothing waits.')).toBeVisible()
+  await expect(menu).toHaveText('Integrations')
+  await page.request.put(links, { data: { parents: parents.map((p) => p.id) } })
   await expect(page.getByRole('region', { name: 'Recent activity' })).toContainText('alex said no: Name the printer differently')
 
   // Shut out with one click, and in again.

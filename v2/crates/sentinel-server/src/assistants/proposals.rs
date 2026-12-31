@@ -17,6 +17,7 @@ use utoipa::ToSchema;
 
 use super::catalog::Class;
 use super::dispatch::{Answer, Ask, ask, fill, fill_path};
+use super::links::{self, Link, Links, RELATIVES};
 use super::spec::{Operation, SPEC, Spec, reference};
 use super::{assistant, note};
 use crate::access::Access;
@@ -134,6 +135,10 @@ pub struct StepView {
     /// Fields that have something now and that the request could not keep, so
     /// they may be emptied.
     pub left_out: Vec<Field>,
+    /// Links between hosts that it takes away, such as `ups-01 behind
+    /// core-sw-01`, counting what the steps before it do.
+    #[serde(default)]
+    pub takes_away: Vec<String>,
 }
 
 /// How a step went.
@@ -197,6 +202,13 @@ struct Kept {
     /// The fields that the request can set, as they were.
     #[serde(default)]
     before: Option<BTreeMap<String, Value>>,
+    /// The fields that the assistant named itself. The others stay as they
+    /// are when the step runs.
+    #[serde(default)]
+    named: Option<Vec<String>>,
+    /// The links between hosts that the person was told it takes away.
+    #[serde(default)]
+    gone: Vec<Link>,
 }
 
 /// What became of something an assistant proposed.
@@ -559,13 +571,16 @@ async fn before(
     }
     let settable = SPEC.fields(op.body.as_ref()?);
     let now = one(state, who, &step.path).await?;
-    Some(
-        now.as_object()?
-            .iter()
-            .filter(|(k, _)| settable.contains_key(*k))
-            .map(|(k, v)| (k.clone(), v.clone()))
-            .collect(),
-    )
+    let mut now = now
+        .as_object()?
+        .iter()
+        .filter(|(k, _)| settable.contains_key(*k))
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
+    if op.key == RELATIVES {
+        links::only_ids(&mut now);
+    }
+    Some(now)
 }
 
 fn is_empty(v: &Value) -> bool {
@@ -585,7 +600,8 @@ fn keep_the_rest(op: &Operation, step: &mut Step, now: &BTreeMap<String, Value>)
     let (Some(schema), Some(Value::Object(body))) = (&op.body, &mut step.body) else {
         return;
     };
-    if op.method != "PUT" {
+    // Links that are not named stay by themselves.
+    if op.method != "PUT" || op.key == RELATIVES {
         return;
     }
     let settable = SPEC.fields(schema);
@@ -600,6 +616,81 @@ fn keep_the_rest(op: &Operation, step: &mut Step, now: &BTreeMap<String, Value>)
     }
 }
 
+/// The fields that a body names.
+fn named(step: &Step) -> Vec<String> {
+    let body = step.body.as_ref().and_then(Value::as_object);
+    body.into_iter().flat_map(|b| b.keys().cloned()).collect()
+}
+
+/// What the body of a `PUT` leaves out although it has something, so it may
+/// be emptied.
+fn may_be_emptied(op: &Operation, step: &Step, now: Option<&BTreeMap<String, Value>>) -> Vec<Field> {
+    let Some(Value::Object(body)) = &step.body else {
+        return Vec::new();
+    };
+    if op.method != "PUT" || op.key == RELATIVES {
+        return Vec::new();
+    }
+    now.into_iter()
+        .flatten()
+        .filter(|(field, was)| !body.contains_key(*field) && !is_empty(was))
+        .map(|(field, was)| Field {
+            field: field.clone(),
+            before: Some(redact(was)),
+            after: Value::Null,
+        })
+        .collect()
+}
+
+/// A step just before it runs, after others of its plan. They may have
+/// changed what it does not name, and that stays.
+async fn as_it_is_now(
+    state: &AppState,
+    who: &Caller,
+    k: &Kept,
+    ask: Ask,
+    made: &[Value],
+) -> Result<Ask, String> {
+    let Some(op) = SPEC.find(&ask.method, &ask.path) else {
+        return Ok(ask);
+    };
+    let mut step = Step {
+        method: ask.method,
+        path: ask.path,
+        query: ask.query,
+        body: ask.body,
+    };
+    if op.key == RELATIVES {
+        links::only_what_was_shown(state, who, &step, &k.gone, made).await?;
+    } else if op.method == "PUT"
+        && !made.is_empty()
+        && let Some(named) = &k.named
+        && let Some(now) = before(state, who, op, &step).await
+    {
+        if let Some(Value::Object(body)) = &mut step.body {
+            body.retain(|field, _| named.contains(field));
+        }
+        keep_the_rest(op, &mut step, &now);
+        let more: Vec<String> = may_be_emptied(op, &step, Some(&now))
+            .into_iter()
+            .map(|f| f.field)
+            .filter(|f| !k.view.left_out.iter().any(|l| l.field == *f))
+            .collect();
+        if !more.is_empty() {
+            return Err(format!(
+                "This might also empty {}, which the plan did not show. Look again, and propose the rest anew.",
+                more.join(", ")
+            ));
+        }
+    }
+    Ok(Ask {
+        method: step.method,
+        path: step.path,
+        query: step.query,
+        body: step.body,
+    })
+}
+
 /// What the API's description says, for a person: without what is in
 /// brackets, and what is not mentioned stays, so nothing is "replaced".
 fn in_short(summary: &str) -> String {
@@ -610,37 +701,40 @@ fn in_short(summary: &str) -> String {
     }
 }
 
+/// What a step finds.
+#[derive(Default)]
+struct Now {
+    /// The fields that it can set, as they are.
+    before: Option<BTreeMap<String, Value>>,
+    /// The same after the steps before it.
+    then: Option<BTreeMap<String, Value>>,
+    /// Those that the assistant named.
+    named: Vec<String>,
+}
+
 /// A step, worked out for the person who decides.
 async fn work_out(
     state: &AppState,
     who: &Caller,
     op: &Operation,
     step: Step,
-    now: Option<BTreeMap<String, Value>>,
+    now: Now,
+    links: &mut Links,
 ) -> Kept {
     let mut fields: Vec<Field> = Vec::new();
-    let mut left_out = Vec::new();
+    let mut gone = Vec::new();
+    let left_out = may_be_emptied(op, &step, now.then.as_ref());
     match &step.body {
+        Some(_) if op.key == RELATIVES => (fields, gone) = links.take(&step),
         Some(Value::Object(body)) => {
             for (field, after) in body {
-                let was = now.as_ref().and_then(|n| n.get(field));
+                let was = now.then.as_ref().and_then(|n| n.get(field));
                 if was != Some(after) {
                     fields.push(Field {
                         field: field.clone(),
                         before: was.map(redact),
                         after: after.clone(),
                     });
-                }
-            }
-            if op.method == "PUT" {
-                for (field, was) in now.iter().flatten() {
-                    if !body.contains_key(field) && !is_empty(was) {
-                        left_out.push(Field {
-                            field: field.clone(),
-                            before: Some(redact(was)),
-                            after: Value::Null,
-                        });
-                    }
                 }
             }
         }
@@ -660,6 +754,7 @@ async fn work_out(
     }
     let does = match offers(state, who, op, &step).await {
         Some(o) => o.does(),
+        None if op.key == RELATIVES => Some("Changes which hosts are behind which".to_owned()),
         None => switched(op, step.body.as_ref()),
     };
     Kept {
@@ -669,8 +764,11 @@ async fn work_out(
             about: about(state, who, op, &step).await,
             fields,
             left_out,
+            takes_away: gone.iter().map(|l| links.say(l)).collect(),
         },
-        before: now,
+        before: now.before,
+        named: Some(now.named),
+        gone,
         step,
     }
 }
@@ -709,9 +807,11 @@ pub async fn propose(
     let who = as_assistant(caller);
     let mut ops = Vec::new();
     let mut nows = Vec::new();
+    // What the steps so far set, by path.
+    let mut set: BTreeMap<String, Map<String, Value>> = BTreeMap::new();
     for (i, step) in steps.iter_mut().enumerate() {
         let mut of = Vec::new();
-        let mut now = None;
+        let mut now = Now::default();
         match SPEC.find(&step.method, &step.path) {
             None => of.push(format!(
                 "there is no {} {}; look with find_operations",
@@ -721,8 +821,19 @@ pub async fn propose(
                 ops.push(op);
                 match op.class {
                     _ if may_propose(op) => {
-                        now = before(state, &who, op, step).await;
-                        if let Some(now) = &now {
+                        now.named = named(step);
+                        now.before = before(state, &who, op, step).await;
+                        now.then = now.before.clone().map(|mut now| {
+                            now.extend(set.get(&step.path).cloned().into_iter().flatten());
+                            now
+                        });
+                        if matches!(op.method.as_str(), "PUT" | "PATCH")
+                            && let Some(Value::Object(body)) = &step.body
+                        {
+                            let set = set.entry(step.path.clone()).or_default();
+                            set.extend(body.clone());
+                        }
+                        if let Some(now) = &now.then {
                             keep_the_rest(op, step, now);
                         }
                         of.extend(wrong_with(op, step));
@@ -757,8 +868,23 @@ pub async fn propose(
 
     let mut kept = Vec::new();
     let mut notes = Vec::new();
+    let of_links: Vec<&Step> = steps
+        .iter()
+        .zip(&ops)
+        .filter(|(_, op)| op.key == RELATIVES)
+        .map(|(step, _)| step)
+        .collect();
+    let mut links = Links::of(state, &who, &of_links).await;
     for (i, ((step, op), now)) in steps.into_iter().zip(ops).zip(nows).enumerate() {
-        let k = work_out(state, &who, op, step, now).await;
+        let k = work_out(state, &who, op, step, now, &mut links).await;
+        if !k.view.takes_away.is_empty() {
+            notes.push(format!(
+                "step {}: this takes away {}. If they should stay, propose it again: name them in the list, or \
+                 leave out the list, which keeps it.",
+                i + 1,
+                k.view.takes_away.join(", ")
+            ));
+        }
         if !k.view.left_out.is_empty() {
             let names: Vec<&str> = k.view.left_out.iter().map(|f| f.field.as_str()).collect();
             notes.push(format!(
@@ -863,9 +989,14 @@ async fn carry_out(state: &AppState, caller: &Caller, p: &Proposal, kept: Vec<Ke
 async fn run(state: &AppState, caller: &Caller, kept: &[Kept]) -> Vec<StepOutcome> {
     let mut out: Vec<StepOutcome> = Vec::new();
     let mut made: Vec<Value> = Vec::new();
+    let who = as_assistant(caller);
     for k in kept {
         let request = k.view.request.clone();
-        let answer = match ready(&k.step, &made) {
+        let ready = match ready(&k.step, &made) {
+            Ok(a) => as_it_is_now(state, &who, k, a, &made).await,
+            Err(why) => Err(why),
+        };
+        let answer = match ready {
             Ok(a) => ask(state, caller, &a).await,
             Err(why) => {
                 out.push(StepOutcome {

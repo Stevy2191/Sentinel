@@ -72,10 +72,12 @@ pub struct ElsewhereView {
 /// New parents or children; what is left out stays.
 #[derive(Debug, Clone, Default, Deserialize, ToSchema)]
 pub struct RelativesRequest {
-    /// The hosts it is reached through (at most 20).
+    /// The hosts it is reached through (at most 20): the whole list. Left
+    /// out, it stays.
     #[serde(default)]
     pub parents: Option<Vec<i64>>,
-    /// The hosts right behind it (at most 1,000).
+    /// The hosts right behind it (at most 1,000): the whole list. Left out,
+    /// it stays.
     #[serde(default)]
     pub children: Option<Vec<i64>>,
 }
