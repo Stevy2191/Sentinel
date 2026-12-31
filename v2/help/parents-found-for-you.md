@@ -44,7 +44,9 @@ Until Sentinel knows one of the two, it fills nothing in by itself.
 
 When both devices report the link between them, Sentinel sets the parent. On the
 host, **Place in the network** then says **Found by Sentinel**. When the host moves
-to another switch, its parent moves along.
+to another switch, its parent moves along. When Sentinel is not certain that it moved,
+the parent stays and the new one waits for you: press **Correct** and it takes the place of
+the old one.
 
 A host with two uplinks gets two parents.
 
