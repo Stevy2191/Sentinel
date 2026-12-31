@@ -22,6 +22,8 @@ const MARGIN: i32 = 24;
 /// The room for the name of a site, and the narrowest frame it fits in with
 /// a line beside it.
 const TITLE: (i32, i32) = (150, 16);
+/// The name of a site can take two lines.
+const TWO: i32 = 30;
 const NARROWEST: i32 = 360;
 /// Between two frames, and beside them; and when a line with words goes
 /// straight from one to the next.
@@ -370,18 +372,36 @@ impl Page {
             .max()
             .unwrap_or(0)
             .max(top.as_ref().map_or(0, |t| t.1));
+        // The site that somebody put in the middle: its band, how wide that is,
+        // and where in it the middle of the site is. It gets some empty room on
+        // its shorter side for it, as long as all of it is still life-size.
+        let center = bands.iter().find_map(|(n, (stands, w))| {
+            let s = stands.iter().find(|s| Some(s.block) == plan.center)?;
+            Some((*n, *w, (s.from + s.to) / 2))
+        });
+        let widest = center.map_or(widest, |(_, w, at)| {
+            widest.max((2 * at.max(w - at)).min(SCREEN.0 as i32))
+        });
         // Everything is in the middle of the page, on the lattice. The
         // shared rows need room for their names on the left.
         let middle = |w: i32| (widest - w) / 2 / 8 * 8;
         let left = APART.max(top.as_ref().map_or(0, |t| names - middle(t.1)));
 
+        let within = |x: i32, w: i32| x.clamp(0, (widest - w).max(0)).div_euclid(8) * 8;
+        let from = |n: usize, w: i32| match center {
+            Some((c, _, at)) if c == n => within(widest / 2 - at, w),
+            _ => middle(w),
+        };
+        // What all share stands above it.
+        let above = |w: i32| center.map_or(middle(w), |(n, all, at)| within(from(n, all) + at - w / 2, w));
+
         let mut stack = Stack::default();
         if let Some((stands, w)) = &top {
-            stack.shared(plan, self, stands, left + middle(*w));
+            stack.shared(plan, self, stands, left + above(*w));
         }
         for (n, (stands, w)) in &bands {
             stack.number = *n;
-            stack.band(plan, self, stands, left + middle(*w));
+            stack.band(plan, self, stands, left + from(*n, *w));
         }
         let (wires, bridges, kinds, trunks) = connect(plan, &stack, &self.trunks);
         let block = |c: usize| plan.cells[c].block;
@@ -406,6 +426,7 @@ impl Page {
         let ways = route(&stack.rows, &stack.spots, &wires, &bridges)?;
         let mut drawing = stack.drawing(plan, &wires, &bridges, &kinds, &ways, left + widest + APART);
         name_lines(plan, &mut drawing);
+        widen_titles(&mut drawing);
         let heights = stack
             .keys
             .iter()
@@ -418,6 +439,30 @@ impl Page {
             across,
             trunks,
         })
+    }
+}
+
+/// The name of a site gets all the room there is, up to the first line that
+/// comes into its frame. A line that is new takes some of it away again, and
+/// nothing moves.
+fn widen_titles(d: &mut Drawing) {
+    for f in &mut d.frames {
+        let t = f.title;
+        let mut end = f.rect.right() - 12;
+        let mut stop = |x: i32, y: (i32, i32)| {
+            if x > t.x && y.0 < t.bottom() + 4 && y.1 > t.y - 4 {
+                end = end.min(x - 12);
+            }
+        };
+        for l in &d.lines {
+            for (p, q) in l.path.iter().zip(l.path.iter().skip(1)) {
+                stop(p.x.min(q.x), (p.y.min(q.y), p.y.max(q.y)));
+            }
+            if let Some(r) = l.label {
+                stop(r.x, (r.y, r.bottom()));
+            }
+        }
+        f.title.w = t.w.max(end - t.x);
     }
 }
 
@@ -460,8 +505,66 @@ fn name_lines(plan: &Plan, d: &mut Drawing) {
     }
 }
 
+/// The others around the one in the middle: what it is linked to first, so
+/// that this comes nearest, and as much on one side as on the other.
+fn around(plan: &Plan, placed: &[Placed], frames: &[usize], n: usize, center: usize) -> Vec<Vec<usize>> {
+    let wide = |b: usize| width(placed[b].units) + APART;
+    let linked: BTreeSet<usize> = plan
+        .joins
+        .iter()
+        .map(|j| (plan.cells[j.a].block, plan.cells[j.b].block))
+        .filter_map(|(a, b)| {
+            if a == center {
+                Some(b)
+            } else {
+                (b == center).then_some(a)
+            }
+        })
+        .collect();
+    let mut others: Vec<usize> = frames.iter().copied().filter(|b| *b != center).collect();
+    others.sort_by_key(|b| !linked.contains(b));
+    let sum: i32 = frames.iter().map(|b| wide(*b)).sum();
+    let widest = frames.iter().map(|b| wide(*b)).max().unwrap_or(0);
+    let most = (sum / i32::try_from(n).unwrap_or(1)).max(widest);
+    let middle = n / 2;
+    // By band: what is to the left of its middle, and to the right.
+    let mut sides = vec![[Vec::new(), Vec::new()]; n];
+    let mut widths = vec![[0, 0]; n];
+    let own = |r: usize| if r == middle { wide(center) } else { 0 };
+    // The band in the middle first, then those next to it.
+    let mut rows: Vec<usize> = (0..n).collect();
+    rows.sort_by_key(|r| (r.abs_diff(middle), std::cmp::Reverse(*r)));
+    for b in others {
+        let total = |r: usize| own(r) + widths[r][0] + widths[r][1];
+        let row = rows
+            .iter()
+            .copied()
+            .find(|r| total(*r) + wide(b) <= most)
+            .or_else(|| rows.iter().copied().min_by_key(|r| total(*r)));
+        let Some(r) = row else { continue };
+        let side = usize::from(widths[r][1] < widths[r][0]);
+        widths[r][side] += wide(b);
+        sides[r][side].push(b);
+    }
+    sides
+        .into_iter()
+        .enumerate()
+        .map(|(r, [mut left, right])| {
+            left.reverse();
+            left.extend((r == middle).then_some(center));
+            left.extend(right);
+            left
+        })
+        .filter(|b| !b.is_empty())
+        .collect()
+}
+
 /// Deals the frames out over so many bands.
 fn bands(plan: &Plan, placed: &[Placed], frames: &[usize], n: usize) -> Vec<Vec<usize>> {
+    if let Some(center) = plan.center {
+        // As many above it as below.
+        return around(plan, placed, frames, n - (n + 1) % 2, center);
+    }
     let mut order = frames.to_vec();
     order.sort_by_key(|b| !plan.blocks[*b].main);
     let sum: i32 = order.iter().map(|b| width(placed[*b].units) + APART).sum();
@@ -743,7 +846,7 @@ impl Stack {
         });
         let above = if title == 0 { 16 } else { 32 };
         let row = Row {
-            height: 26,
+            height: 10 + TWO,
             above,
             items: names.collect(),
             frames: frames.clone(),
@@ -787,7 +890,7 @@ impl Stack {
                     Ground::Shared => None,
                 },
                 rect: Rect::new(*from, top(*first), to - from, top(*last) - top(*first)),
-                title: Rect::new(from + 12, top(*first) + 10, TITLE.0, TITLE.1),
+                title: Rect::new(from + 12, top(*first) + 10, TITLE.0, TWO),
             });
         }
         d.half = (HALF, BETWEEN);

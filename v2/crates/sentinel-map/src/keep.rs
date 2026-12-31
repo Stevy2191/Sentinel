@@ -721,6 +721,9 @@ impl Places {
         let mut of = Vec::new();
         for (a, area) in self.areas.iter().enumerate() {
             plan.blocks.push(survey.block(area.ground));
+            if network.center.is_some() && area.ground == Ground::Site(network.center) {
+                plan.center = Some(a);
+            }
             for (p, place) in area.places.iter().enumerate().filter(|p| p.1.gone.is_none()) {
                 of.push((a, p));
                 plan.cells.push(Cell {

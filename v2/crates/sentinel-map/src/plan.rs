@@ -61,6 +61,8 @@ pub struct Plan {
     pub blocks: Vec<Block>,
     pub cells: Vec<Cell>,
     pub joins: Vec<Join>,
+    /// The block that somebody put in the middle.
+    pub center: Option<usize>,
 }
 
 impl Plan {
@@ -396,6 +398,9 @@ pub fn plan(network: &Network, survey: &Survey, fold: usize) -> Plan {
     let grounds: BTreeSet<Ground> = all.iter().map(|d| survey.ground(d)).collect();
     let mut plan = Plan {
         blocks: grounds.iter().map(|g| survey.block(*g)).collect(),
+        center: network
+            .center
+            .and_then(|c| grounds.iter().position(|g| *g == Ground::Site(Some(c)))),
         ..Plan::default()
     };
     let number: BTreeMap<Ground, usize> = grounds.into_iter().enumerate().map(|(i, g)| (g, i)).collect();

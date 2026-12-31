@@ -183,7 +183,12 @@ const Drawn = memo(function Drawn({ map, view, level, scale, chosen, found, rate
           const { site } = f
           const title = (
             <text key={`title ${site}`} x={f.title.x} y={f.title.y + 13} fontSize={sized(11, scale, 14)} fontWeight={600} className={cx(edit && site !== null ? 'fill-brand' : 'fill-muted')}>
-              {titleOf(f.name, f.own, f.title.w, sized(11, scale, 14))}
+              {titleOf(f.name, f.own, f.title.w, sized(11, scale, 14)).map((words, i) => (
+                <tspan key={i} x={f.title.x} dy={i * sized(11, scale, 14) * 1.2}>
+                  {words}
+                </tspan>
+              ))}
+              <title>{f.name}</title>
             </text>
           )
           if (!edit || site === null) return title
@@ -230,9 +235,12 @@ const Drawn = memo(function Drawn({ map, view, level, scale, chosen, found, rate
 })
 
 /** With how many devices it has, where there is room. */
-function titleOf(site: string, own: MapDevice[], room: number, size: number): string {
+function titleOf(site: string, own: MapDevice[], room: number, size: number): string[] {
   const name = site.toUpperCase()
-  return fitting([`${name} · ${count(own.length, 'device')}`, `${name} · ${own.length}`], room, size) ?? cut(name, room, size)
+  const one = fitting([`${name} · ${count(own.length, 'device')}`, `${name} · ${own.length}`, name], room, size)
+  if (one) return [one]
+  const [first = '', second = ''] = twoLines(name, room, size)
+  return [first, fitting([`${second} · ${count(own.length, 'device')}`, `${second} · ${own.length}`], room, size) ?? second]
 }
 
 function Captions({ map, size }: { map: NetworkMap; size: number }) {
@@ -323,14 +331,17 @@ function Site({ rect: r, name, own, size, scale, onOpen }: { rect: Rect; name: s
   const down = own.filter(isDown).length
   const more = down > 0 ? `${down} down` : count(own.length, 'device')
   const y = r.y + r.h / 2
+  const names = twoLines(name, r.w * 0.95, size)
   return (
     <g {...press(onOpen)} aria-label={`${name}, ${count(own.length, 'device')}${down > 0 ? `, ${down} down` : ''}`} className="group cursor-pointer outline-none">
       <title>{name}</title>
       <rect x={r.x} y={r.y} width={r.w} height={r.h} rx={12} className="fill-surface" />
       <rect x={r.x} y={r.y} width={r.w} height={r.h} rx={12} strokeWidth={1.5 / scale} className={cx(STROKE[tone], down > 0 ? 'fill-crit/20' : 'fill-transparent', 'group-hover:fill-brand/10 group-focus-visible:stroke-brand')} />
-      <text x={r.x + r.w / 2} y={y} fontSize={size} fontWeight={600} textAnchor="middle" className="fill-fg">
-        {cut(name, r.w * 0.95, size)}
-      </text>
+      {names.map((words, i) => (
+        <text key={i} x={r.x + r.w / 2} y={y - (names.length - 1 - i) * size * 1.2} fontSize={size} fontWeight={600} textAnchor="middle" className="fill-fg">
+          {words}
+        </text>
+      ))}
       <text x={r.x + r.w / 2} y={y + size * 1.1} fontSize={size * 0.8} textAnchor="middle" className={down > 0 ? 'fill-crit' : 'fill-muted'}>
         {more}
       </text>

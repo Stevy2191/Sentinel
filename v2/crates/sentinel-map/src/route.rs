@@ -446,7 +446,12 @@ impl Router<'_> {
             let next: Vec<(i32, i32, usize)> = places
                 .iter()
                 .filter_map(|p| {
-                    let best = last.iter().enumerate().min_by_key(|(_, l)| l.1 + cost(l.0, *p))?;
+                    // Straight on as long as it goes: of two ways that cost
+                    // the same, the one that turns nearer to the cell.
+                    let best = last
+                        .iter()
+                        .enumerate()
+                        .min_by_key(|(_, l)| (l.1 + cost(l.0, *p), (l.0 - aim).abs()))?;
                     Some((*p, best.1.1 + cost(best.1.0, *p), best.0))
                 })
                 .collect();
@@ -462,7 +467,7 @@ impl Router<'_> {
         let mut at = last
             .iter()
             .enumerate()
-            .min_by_key(|(_, l)| l.1 + cost(l.0, aim))
+            .min_by_key(|(_, l)| (l.1 + cost(l.0, aim), (l.0 - aim).abs()))
             .map_or(0, |b| b.0);
         let mut way = Vec::new();
         for (layer, row) in layers.iter().skip(1).zip(&rows).rev() {
