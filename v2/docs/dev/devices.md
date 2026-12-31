@@ -299,7 +299,18 @@ when its ports change.
 
 An EdgeSwitch can lack the standard table (`pethPsePortDetectionStatus`). Then the ports
 come from `agentPethOutputPower` alone: one that gives power is `on`, and of the others only
-"0 W" is known. Not tried on a real switch yet.
+"0 W" is known.
+
+**A real EdgeSwitch gives no PoE over SNMP**, as far as known: models with 8 and 48 ports have no
+standard table, and a 48-port one with firmware 1.12.2 has nothing below `4413.1.1.15` either, though
+Ubiquiti ships the MIB (`EdgeSwitch-POWER-ETHERNET-MIB`). No SNMP view hid it. The reading stays for
+other firmware and other makers.
+
+Over SSH, `show poe status all` (privileged mode) gives detection, class, watts, volts and
+milliamps by port, says Ubiquiti's command reference. To read it Sentinel needs: that command in
+the fixed list of `sentinel-ssh`, an SSH sign-in for the switch with level 15, a parser tested on
+output of real firmware, a poll of its own (a sign-in every five minutes shows in the switch's log,
+so rather every 15), and the same command in the simulated device. Not built.
 
 | Maker | Optics | Watts of a port |
 | --- | --- | --- |

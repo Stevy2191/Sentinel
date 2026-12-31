@@ -2296,6 +2296,21 @@ async fn traffic_on_a_backup_path_is_a_problem() -> Result<()> {
     poll().await?;
     let params = services.get(&Scope::All, id).await?.params;
     assert_eq!(params["usual"], "0/2 via 10.20.0.2");
+
+    // A firewall numbers its routes instead of naming a next hop. What an
+    // earlier version kept of that is still the usual way.
+    let numbered = |port: u32| format!("1.3.6.1.2.1.4.24.7.1.7.1.4.0.0.0.0.0.2.0.{port}.1.4.0.0.0.{port}");
+    gone(&route(2))?;
+    set(&numbered(1), V::Integer(1))?;
+    let old = "UPDATE services SET params = params || '{\"usual\": \"0/1 via 0.0.0.1\"}' WHERE id = $1";
+    sqlx::query(old).bind(id).execute(lab.db.store.pool()).await?;
+    assert_eq!(poll().await?[0], "OK 0/1.");
+    gone(&numbered(1))?;
+    set(&numbered(2), V::Integer(2))?;
+    assert_eq!(
+        poll().await?[0],
+        "WARNING 0/2, usually 0/1. Traffic is on a backup path."
+    );
     Ok(lab.db.drop_db().await?)
 }
 

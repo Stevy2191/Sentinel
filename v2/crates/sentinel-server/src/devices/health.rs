@@ -77,6 +77,17 @@ fn as_usual(now: &str, usual: &str) -> bool {
     usual.split(", ").all(|u| now.contains(u))
 }
 
+/// Default routes as [`way_out`] tells them now. Until it left out what is no
+/// next hop, a route such as "wan via 0.0.0.1" was kept as the usual one.
+fn without_numbers(usual: &str) -> String {
+    let next = |to: &str| to.parse::<std::net::Ipv4Addr>().is_ok_and(|a| a.octets()[0] == 0);
+    let route = |r| match str::rsplit_once(r, " via ") {
+        Some((port, to)) if next(to) => port,
+        _ => r,
+    };
+    usual.split(", ").map(route).collect::<Vec<_>>().join(", ")
+}
+
 impl Sample {
     /// The settings of a check for it.
     pub fn params(&self) -> serde_json::Value {
@@ -106,6 +117,10 @@ impl Sample {
             }
         };
         if let Some((state, word)) = &self.word {
+            let usual = usual.map(|u| match self.metric.as_str() {
+                "default_route" => without_numbers(u),
+                _ => u.to_owned(),
+            });
             if let Some(usual) = usual.filter(|u| self.usual && *state == State::Ok && !as_usual(word, u)) {
                 let path = if PATHS.contains(&self.metric.as_str()) {
                     " Traffic is on a backup path."
@@ -821,6 +836,26 @@ mod tests {
             text("ha_unit"),
             "Heating, usually Cooling. Traffic is on a backup path."
         );
+    }
+
+    #[test]
+    fn a_numbered_route_is_no_next_hop() {
+        let judged = |now: &str, usual: &str| {
+            let s = Sample {
+                metric: "default_route".to_owned(),
+                word: Some((State::Ok, now.to_owned())),
+                usual: true,
+                ..sample("route", &check(), "")
+            };
+            s.judge(0, None, Some(usual), &mut Memory::default(), None).0
+        };
+        let (ok, bad) = (ServiceState::Ok, ServiceState::Warning);
+        assert_eq!(judged("wan", "wan via 0.0.0.1"), ok);
+        assert_eq!(judged("wan1, wan2", "wan1 via 0.0.0.1, wan2 via 0.0.0.2"), ok);
+        assert_eq!(judged("wan2", "wan1 via 0.0.0.1"), bad);
+        assert_eq!(judged("wan1", "wan1 via 0.0.0.1, wan2 via 0.0.0.2"), bad);
+        assert_eq!(judged("lan via 10.20.0.2", "lan via 10.20.0.1"), bad);
+        assert_eq!(judged("lan", "lan via 10.20.0.1"), bad);
     }
 
     fn check() -> Check {

@@ -2,7 +2,7 @@
 format: 1
 id: edgeswitch
 name: EdgeSwitch
-about: Ubiquiti EdgeSwitch, with 8 to 48 ports and the 16 XG. Written from its MIB files.
+about: Ubiquiti EdgeSwitch, with 8 to 48 ports and the 16 XG. Written from its MIB files. No PoE; these switches do not give it over SNMP.
 extends: broadcom-switch
 match:
   - object_id: 1.3.6.1.4.1.4413

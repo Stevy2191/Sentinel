@@ -102,7 +102,8 @@ The profiles have checks for which way traffic goes (`usual` and `lost`,
   check without it (`PUT /services/{id}`) makes the next poll write down what is there
   then: "this is how it should be from now on". A clone of a host starts anew.
 - **The next hop** is part of the default route only when its address is private.
-  A provider's changes by itself.
+  A provider's changes by itself. A FortiGate numbers such routes (`0.0.0.1`); versions
+  before PR 445 kept "wan via 0.0.0.1" as usual, which counts as "wan" (`without_numbers`).
 - Bundles that miss a port and the sync of a FortiGate pair have their own checks
   ([devices.md](devices.md#port-checks)).
 - **In the web app:** `UsualCard` (service and problem page) shows `params.usual` and has
