@@ -302,7 +302,7 @@ Phases 0 to 4 rebuild what v1 already does on the new model; phases 5 to 9 go be
 
 ### Later (v2.1 and after)
 
-UniFi controller; media servers, game servers and media automation ([plan](plans/later-media-and-game-servers.md)); Linux packages for the server (.deb, .rpm); VM appliance image and Proxmox container template; nmap scans and attack surface; mobile push app; predictive thresholds and anomaly detection; and the owner's "add later" picks from the tool comparison: JMX, Modbus and MQTT checks, cloud monitoring (Azure, AWS), streaming export (Kafka), plugin system, Kubernetes, pushing config to many devices, Wi-Fi heat maps.
+UniFi controller; media servers, game servers and media automation ([plan](plans/later-media-and-game-servers.md)); showing where a server runs after a failover ([plan](plans/later-where-a-server-runs.md)); Linux packages for the server (.deb, .rpm); VM appliance image and Proxmox container template; nmap scans and attack surface; mobile push app; predictive thresholds and anomaly detection; and the owner's "add later" picks from the tool comparison: JMX, Modbus and MQTT checks, cloud monitoring (Azure, AWS), streaming export (Kafka), plugin system, Kubernetes, pushing config to many devices, Wi-Fi heat maps.
 
 ## Migration, testing and risks
 

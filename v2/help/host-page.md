@@ -31,7 +31,8 @@ A device that is read over SNMP also shows, as far as it tells:
 - Its maker, model and version, beside its address.
 - Its [front panel](front-panels.md), if it is a switch or a router.
 - **CPU**, **Memory**, **Temperature** (the hottest sensor), **Ports up** and
-  **Uptime**.
+  **Uptime**. A [UPS](ups.md) shows **Power**, **Battery**, **Battery time left** and
+  **Load** instead of its ports.
 - **Busiest ports**: those with the most traffic right now.
 
 ## A server with the agent

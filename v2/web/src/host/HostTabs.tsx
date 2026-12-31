@@ -49,7 +49,7 @@ export function OverviewTab({ host, services, device, onTab, onAdd, onSnmp }: Ov
   const ports = !!device && host.kind === 'network'
   return (
     <div className="grid gap-4">
-      {device && <DeviceTiles host={host.id} device={device} printer={host.kind === 'printer'} />}
+      {device && <DeviceTiles host={host.id} kind={host.kind} device={device} />}
       {device && host.kind === 'network' && <FrontPanel host={host} device={device} />}
       <div className="grid gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         {/* As tall as the cards beside it: the graphs take what is left. */}
