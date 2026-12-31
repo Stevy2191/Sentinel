@@ -404,7 +404,6 @@ pub struct StateRequest {
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct HostSettingRequest {
     /// The value.
-    #[schema(value_type = Object)]
     pub value: Value,
 }
 

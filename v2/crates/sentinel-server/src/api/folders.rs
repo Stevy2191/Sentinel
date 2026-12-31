@@ -116,7 +116,6 @@ pub struct MoveRequest {
 pub struct SettingValueRequest {
     /// The value (a number for intervals and attempts, a name for the time
     /// zone).
-    #[schema(value_type = Object)]
     pub value: Value,
 }
 

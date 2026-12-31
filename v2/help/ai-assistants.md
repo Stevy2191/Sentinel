@@ -6,6 +6,7 @@ Connect Claude, or another AI app that speaks MCP, and ask it things like:
 - *Which of my switches have no temperature check?*
 - *Add these five printers and watch their toner.*
 - *Why did nobody get a message last night?*
+- *Stop monitoring the service `backup` on this server.*
 
 Each assistant has **its own access and its own name**. It never signs in as you.
 You choose for each one whether it only looks, and you can shut it out with

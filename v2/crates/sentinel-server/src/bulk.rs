@@ -53,7 +53,6 @@ pub struct SettingChange {
     /// Setting key, such as `check.interval_seconds`.
     pub key: String,
     /// The value; null removes the override.
-    #[schema(value_type = Object)]
     pub value: Option<Value>,
 }
 

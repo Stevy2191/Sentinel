@@ -17,7 +17,7 @@ use super::catalog::Class;
 use super::dispatch::{Answer, Ask, ask};
 use super::proposals::{self, Refused, Step};
 use super::spec::{Operation, SPEC};
-use super::{assistant, help, may_ask, note};
+use super::{assistant, everyday, help, may_ask, note};
 use crate::api::AppState;
 use crate::api::auth::Caller;
 
@@ -122,8 +122,8 @@ pub fn list() -> Value {
         tool(
             "find_operations",
             "Find what Sentinel can do",
-            "Finds operations of Sentinel's API by words, such as \"downtime\" or \"alert channel\". Each says \
-             whether you may use it with read, run_test or propose_changes, or can only explain it.",
+            "Finds operations of Sentinel's API by words, such as \"downtime\", or the name of a switch or a button \
+             on a page. Use it before you say that something cannot be done. Each says whether you may use it with read, run_test or propose_changes, or can only explain it.",
             &looks,
             object(
                 json!({ "search": { "type": "string", "description": "A few words." } }),
@@ -431,7 +431,7 @@ impl Assistant<'_> {
                 "may": if self.more_than_looks() {
                     "look, test, and propose changes that wait for a yes"
                 } else {
-                    "only look"
+                    "only look; an administrator can let you test and propose, in Sentinel on the page AI assistants"
                 },
             }),
         );
@@ -750,6 +750,18 @@ fn find_operations(a: &Search) -> Said {
         .collect();
     hits.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.path.cmp(&b.1.path)));
     let mut out = String::new();
+    let known = everyday::search(&a.search, 4);
+    if !known.is_empty() {
+        out.push_str("What people often do:\n");
+        for e in known {
+            let _ = writeln!(
+                out,
+                "- {}\n  propose_changes: {} {}\n  {}",
+                e.called, e.key, e.body, e.how
+            );
+        }
+        out.push_str("\nEverything that fits:\n");
+    }
     for (_, op) in hits.iter().take(30) {
         let _ = writeln!(out, "{}: {} [{}]", op.key, op.summary, how(op));
     }
@@ -772,6 +784,9 @@ fn describe(a: &Describe) -> Result<Said, Said> {
         .or_else(|| SPEC.find(key.split_once(' ')?.0, key.split_once(' ')?.1))
         .ok_or_else(|| Said::no(format!("There is no {key}. Look with find_operations.")))?;
     let mut out = format!("{}\n[{}]", SPEC.describe(op), how(op));
+    for e in everyday::of(&op.key) {
+        let _ = write!(out, "\n\nTo {}:\n{}\n{}", e.called, e.body, e.how);
+    }
     if matches!(
         op.key.as_str(),
         "POST /hosts/{id}/services" | "PUT /services/{id}"
@@ -938,6 +953,12 @@ mod tests {
                 operation: s.to_owned(),
             })
         };
+        // In the words of the page, and what it says about the operation.
+        assert!(find("monitor switch").contains("service_state"));
+        assert!(
+            d("POST /devices/offers").is_ok_and(|s| s.text.contains("goes on for all others")),
+            "the guide belongs to the operation"
+        );
         for key in [
             "POST /hosts/{id}/services",
             "POST /hosts/12/services",

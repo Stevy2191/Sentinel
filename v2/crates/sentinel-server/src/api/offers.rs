@@ -332,7 +332,8 @@ pub async fn elsewhere(
     }))
 }
 
-/// Ignores the same offer of several hosts, or ends that.
+/// Turns monitoring of one thing off or on for several hosts: the switch
+/// *Monitor* of a system service. It ignores the offer, or ends that.
 #[utoipa::path(post, path = "/api/v2/devices/offers", tag = "devices", request_body = SeveralDecision,
     responses((status = 204, description = "Done for all of them"), (status = 403, body = super::ErrorBody),
               (status = 404, body = super::ErrorBody), (status = 422, body = super::ErrorBody)))]
@@ -370,7 +371,7 @@ pub async fn decide_on_several(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Watches, ignores or restores offers of a host's device.
+/// Adds checks of what a host reports, or ignores that it is new.
 #[utoipa::path(post, path = "/api/v2/hosts/{id}/offers", tag = "devices",
     params(("id" = i64, Path, description = "Host id")), request_body = OfferDecision,
     responses((status = 200, description = "The offers after that", body = DeviceOffers),

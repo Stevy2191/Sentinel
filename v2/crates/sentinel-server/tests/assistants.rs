@@ -462,7 +462,10 @@ async fn looks_by_itself_and_only_where_it_may() -> Result<()> {
     let mut claude = assistant(&mut noc, false).await?;
 
     let o = claude.good("overview", Value::Null).await?;
-    assert_eq!(o["you"], json!({"name": "Claude", "may": "only look"}));
+    assert_eq!(
+        o["you"],
+        json!({"name": "Claude", "may": "only look; an administrator can let you test and propose, in Sentinel on the page AI assistants"})
+    );
     assert!(o["now"]["hosts"].is_object(), "{o}");
     let h = claude.good("host_report", json!({"host": "CORE-SW-01"})).await?;
     assert_eq!(
@@ -829,6 +832,71 @@ async fn small_things_and_strange_names_wait_too() -> Result<()> {
         )
         .await?;
     assert_eq!(p["state"], "waiting");
+    Ok(())
+}
+
+/// The switches of the pages, by the words on them (`assistants/everyday.md`).
+#[tokio::test]
+async fn an_everyday_switch_is_found_and_turned_after_a_yes() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let (state, mut noc, host) = ready(&db).await?;
+    let mut claude = assistant(&mut noc, true).await?;
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+        "INSERT INTO device_offers (host_id, kind, metric, instance, name, recommend, first_seen)
+         VALUES ({host}, 'agent', 'service_state', 'backup', 'Service Nightly backup', 'offer', now()),
+                ({host}, 'agent', 'service_state', 'cron', 'Service cron', 'offer', now())"
+    )))
+    .execute(state.store.pool())
+    .await?;
+
+    let found = claude
+        .good(
+            "find_operations",
+            json!({"search": "turn off the Monitor switch of a system service"}),
+        )
+        .await?;
+    let found = found.as_str().unwrap_or_default();
+    assert!(found.contains("propose_changes: POST /devices/offers"), "{found}");
+
+    let plan = |instance: &str| {
+        json!({"title": "Quiet", "why": "It is not needed.", "steps": [
+            {"method": "POST", "path": "/devices/offers", "body": {"hosts": [host], "ignore": true,
+             "offer": {"kind": "agent", "metric": "service_state", "instance": instance}}},
+            {"method": "PUT", "path": format!("/hosts/{host}/settings/check.interval_seconds"),
+             "body": {"value": 300}},
+            {"method": "PUT", "path": format!("/hosts/{host}/alerts"), "body": {"on": false}},
+        ]})
+    };
+    // The name that people see is not its name there: nobody is asked to say yes to nothing.
+    let no = claude.bad("propose_changes", plan("Nightly backup")).await?;
+    assert!(no.contains("step 1: no such thing on this host"), "{no}");
+
+    let p = claude.good("propose_changes", plan("backup")).await?;
+    let r = noc
+        .send("GET", "/api/v2/assistants/proposals?waiting=true", None)
+        .await?;
+    let steps = &r.body[0]["steps"];
+    assert_eq!(
+        steps[0]["does"],
+        "Turns monitoring off for \u{201c}Service Nightly backup\u{201d}"
+    );
+    assert_eq!(
+        steps[0]["about"],
+        json!([{"kind": "host", "id": host.to_string(), "name": "core-sw-01"}])
+    );
+    assert_eq!(steps[1]["fields"][0]["after"], 300, "{steps}");
+    assert_eq!(steps[2]["does"], "Turns alerts of a host off");
+    let off = "SELECT array_agg(instance) FROM device_offers WHERE ignored_at IS NOT NULL";
+    let before: Option<Vec<String>> = sqlx::query_scalar(off).fetch_one(state.store.pool()).await?;
+    assert_eq!(before, None);
+
+    let at = format!("/api/v2/assistants/proposals/{}/approve", p["proposal"]);
+    let r = noc.send("POST", &at, None).await?;
+    assert_eq!(r.body["state"], "done", "{}", r.body);
+    let after: Option<Vec<String>> = sqlx::query_scalar(off).fetch_one(state.store.pool()).await?;
+    assert_eq!(after, Some(vec!["backup".to_owned()]), "only this one");
     Ok(())
 }
 
