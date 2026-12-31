@@ -60,9 +60,14 @@ or for everything below a name.
   credential that works there, and only reads.
 - At most 2,000 values in 25 seconds, two at a time for everyone.
 - Each use is in the audit log with what was asked, not with what came back.
-- Where devices keep passwords (SNMP's own communities, users and trap targets,
-  `entLogicalCommunity`, and texts whose name in a MIB says "password" or the like)
-  neither the value nor the rest of the number is shown: a row can be called by one.
+- Where devices keep passwords neither the value nor the rest of the number is shown, to
+  nobody: a row can be called by one. Two things tell: the lists in `sentinel_profiles::format::secret`
+  (SNMP's own communities, users and trap targets, `entLogicalCommunity`, and RADIUS, TACACS+,
+  communities and users of FASTPATH switches such as EdgeSwitch, NETGEAR and Dell), which work
+  without a MIB file, and a text whose name in a MIB says so (`mibs::names_secret`).
+  Neither can be a check, as what a check reads is kept.
+- A password at a place that is on no list and that no MIB file names is shown. Add such a place
+  to the list.
 
 ## Checks out of a MIB
 

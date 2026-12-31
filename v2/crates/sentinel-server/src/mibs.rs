@@ -17,6 +17,31 @@ const LONGEST: Duration = Duration::from_secs(30);
 /// How long it stays in memory after it was last used.
 const IDLE: Duration = Duration::from_secs(600);
 
+/// In the names of values that are passwords.
+const PASSWORDS: [&str; 6] = [
+    "community",
+    "password",
+    "passwd",
+    "passphrase",
+    "secret",
+    "privatekey",
+];
+
+/// Whether the name of a text in a MIB says that it is a password. Makers have
+/// places of their own for them, which only their names tell.
+pub fn names_secret(name: &str) -> bool {
+    let name = name.to_lowercase();
+    // `tacacsServerKey`, `wlanPsk`.
+    name.ends_with("key") || name.ends_with("psk") || PASSWORDS.iter().any(|p| name.contains(p))
+}
+
+/// Whether a text at this number may be a password: devices keep them there,
+/// or its name says so.
+pub fn secret(library: &Mibs, oid: &[u32]) -> bool {
+    let called = |e: sentinel_mibs::Entry| e.base == "OCTET STRING" && names_secret(&e.name);
+    sentinel_profiles::format::secret(oid).is_some() || library.entry_of(oid).is_some_and(called)
+}
+
 /// Reads one at a time: it takes a processor and memory.
 static ONE: Semaphore = Semaphore::const_new(1);
 static NOW: RwLock<Option<Held>> = RwLock::new(None);

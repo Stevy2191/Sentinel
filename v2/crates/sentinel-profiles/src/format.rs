@@ -91,10 +91,45 @@ const SECRET: [&[u32]; 5] = [
     &[1, 3, 6, 1, 2, 1, 47, 1, 2, 1, 1, 4],
 ];
 
+/// Where the software that Broadcom makes for switches (FASTPATH) begins, by
+/// who sells it: Broadcom and Ubiquiti, NETGEAR (two), LVL7, Dell, LANCOM.
+const FASTPATH: [&[u32]; 6] = [
+    &[1, 3, 6, 1, 4, 1, 4413, 1, 1],
+    &[1, 3, 6, 1, 4, 1, 4526, 10],
+    &[1, 3, 6, 1, 4, 1, 4526, 11],
+    &[1, 3, 6, 1, 4, 1, 6132, 1, 1],
+    &[1, 3, 6, 1, 4, 1, 674, 10895, 5000, 2, 6132, 1, 1],
+    &[1, 3, 6, 1, 4, 1, 2356, 16, 1],
+];
+
+/// Where it keeps passwords, below that. Some versions give them to everyone
+/// who may read.
+const FASTPATH_SECRET: [&[u32]; 7] = [
+    // The servers for RADIUS and TACACS+ with their shared secrets.
+    &[8],
+    &[18],
+    // Communities, and those of the receivers of traps.
+    &[1, 2, 6, 2],
+    &[1, 2, 6, 4],
+    // Users: `agentUserPassword`, `agentUserEncryptionPassword` and
+    // `agentIASUserPassword`.
+    &[1, 2, 1, 3, 2, 1, 3],
+    &[1, 2, 1, 3, 2, 1, 8],
+    &[1, 2, 1, 7, 2, 1, 3],
+];
+
 /// The part of an OID below which passwords may be, if it is in one. What
 /// comes after it may be one too: some tables are sorted by them.
-pub fn secret(oid: &[u32]) -> Option<&'static [u32]> {
-    SECRET.into_iter().find(|s| oid.starts_with(s))
+pub fn secret(oid: &[u32]) -> Option<&[u32]> {
+    let own = SECRET.iter().find(|s| oid.starts_with(s)).map(|s| s.len());
+    let long = own.or_else(|| {
+        let (root, below) = FASTPATH
+            .iter()
+            .find_map(|r| Some((r.len(), oid.strip_prefix(*r)?)))?;
+        let at = FASTPATH_SECRET.iter().find(|s| below.starts_with(s))?;
+        Some(root + at.len())
+    })?;
+    oid.get(..long)
 }
 
 /// When a device has this profile: everything given here must fit.

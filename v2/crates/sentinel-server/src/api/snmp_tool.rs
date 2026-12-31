@@ -104,17 +104,6 @@ fn is_text(bytes: &[u8]) -> bool {
     })
 }
 
-/// In the names of values that are passwords.
-const PASSWORDS: [&str; 7] = [
-    "community",
-    "password",
-    "passwd",
-    "passphrase",
-    "secret",
-    "presharedkey",
-    "privatekey",
-];
-
 /// A value as a person wants to see it, and its kind.
 pub(super) fn show(library: &Mibs, oid: &[u32], value: &Value) -> SnmpValue {
     let number = |n: i64| library.show_number(oid, n).unwrap_or_else(|| n.to_string());
@@ -135,14 +124,15 @@ pub(super) fn show(library: &Mibs, oid: &[u32], value: &Value) -> SnmpValue {
     };
     let entry = library.entry_of(oid);
     let secret = sentinel_profiles::format::secret(oid);
-    // Makers have places of their own for them, which only their names tell.
-    let called = |e: &sentinel_mibs::Entry| {
-        let name = e.name.to_lowercase();
-        PASSWORDS.iter().any(|p| name.contains(p))
-    };
+    let called = |e: &sentinel_mibs::Entry| mibs::names_secret(&e.name);
     let hidden = secret.is_some() || matches!(value, Value::Bytes(_)) && entry.as_ref().is_some_and(called);
     // The row can be called by the password.
-    let oid = secret.unwrap_or(oid);
+    let by_secret = |e: &sentinel_mibs::Entry| e.index.iter().any(|i| mibs::names_secret(i));
+    let row = match &entry {
+        Some(e) if by_secret(e) => library.name(oid).row.len(),
+        _ => 0,
+    };
+    let oid = secret.unwrap_or_else(|| &oid[..oid.len() - row]);
     SnmpValue {
         oid: oid.iter().map(ToString::to_string).collect::<Vec<_>>().join("."),
         name: library.name(oid).to_string(),
@@ -347,6 +337,17 @@ mod tests {
             let (value, ..) = shown(at, Value::Bytes(b"public@10".to_vec()));
             assert!(!value.contains("public"), "{value}");
         }
+        // Nor the shared secrets of a switch, which no MIB here names.
+        for at in [
+            "4413.1.1.8.1.7.1.8.1",
+            "4526.11.18.1.2.1.4.1",
+            "4413.1.1.1.2.6.2.1.2.1",
+        ] {
+            let (value, ..) = shown(&format!("1.3.6.1.4.1.{at}"), Value::Bytes(b"example".to_vec()));
+            assert!(value.contains("hidden"), "{at}: {value}");
+        }
+        let (value, ..) = shown("1.3.6.1.4.1.4413.1.1.1.1.1.3.0", Value::Bytes(b"ES-48".to_vec()));
+        assert_eq!(value, "ES-48");
         // Nor what a row of such a table is called: "A" is 65.
         let at = "1.3.6.1.6.3.18.1.1.1.2.65".parse::<Oid>().expect("an OID");
         let s = show(&library, at.arcs(), &Value::Int(4));
@@ -355,5 +356,53 @@ mod tests {
             ("1.3.6.1.6.3.18", true)
         );
         assert!(!s.name.contains("65"), "{}", s.name);
+    }
+
+    const DOOR: &str = r#"EXAMPLE-DOOR-MIB DEFINITIONS ::= BEGIN
+IMPORTS OBJECT-TYPE, Integer32, enterprises FROM SNMPv2-SMI
+        DisplayString FROM SNMPv2-TC;
+exDoor OBJECT IDENTIFIER ::= { enterprises 32473 8 }
+exDoorServerKey OBJECT-TYPE
+    SYNTAX DisplayString MAX-ACCESS read-only STATUS current
+    DESCRIPTION "A password." ::= { exDoor 1 }
+exDoorKeyLength OBJECT-TYPE
+    SYNTAX Integer32 MAX-ACCESS read-only STATUS current
+    DESCRIPTION "How long that is." ::= { exDoor 2 }
+exDoorTable OBJECT-TYPE
+    SYNTAX SEQUENCE OF ExDoorEntry MAX-ACCESS not-accessible STATUS current
+    DESCRIPTION "By password." ::= { exDoor 3 }
+exDoorEntry OBJECT-TYPE
+    SYNTAX ExDoorEntry MAX-ACCESS not-accessible STATUS current
+    DESCRIPTION "One." INDEX { exDoorSecret } ::= { exDoorTable 1 }
+ExDoorEntry ::= SEQUENCE { exDoorSecret DisplayString, exDoorState Integer32 }
+exDoorSecret OBJECT-TYPE
+    SYNTAX DisplayString MAX-ACCESS not-accessible STATUS current
+    DESCRIPTION "A password." ::= { exDoorEntry 1 }
+exDoorState OBJECT-TYPE
+    SYNTAX Integer32 MAX-ACCESS read-only STATUS current
+    DESCRIPTION "How it is." ::= { exDoorEntry 2 }
+END
+"#;
+
+    #[test]
+    fn a_mib_can_name_a_password() {
+        let door = sentinel_mibs::Text {
+            file: "door.mib".to_owned(),
+            modules: vec!["EXAMPLE-DOOR-MIB".to_owned()],
+            text: DOOR.into(),
+        };
+        let library = Mibs::read(&[door]).expect("reads");
+        let at = |below: &[u32]| [&[1, 3, 6, 1, 4, 1, 32473, 8], below].concat();
+        let key = show(&library, &at(&[1, 0]), &Value::Bytes(b"example".to_vec()));
+        assert!(key.value.contains("hidden"), "{key:?}");
+        assert!(mibs::secret(&library, &at(&[1, 0])));
+        assert_eq!(show(&library, &at(&[2, 0]), &Value::Int(7)).value, "7");
+        assert!(!mibs::secret(&library, &at(&[2, 0])));
+        // The row is called "AB", which is the password.
+        let row = show(&library, &at(&[3, 1, 2, 2, 65, 66]), &Value::Int(1));
+        assert_eq!(
+            (row.value.as_str(), row.oid.as_str()),
+            ("1", "1.3.6.1.4.1.32473.8.3.1.2")
+        );
     }
 }
