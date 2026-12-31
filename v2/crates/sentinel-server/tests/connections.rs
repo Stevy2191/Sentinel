@@ -5,11 +5,14 @@ use std::time::Duration;
 
 use anyhow::Result;
 use sentinel_server::api::connected;
+use sentinel_server::connections::parents;
 use sentinel_server::devices::ports;
 use sentinel_server::devices::tables::{self, Ask};
 use sentinel_server::maps::{View, World};
 use sentinel_simdevice::{Access, Cell, Device, Serving, Value, serve};
 use sentinel_snmp::{Login, Oid, Snmp};
+use sentinel_store::audit::{Actor, Origin};
+use sentinel_store::found_parents;
 use sentinel_store::hosts::{self, HostFields};
 use sentinel_store::interfaces::{Kind, Seen};
 use sentinel_store::links_between;
@@ -540,6 +543,77 @@ async fn sentinel_finds_where_it_is() -> Result<()> {
     let mut conn = db.store.pool().acquire().await?;
     sentinel_store::found_parents::set_place(&mut conn, core, "person").await?;
     assert_eq!(find().await?, Some((core, "person".to_owned())));
+    drop(conn);
+    Ok(db.drop_db().await?)
+}
+
+#[tokio::test]
+async fn an_accepted_parent_stays_when_a_mac_table_points_elsewhere() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let core = host(&db, "core-sw-01", "10.20.0.1").await?;
+    let one = host(&db, "sw-01", "10.20.0.2").await?;
+    let two = host(&db, "sw-02", "10.20.0.3").await?;
+    let ups = host(&db, "ups-01", "10.20.0.9").await?;
+    let (c, a, b) = (
+        with_ports(&db, core, 4).await?,
+        with_ports(&db, one, 4).await?,
+        with_ports(&db, two, 4).await?,
+    );
+    let mut conn = db.store.pool().acquire().await?;
+    found_parents::set_place(&mut conn, core, "person").await?;
+    hears(&db, core, &[(c[0], one, Some(a[3])), (c[1], two, Some(b[3]))], T0).await?;
+    hears(&db, one, &[(a[3], core, Some(c[0]))], T0).await?;
+    hears(&db, two, &[(b[3], core, Some(c[1]))], T0).await?;
+    let mac = "02:00:00:00:00:09".to_owned();
+    let mut tx = db.store.pool().begin().await?;
+    let arp = HasAddress {
+        interface_id: Some(c[2]),
+        address: "10.20.0.9".parse()?,
+        mac: mac.clone(),
+    };
+    stations::sync_arp(&mut tx, core, &[arp], true, T0).await?;
+    tx.commit().await?;
+
+    // What the UPS is reached through after a round, and what waits.
+    let round = async |at: i64| -> Result<(Vec<i64>, Vec<i64>)> {
+        links(&db, at).await?;
+        parents::work_out(&db.store, None, at).await?;
+        let mut conn = db.store.pool().acquire().await?;
+        let of = |all: Vec<found_parents::Pair>| -> Vec<i64> {
+            let mine = all.into_iter().filter(|p| p.host_id == ups);
+            mine.map(|p| p.parent_id).collect()
+        };
+        Ok((
+            of(found_parents::all(&mut conn).await?),
+            of(found_parents::proposed(&mut conn).await?),
+        ))
+    };
+    let yes = async |parent: i64| {
+        let (who, from) = (Actor::system("test"), Origin::default());
+        parents::answer(&db.store, &[(ups, parent)], true, &who, &from).await
+    };
+    has(&db, one, &[(a[1], mac.clone())], T0).await?;
+    assert_eq!(round(T0 + 60).await?, (vec![], vec![one]));
+    assert_eq!(yes(one).await?, 1);
+    assert_eq!(round(T0 + 120).await?, (vec![one], vec![]));
+
+    // Only the other switch has it for a while, and then this one again.
+    let hour = T0 + 3_600;
+    has(&db, one, &[], hour).await?;
+    has(&db, two, &[(b[1], mac.clone())], hour + 1_200).await?;
+    assert_eq!(round(hour + 1_260).await?, (vec![one], vec![two]));
+    has(&db, two, &[], hour + 1_500).await?;
+    has(&db, one, &[(a[1], mac.clone())], hour + 3_000).await?;
+    assert_eq!(round(hour + 3_060).await?, (vec![one], vec![]));
+
+    // It did move, says a person: the new one takes the place of the old.
+    has(&db, one, &[], hour + 3_300).await?;
+    has(&db, two, &[(b[1], mac)], hour + 6_000).await?;
+    assert_eq!(round(hour + 6_060).await?, (vec![one], vec![two]));
+    assert_eq!(yes(two).await?, 1);
+    assert_eq!(round(hour + 6_120).await?, (vec![two], vec![]));
     drop(conn);
     Ok(db.drop_db().await?)
 }

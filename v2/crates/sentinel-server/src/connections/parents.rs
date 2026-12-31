@@ -179,14 +179,45 @@ pub struct Plan {
     pub unpropose: Vec<(i64, i64)>,
 }
 
+/// Whether the links say that `host` is reached through `other`.
+fn through(above: &BTreeMap<i64, Above>, host: i64, other: i64) -> bool {
+    let mut seen = BTreeSet::from([host]);
+    let mut next = vec![host];
+    while let Some(h) = next.pop() {
+        for p in above.get(&h).into_iter().flat_map(|a| &a.parents) {
+            if *p == other {
+                return true;
+            }
+            if seen.insert(*p) {
+                next.push(*p);
+            }
+        }
+    }
+    false
+}
+
+/// The parents of a host that were found by links which say something else
+/// now: they make room for the one that a person takes.
+fn outdated(above: &BTreeMap<i64, Above>, kept: &[Pair], host: i64) -> Vec<i64> {
+    let Some(a) = above.get(&host) else {
+        return Vec::new();
+    };
+    kept.iter()
+        .filter(|p| p.host_id == host && p.source == "links" && !a.parents.contains(&p.parent_id))
+        .map(|p| p.parent_id)
+        .collect()
+}
+
 /// Decides what to do with the parents.
 pub fn plan(above: &BTreeMap<i64, Above>, links: &[Link], now: &Now) -> Plan {
     let mut out = Plan::default();
-    let linked: HashSet<(i64, i64)> = links
-        .iter()
-        .filter(|l| !l.hidden)
-        .flat_map(|l| [(l.a.host_id, l.b.host_id), (l.b.host_id, l.a.host_id)])
-        .collect();
+    let between = |hidden: bool| -> HashSet<(i64, i64)> {
+        let those = links.iter().filter(|l| l.hidden == hidden);
+        those
+            .flat_map(|l| [(l.a.host_id, l.b.host_id), (l.b.host_id, l.a.host_id)])
+            .collect()
+    };
+    let (linked, hidden) = (between(false), between(true));
     let mut kept: BTreeMap<i64, Vec<&Pair>> = BTreeMap::new();
     for p in &now.kept {
         kept.entry(p.host_id).or_default().push(p);
@@ -201,13 +232,19 @@ pub fn plan(above: &BTreeMap<i64, Above>, links: &[Link], now: &Now) -> Plan {
     };
 
     // What was found and is not so any more. Without any way to the host that
-    // is known, its link has to be gone.
+    // is known, its link has to be gone. A guess that points elsewhere, maybe
+    // for a minute, takes nothing away: the other one is proposed, and this
+    // one goes when a person takes that (`outdated`).
     for p in now.kept.iter().filter(|p| p.source == "links" && !own(p.host_id)) {
         let still = match above.get(&p.host_id) {
-            Some(a) => a.parents.contains(&p.parent_id),
+            Some(a) => {
+                let pair = (p.host_id, p.parent_id);
+                let no = hidden.contains(&pair) && !linked.contains(&pair);
+                a.parents.contains(&p.parent_id) || !(a.sure || no)
+            }
             None => linked.contains(&(p.host_id, p.parent_id)),
         };
-        if !still {
+        if !still || through(above, p.parent_id, p.host_id) {
             out.remove.push((p.host_id, p.parent_id));
         }
     }
@@ -392,6 +429,11 @@ pub async fn answer(
     let mut tx = s.pool().begin().await?;
     host_parents::lock(&mut tx).await?;
     let waiting = store::proposed(&mut tx).await?;
+    let kept = store::all(&mut tx).await?;
+    let place = store::place(&mut tx).await?.map(|p| p.host_id);
+    let from = From::read(&mut tx, place).await?;
+    let passing = store::passing_on(&mut tx).await?;
+    let above = above(&links_between::list(&mut tx).await?, &from, &passing);
     let mut before: BTreeMap<i64, Vec<String>> = BTreeMap::new();
     let mut n = 0;
     for p in waiting
@@ -409,6 +451,12 @@ pub async fn answer(
         }
         if !host_parents::is_behind(&mut tx, p.parent_id, p.host_id).await? {
             store::add(&mut tx, p).await?;
+            // Only for one that the links tell of: a traced way knows less.
+            if p.source == "links" {
+                for old in outdated(&above, &kept, p.host_id) {
+                    host_parents::remove(&mut tx, p.host_id, old).await?;
+                }
+            }
         }
     }
     record(&mut tx, before.into_iter().collect(), actor, origin).await?;
@@ -712,7 +760,7 @@ mod tests {
 
     #[test]
     fn a_host_that_moves_takes_its_parent_along() {
-        let links = [link(1, 2, BothEnds), link(1, 3, BothEnds), link(3, 5, WorkedOut)];
+        let links = [link(1, 2, BothEnds), link(1, 3, BothEnds), link(3, 5, BothEnds)];
         let passing = BTreeSet::from([1, 2, 3]);
         let mut now = Now {
             kept: vec![pair(2, 1, "links"), pair(3, 1, "links"), pair(5, 2, "links")],
@@ -720,7 +768,7 @@ mod tests {
         };
         let p = plan(&above(&links, &at(1), &passing), &links, &now);
         assert_eq!(p.remove, [(5, 2)]);
-        assert_eq!(p.propose, [pair(5, 3, "links")]);
+        assert_eq!(p.add, [pair(5, 3, "links")]);
         // Its link has faded, so no way to it is known: its parent stays for
         // as long as the link is remembered.
         let mut faded = link(2, 5, OneEnd);
@@ -738,6 +786,43 @@ mod tests {
         now.kept[1].source = "traceroute".to_owned();
         let p = plan(&above(&links, &at(1), &passing), &links, &now);
         assert_eq!((p.add, p.remove), (vec![pair(3, 1, "links")], vec![(3, 1)]));
+    }
+
+    #[test]
+    fn a_guess_takes_no_parent_away() {
+        // 5 was accepted behind 2. A MAC table points to 3 for a moment.
+        let mut links = vec![link(1, 2, BothEnds), link(1, 3, BothEnds), link(3, 5, WorkedOut)];
+        let passing = BTreeSet::from([1, 2, 3, 5]);
+        let mut now = Now {
+            kept: vec![pair(2, 1, "links"), pair(3, 1, "links"), pair(5, 2, "links")],
+            ..Now::default()
+        };
+        let a = above(&links, &at(1), &passing);
+        let p = plan(&a, &links, &now);
+        assert_eq!((&p.add, &p.remove), (&vec![], &vec![]));
+        assert_eq!(p.propose, [pair(5, 3, "links")]);
+        // Whoever takes that one means it instead of the old one.
+        assert_eq!(outdated(&a, &now.kept, 5), [2]);
+        assert!(outdated(&a, &now.kept, 3).is_empty());
+        // It points back: nothing is left of it.
+        now.proposed = p.propose;
+        links[2] = link(2, 5, WorkedOut);
+        let p = plan(&above(&links, &at(1), &passing), &links, &now);
+        assert_eq!((p.add, p.remove, p.propose), (vec![], vec![], vec![]));
+        assert_eq!(p.unpropose, [(5, 3)]);
+        now.proposed.clear();
+        // A person hid the link to 2.
+        links[2].hidden = true;
+        links.push(link(3, 5, WorkedOut));
+        let p = plan(&above(&links, &at(1), &passing), &links, &now);
+        assert_eq!(p.remove, [(5, 2)]);
+        // Seen from the other end, 2 is behind 5: it cannot be its parent too.
+        let turned = [link(2, 5, WorkedOut)];
+        let p = plan(&above(&turned, &at(5), &passing), &turned, &now);
+        assert!(p.remove.contains(&(5, 2)));
+        let turned = [link(1, 5, WorkedOut), link(2, 5, WorkedOut)];
+        let p = plan(&above(&turned, &at(1), &passing), &turned, &now);
+        assert!(p.remove.contains(&(5, 2)));
     }
 
     #[test]
