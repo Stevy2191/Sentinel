@@ -77,6 +77,14 @@ in the list; it is on the Neighbors tab.
 - **`links_between::changed`** goes up when a link comes, goes or is another one,
   not when it was only seen again.
 
+- **CDP can come from further away.** A switch that does not speak CDP floods it like any
+  other frame, so two switches behind it hear each other as if they shared a cable. A port on
+  which three or more devices are heard over CDP (`CROWD`) leads to such a switch
+  (`Known::crowded`): what it hears over CDP makes no link. LLDP is never passed on like that.
+  When nothing else connects the two, the reports are used after all, as better than nothing.
+- **What only one end says over CDP gives way** (`Link::gives_way`) to a cable that a person
+  draws, as a link that was worked out does.
+
 ### Not seen any more
 
 After 24 hours it is `faded`, after 7 days gone, counted from when nobody spoke of
@@ -94,6 +102,8 @@ ports, or for two addresses, says nothing. It is linked to the port with the few
 none at all when:
 
 - two ports have as few,
+- the best port is one of an access point (by the Role tag `wireless_ap`): stations of its
+  Wi-Fi are there, and nothing hangs on its cable. The next best switch is taken,
 - that port already leads to something: another link, or a switch, access point or
   router that is not one of our hosts. A server or a phone that speaks does not count:
   virtual servers are on the port of theirs,

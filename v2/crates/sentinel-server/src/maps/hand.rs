@@ -132,7 +132,7 @@ impl World {
         self.hand = changes;
     }
 
-    /// Links that were only worked out go when a person draws a cable between
+    /// Links that are not certain go when a person draws a cable between
     /// the same two devices, or on one of their ports. Until it is saved, the
     /// cable gets its ports from here.
     pub fn give_way(&mut self, cables: &[Drawn]) {
@@ -143,7 +143,7 @@ impl World {
             }
         }
         self.links
-            .retain(|l| l.basis != Basis::WorkedOut || !cables.iter().any(|d| d.replaces(l)));
+            .retain(|l| !l.gives_way() || !cables.iter().any(|d| d.replaces(l)));
     }
 
     /// Links that somebody gave a name, and those between devices that route:

@@ -196,7 +196,8 @@ the layout needs.
 - **`revision`** goes up with every save. It is compared inside the
   transaction that saves, so two people can never save on top of each other.
 - **A drawn cable** is a row in `links` with the source `person`, and so on every
-  map. Links that were only worked out for its two devices or its ports go
+  map. Links that were only worked out, or that only one end told over CDP, go when they are
+  between its two devices or on its ports
   (`Drawn::replaces`, `draw_cable`); a port of any other link is taken. Any other drawn link is only in the list; its id on the map is the
   change's id plus `LINE`. The state of its service gives its color.
 - **Hidden** hosts and links are left out before the layout, so nothing hangs in
