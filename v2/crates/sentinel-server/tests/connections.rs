@@ -523,6 +523,125 @@ async fn a_neighbor_is_known_by_the_address_a_router_has_for_it() -> Result<()> 
     Ok(db.drop_db().await?)
 }
 
+/// Two access points of one model have the same MAC address on their scanning
+/// radio, and call that their chassis. Only one of them is a host.
+#[tokio::test]
+async fn an_access_point_is_not_taken_for_another_one() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    const SHARED: &str = "02:00:00:00:00:0f";
+    // At HQ, where Sentinel is, and at the Annex, which no link leads to.
+    let core = host(&db, "core-sw-01", "10.20.0.1").await?;
+    let ap = host(&db, "hq-ap-01", "10.20.0.20").await?;
+    let fw = host(&db, "annex-fw-01", "10.30.0.1").await?;
+    let sw = host(&db, "annex-sw-01", "10.30.0.2").await?;
+    let (c, f, s) = (
+        with_ports(&db, core, 2).await?,
+        with_ports(&db, fw, 2).await?,
+        with_ports(&db, sw, 4).await?,
+    );
+    let port = |n: i64, name: &str, mac: &str| Seen {
+        key: name.to_owned(),
+        name: name.to_owned(),
+        mac: Some(mac.to_owned()),
+        if_index: n,
+        admin_status: "up".to_owned(),
+        oper_status: "up".to_owned(),
+        kind: if n == 1 { Kind::Physical } else { Kind::Virtual },
+        ..Seen::default()
+    };
+    let own = "02:00:00:00:00:01";
+    let all = vec![
+        port(1, "eth0", own),
+        port(2, "wifi2", SHARED),
+        port(3, "wips0", SHARED),
+    ];
+    let mut tx = db.store.pool().begin().await?;
+    ports::sync(&mut tx, ap, all, true, T0).await?;
+    found_parents::set_place(&mut tx, core, "person").await?;
+    tx.commit().await?;
+
+    let known = Heard {
+        interface_id: Some(c[0]),
+        protocol: "lldp".to_owned(),
+        key: SHARED.to_owned(),
+        name: "hq-ap-01".to_owned(),
+        port: own.to_owned(),
+        port_label: "eth0".to_owned(),
+        address: Some("10.20.0.20".to_owned()),
+        kind: "access_point".to_owned(),
+        ..Heard::default()
+    };
+    let other = Heard {
+        interface_id: Some(s[2]),
+        name: "annex-ap-01".to_owned(),
+        port: "02:00:00:00:00:02".to_owned(),
+        address: Some("10.30.0.20".to_owned()),
+        ..known.clone()
+    };
+    let who = async |by: i64, heard: &Heard| -> Result<Option<i64>> {
+        let mut conn = db.store.pool().acquire().await?;
+        let [chassis, macs, addresses, names] = find::clues(std::slice::from_ref(heard));
+        let ours = neighbors::candidates(&mut conn, by, &chassis, &macs, &addresses, &names, T0).await?;
+        Ok(find::host_of(heard, &ours))
+    };
+    let waiting = async || -> Result<Vec<(i64, i64)>> {
+        let mut conn = db.store.pool().acquire().await?;
+        let all = found_parents::proposed(&mut conn).await?.into_iter();
+        Ok(all.map(|p| (p.host_id, p.parent_id)).collect())
+    };
+    // The switch and the firewall of the Annex hear each other.
+    let annex = async |ap: Heard, at: i64| -> Result<()> {
+        hears(&db, fw, &[(f[0], sw, Some(s[0]))], at).await?;
+        let up = Heard {
+            interface_id: Some(s[0]),
+            protocol: "lldp".to_owned(),
+            key: "fw".to_owned(),
+            kind: "router".to_owned(),
+            peer_id: Some(fw),
+            peer_port_id: Some(f[0]),
+            ..Heard::default()
+        };
+        let mut tx = db.store.pool().begin().await?;
+        neighbors::sync(&mut tx, sw, &[up, ap], true, at).await?;
+        tx.commit().await?;
+        Ok(())
+    };
+
+    // As it was before: the Annex hangs on an access point at HQ.
+    hears(&db, core, &[(c[0], ap, None)], T0).await?;
+    let taken = Heard {
+        peer_id: Some(ap),
+        ..other.clone()
+    };
+    annex(taken, T0).await?;
+    let site = format!("{fw} 0/1 - {sw} 0/1 both_ends");
+    let hq = format!("{core} 0/1 - {ap} ? one_end");
+    let wrong = format!("{ap} ? - {sw} 0/3 one_end");
+    assert_eq!(links(&db, T0).await?.0, [hq.clone(), wrong.clone(), site.clone()]);
+    parents::work_out(&db.store, None, T0).await?;
+    assert_eq!(waiting().await?, [(ap, core), (fw, sw), (sw, ap)]);
+
+    // It has its own port, name and address, so it is another one.
+    assert_eq!(who(core, &known).await?, Some(ap));
+    assert_eq!(who(sw, &other).await?, None);
+    // The link and what waited because of it go at once, and the firewall
+    // is not behind its own switch.
+    annex(other, T0 + 300).await?;
+    let mut conn = db.store.pool().acquire().await?;
+    find::recognize(&mut conn, ap).await?;
+    drop(conn);
+    hears(&db, core, &[(c[0], ap, None)], T0 + 300).await?;
+    assert_eq!(
+        links(&db, T0 + 300).await?.0,
+        [hq, format!("{wrong} faded"), site]
+    );
+    parents::work_out(&db.store, None, T0 + 300).await?;
+    assert_eq!(waiting().await?, [(ap, core)]);
+    Ok(db.drop_db().await?)
+}
+
 #[tokio::test]
 async fn a_hidden_link_stays_hidden() -> Result<()> {
     let Some(db) = TestDb::migrated().await? else {

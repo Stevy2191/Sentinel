@@ -459,6 +459,32 @@ fn unseen(l: &Link, k: &Known, at: i64) -> Option<Link> {
     (at - since < GONE).then_some(n)
 }
 
+/// One device said so of its neighbor, and says now that the neighbor on that
+/// port is none of our hosts: it was taken for the wrong one, or another
+/// device is there.
+fn mistaken(l: &Link, k: &Known) -> bool {
+    let of = |p: Option<i64>| {
+        let on = k.said.iter().filter(move |s| p.is_some() && s.port_id == p);
+        let mut on = on.filter(|s| !k.unreadable.contains(&s.host_id)).peekable();
+        on.peek().is_some() && on.all(|s| s.peer_id.is_none())
+    };
+    !l.by_person
+        && l.basis == Basis::OneEnd
+        && !only_cdp(l.sources.iter())
+        && (of(l.a.port_id) || of(l.b.port_id))
+}
+
+/// A kept link that was a mistake: nothing goes by it any more, but it is
+/// remembered for as long as others that are not seen.
+fn doubted(l: &Link, at: i64) -> Option<Link> {
+    let since = l.unseen_since.unwrap_or(at);
+    (at - since < GONE).then(|| Link {
+        unseen_since: Some(since),
+        faded: true,
+        ..l.clone()
+    })
+}
+
 /// In which of these each port is.
 fn in_use(cables: &[Cable]) -> HashMap<i64, usize> {
     let of = |(i, c): (usize, &Cable)| [c.ports.0, c.ports.1].into_iter().flatten().map(move |p| (p, i));
@@ -522,6 +548,7 @@ pub fn work_out(kept: &[Link], k: &Known, at: i64) -> Change {
     let mut now = fresh(&said, &pairs, &k.bundles);
     let mut open: Vec<Link> = Vec::new();
     let mut heard_through: Vec<Link> = Vec::new();
+    let mut doubts: Vec<Link> = Vec::new();
     for (i, l) in kept.iter().enumerate() {
         let quiet = k.unreadable.contains(&l.a.host_id) || k.unreadable.contains(&l.b.host_id);
         let elsewhere = [l.a.port_id, l.b.port_id]
@@ -540,6 +567,11 @@ pub fn work_out(kept: &[Link], k: &Known, at: i64) -> Change {
         } else if elsewhere && !l.by_person {
             // Its port is in use for something else: that cable was moved.
             gone.push(l.id);
+        } else if mistaken(l, k) {
+            match doubted(l, at) {
+                Some(n) => doubts.push(n),
+                None => gone.push(l.id),
+            }
         } else if l.by_person || (quiet && l.basis != Basis::WorkedOut) {
             now.extend(unseen(l, k, at));
         } else {
@@ -580,6 +612,7 @@ pub fn work_out(kept: &[Link], k: &Known, at: i64) -> Change {
         }
     }
 
+    now.extend(doubts);
     let before: HashMap<i64, &Link> = kept.iter().map(|l| (l.id, l)).collect();
     now.retain(|l| before.get(&l.id).is_none_or(|b| *b != l));
     Change { save: now, gone }
@@ -770,6 +803,33 @@ mod tests {
         assert_eq!(show(&kept), ["105-201 one_end"]);
         let kept = after(&kept, &none, T + 1001 * HOUR);
         assert_eq!(show(&after(&kept, &none, T + 1002 * HOUR)), ["105-201 one_end"]);
+    }
+
+    #[test]
+    fn a_link_to_the_wrong_host_fades_at_once() {
+        let kept = after(&[], &heard(vec![said(105, 2, Some(201))]), T);
+        // The one on that port is none of ours. Nor does it matter that 2 is
+        // down.
+        let stranger = Said {
+            peer_id: None,
+            ..said(105, 2, None)
+        };
+        let mut k = heard(vec![stranger]);
+        k.unreadable = HashSet::from([2]);
+        let faded = after(&kept, &k, T + HOUR);
+        assert_eq!(show(&faded), ["105-201 one_end faded"]);
+        assert!(after(&faded, &k, T + (7 * 24 + 1) * HOUR).is_empty());
+        // It is that one after all.
+        let again = after(&faded, &heard(vec![said(105, 2, Some(201))]), T + 2 * HOUR);
+        assert_eq!(show(&again), ["105-201 one_end"]);
+        // What a device said that cannot be asked now takes nothing away, and
+        // nor does it from what a person drew.
+        k.unreadable = HashSet::from([1]);
+        assert_eq!(show(&after(&kept, &k, T + HOUR)), ["105-201 one_end"]);
+        let mut drawn = kept;
+        drawn[0].by_person = true;
+        k.unreadable.clear();
+        assert_eq!(show(&after(&drawn, &k, T + HOUR)), ["105-201 person"]);
     }
 
     #[test]
