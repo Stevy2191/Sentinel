@@ -574,6 +574,16 @@ async fn a_credential_is_tried_on_a_device() -> Result<()> {
     assert_eq!(logged.len(), 4);
     assert!(logged.iter().all(|(_, d)| !d.contains("site-ro")));
 
+    // Accepted, but with nothing to read, is not good enough.
+    sim.device.change(|tree| tree.clear());
+    let r = c.ok("POST", TEST, Some(saved.clone())).await?;
+    assert_eq!(r["ok"], false);
+    let said = r["message"].as_str().unwrap_or_default();
+    assert!(
+        said.starts_with("The device answers, but gives no data."),
+        "{said}"
+    );
+
     // It is not for everyone.
     sqlx::query("UPDATE user_roles SET role_id = (SELECT id FROM roles WHERE name = 'Viewer')")
         .execute(db.store.pool())
@@ -648,10 +658,23 @@ async fn a_device_says_what_it_is_before_it_is_added() -> Result<()> {
     let r = c.ok("POST", DETECT, look(hq, &made[..1])).await?;
     assert_eq!((&r["ok"], &r["profile"]), (&json!(false), &Value::Null));
     assert!(r["message"].as_str().is_some_and(|m| m.starts_with("No answer.")));
+    assert_eq!(r["answered"], false);
     let logged: i64 = sqlx::query_scalar("SELECT count(*) FROM audit_log WHERE action = 'credential.detect'")
         .fetch_one(db.store.pool())
         .await?;
     assert_eq!(logged, 2);
+    // It takes the credential and gives nothing: no green check for that.
+    let mut all = Default::default();
+    sim.device.change(|tree| all = std::mem::take(tree));
+    let r = c.ok("POST", DETECT, look(hq, &made)).await?;
+    assert_eq!((&r["ok"], &r["answered"]), (&json!(false), &json!(true)), "{r:#}");
+    assert_eq!((&r["credential"], &r["offers"]), (&Value::Null, &json!([])));
+    let said = r["message"].as_str().unwrap_or_default();
+    assert!(
+        said.starts_with("The device answers, but gives no data."),
+        "{said}"
+    );
+    sim.device.change(|tree| *tree = all);
     // Where cloud servers keep their secrets, and other places without devices.
     for (path, extra) in [
         (DETECT, json!({"port": 161})),

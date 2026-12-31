@@ -142,6 +142,7 @@ const factsOf = (f: Found): Array<[string, string | null]> => [
   ['Also at', f.addresses.join(', ')],
   ['Serial number', f.facts.serial],
   ['Location', f.facts.location],
+  ['SNMP', f.snmp],
   ['Web page', f.web],
   ['SSH', f.ssh],
   ['Credential', f.credential?.name ?? null],

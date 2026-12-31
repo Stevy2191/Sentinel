@@ -242,6 +242,9 @@ pub struct Looked {
     pub profile: Option<ProfileName>,
     /// What it says of itself over SNMP.
     pub facts: DeviceFacts,
+    /// Why it could not be read over SNMP, when it answers but gives no
+    /// data.
+    pub snmp: Option<String>,
     /// The title of its web page.
     pub web: Option<String>,
     /// The credential it accepts.
@@ -261,6 +264,7 @@ fn nothing(result: &str, message: String, address: Option<String>) -> Looked {
         kind: "device".to_owned(),
         profile: None,
         facts: BTreeMap::new().into(),
+        snmp: None,
         web: None,
         credential: None,
         checks: Vec::new(),
@@ -364,6 +368,7 @@ pub async fn look(
         return Ok(Json(nothing("silent", why, Some(to))));
     };
     let web = f.facts.remove("web");
+    let snmp = f.facts.remove("snmp");
     f.facts.retain(|k, _| k != "ssh" && k != "description");
     let named = Some(name_of(&f)).filter(|n| *n != to);
     let ports = f.via.iter().any(|v| v == "ports");
@@ -377,6 +382,7 @@ pub async fn look(
         kind: f.kind,
         profile: f.profile.map(ProfileName::of),
         facts: f.facts.into(),
+        snmp,
         web,
         credential: logins.into_iter().find(|c| Some(c.id) == f.credential_id),
         checks: serde_json::from_value(f.checks).unwrap_or_default(),

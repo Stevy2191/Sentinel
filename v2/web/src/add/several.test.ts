@@ -2,7 +2,7 @@ import { expect, test } from 'vitest'
 import { groupChecks, groupsOf, nameOf, rowsOf, toHost, twice, withSort, type Line, type Looked, type Row } from './several'
 
 const line = (n: number, more: Partial<Line> = {}): Line => ({ line: n, name: null, address: `10.20.0.${n}`, dns_name: null, folder: null, labels: {}, host: null, error: null, ...more })
-const seen = (more: Partial<Looked> = {}): Looked => ({ result: 'found', message: '', address: null, name: null, kind: 'device', profile: null, facts: {} as Looked['facts'], web: null, credential: null, checks: [{ name: 'Ping', kind: 'icmp', params: {} }], check_port: null, ...more })
+const seen = (more: Partial<Looked> = {}): Looked => ({ result: 'found', message: '', address: null, name: null, kind: 'device', profile: null, facts: {} as Looked['facts'], snmp: null, web: null, credential: null, checks: [{ name: 'Ping', kind: 'icmp', params: {} }], check_port: null, ...more })
 const temperature = (n: number) => ({ name: `Temperature: ${n}`, kind: 'snmp', params: { part: 'health', metric: 'temperature', instance: String(n) } })
 const cisco = seen({ kind: 'network', profile: { id: 'cisco', name: 'Cisco IOS' }, credential: { id: 4, name: 'ro' }, checks: [...seen().checks, temperature(1), temperature(2)] })
 
@@ -17,6 +17,8 @@ test('what is alike is one group, and what does not go in is in none', () => {
     ['Cisco IOS', [2, 3]],
     ['No answer over SNMP', [1]],
   ])
+  const empty = rows().map((r) => (r.line === 1 ? { ...r, seen: seen({ snmp: 'It gives no data.' }) } : r))
+  expect(groupsOf(empty).map((g) => g.title)).toEqual(['Cisco IOS', 'No data over SNMP'])
   const anyway = rows().map((r) => (r.line === 6 ? { ...r, anyway: true } : r))
   expect(groupsOf(anyway).at(-1)?.title).toBe('Did not answer')
   expect(toHost(anyway[5] as Row, 1).services.map((s) => s.name)).toEqual(['Ping'])

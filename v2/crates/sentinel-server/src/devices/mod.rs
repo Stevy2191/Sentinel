@@ -1185,7 +1185,7 @@ fn judge(
         let (state, output) = match (&got, wants(&c.params)) {
             (Err(_), _) => {
                 there = None;
-                unknown("Not known: the device does not answer over SNMP.")
+                unknown("Not known: the device cannot be read over SNMP.")
             }
             (Ok(_), None) if part(&c.params) == RESTART => uptime::judge(read.up, at),
             (Ok(_), None) if part(&c.params) == PORT => match read.ports {

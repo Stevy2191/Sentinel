@@ -34,6 +34,8 @@ export interface Offer {
 /** What `/devices/detect` found. */
 export interface Detected {
   ok: boolean
+  /** It spoke SNMP, whatever it said. */
+  answered: boolean
   message: string
   address: string
   credential: Named<number> | null

@@ -1066,7 +1066,7 @@ async fn one_device_that_a_person_asks_about() -> Result<()> {
         .as_i64()
         .unwrap_or_default();
     let mut net = Net::default();
-    net.device(1, UPS, "ro").await?;
+    let device = net.device(1, UPS, "ro").await?;
     // It answers over SNMP and to nothing else.
     net.made.pings.clear();
     let task = Task {
@@ -1079,6 +1079,13 @@ async fn one_device_that_a_person_asks_about() -> Result<()> {
     assert_eq!((ups.kind.as_str(), ups.via), ("ups", vec!["snmp".to_owned()]));
     assert_eq!(scanner.one(ip(1), 1, &[], &task).await?, None);
     assert_eq!(scanner.one(ip(2), 1, &[ro], &task).await?, None);
+    // With nothing to read it is there still, and it says why.
+    device.quirks(|q| q.refuse.clear());
+    device.change(|tree| tree.clear());
+    let bare = scanner.one(ip(1), 1, &[ro], &task).await?.expect("something");
+    assert_eq!((bare.credential_id, bare.profile), (None, None));
+    assert_eq!((bare.services, bare.checks), (Vec::new(), json!([])));
+    assert!(bare.facts["snmp"].starts_with("The device answers, but gives no data."));
     Ok(())
 }
 

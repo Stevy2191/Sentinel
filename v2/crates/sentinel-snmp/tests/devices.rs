@@ -294,6 +294,76 @@ async fn a_device_that_refuses_everything_is_there() -> Result<()> {
     Ok(())
 }
 
+/// An empty view, or one that does not exist, is no answer worth the name. A
+/// device that has anything at all is fine, whatever it hides.
+#[tokio::test]
+async fn a_device_that_gives_nothing_says_so() -> Result<()> {
+    let access = Access {
+        users: vec![user()],
+        ..Access::community("public")
+    };
+    let s = serve(any(), Sim::from_text(SWITCH)?, access).await?;
+    let snmp = Snmp::default();
+    let logins = [
+        Login::v1("public"),
+        Login::v2c("public"),
+        v3("sentinel", "authpass123", Some((Privacy::Aes128, "privpass123"))),
+    ];
+    s.device.change(|tree| tree.clear());
+    for login in &logins {
+        let got = snmp.hello(s.addr, login, limits()).await;
+        assert_eq!(got.err(), Some(SnmpError::NoData), "{login:?}");
+    }
+    // A single value anywhere: an uptime, a port, a maker's own, LLDP.
+    for one in [
+        "1.3.6.1.2.1.1.3.0",
+        "1.3.6.1.2.1.2.2.1.2.1",
+        "1.3.6.1.4.1.99999.1.0",
+        "1.0.8802.1.1.2.1.3.2.0",
+    ] {
+        s.device.change(|tree| {
+            tree.clear();
+            tree.insert(
+                oid(one),
+                sentinel_simdevice::Cell::Fixed(async_snmp::Value::TimeTicks(7)),
+            );
+        });
+        for login in &logins {
+            let got = snmp.hello(s.addr, login, limits()).await;
+            assert!(got.is_ok(), "{one} {login:?}: {got:?}");
+        }
+    }
+    // One that errors is not one that has nothing.
+    s.device.change(|tree| tree.clear());
+    let system = oid("1.3.6.1.2.1.1");
+    s.device
+        .quirks(|q| q.refuse = vec![(system, ErrorStatus::GenErr)]);
+    let got = snmp.hello(s.addr, &logins[1], limits()).await;
+    assert!(matches!(got, Err(SnmpError::Refused(_))), "{got:?}");
+    Ok(())
+}
+
+/// The same from a device that does not even say that there is no more: it
+/// hands back every question as it came.
+#[tokio::test]
+async fn a_device_that_only_repeats_the_question_gives_nothing() -> Result<()> {
+    let socket = tokio::net::UdpSocket::bind(any()).await?;
+    let addr = socket.local_addr()?;
+    let echo = tokio::spawn(async move {
+        let mut buffer = vec![0; 65_536];
+        while let Ok((n, from)) = socket.recv_from(&mut buffer).await {
+            // Version and community (6 letters) come before the kind of
+            // message: 2 + 3 + 8 bytes.
+            buffer[13] = 0xa2;
+            socket.send_to(&buffer[..n], from).await.ok();
+        }
+    });
+    let got = Snmp::default().hello(addr, &Login::v1("public"), limits()).await;
+    assert_eq!(got.err(), Some(SnmpError::NoData));
+    echo.abort();
+    Ok(())
+}
+
 #[test]
 fn a_sign_in_is_never_written_out() {
     let all = [

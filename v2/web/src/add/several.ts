@@ -30,6 +30,8 @@ export interface Looked {
   kind: HostKind
   profile: Named<string> | null
   facts: DeviceFacts
+  /** Why it gives nothing over SNMP although it answers. */
+  snmp: string | null
   web: string | null
   credential: Named | null
   checks: FoundCheck[]
@@ -81,13 +83,12 @@ export function groupsOf(rows: Row[]): Group[] {
   const all = new Map<string, Group>()
   for (const r of rows.filter(goes)) {
     const p = r.anyway ? null : r.seen?.profile
-    const key = p?.id ?? (r.anyway ? '-silent' : '-quiet')
-    const title = p?.name ?? (r.anyway ? 'Did not answer' : 'No answer over SNMP')
+    const [key, title] = p ? [p.id, p.name] : r.anyway ? ['-silent', 'Did not answer'] : r.seen?.snmp ? ['-empty', 'No data over SNMP'] : ['-quiet', 'No answer over SNMP']
     const group = all.get(key) ?? { key, title, rows: [] }
     group.rows.push(r)
     all.set(key, group)
   }
-  const last = (g: Group) => ['-quiet', '-silent'].indexOf(g.key)
+  const last = (g: Group) => ['-empty', '-quiet', '-silent'].indexOf(g.key)
   return [...all.values()].sort((a, b) => last(a) - last(b) || b.rows.length - a.rows.length || a.title.localeCompare(b.title))
 }
 

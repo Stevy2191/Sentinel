@@ -31,7 +31,11 @@ quiet, "SNMP answers" is CRITICAL, the others are UNKNOWN, and there is one
 problem with the others as its symptoms. It comes first in the results, because
 those of one host are judged in order in one transaction.
 
-An answer that is an error is an answer: "SNMP answers" stays OK.
+An answer that is an error is an answer: "SNMP answers" stays OK. One that says
+that the sign-in may not read, or that has no data at all (`SnmpError::NoData`,
+[snmp.md](snmp.md#errors)), is not: it is CRITICAL as with silence, so that the
+others are its symptoms, the next credential is tried, and nothing that was known
+of the device is taken for gone.
 
 ## Which credential
 

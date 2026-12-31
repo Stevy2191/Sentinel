@@ -78,6 +78,9 @@ pub struct FoundView {
     pub facts: DeviceFacts,
     /// Its own description of itself.
     pub description: Option<String>,
+    /// Why it could not be read over SNMP, when it answers but gives no
+    /// data.
+    pub snmp: Option<String>,
     /// What its SSH server calls itself.
     pub ssh: Option<String>,
     /// The title of its web page.
@@ -146,8 +149,9 @@ fn view(r: Row, names: &Names) -> FoundView {
     let (name, folder, checks) = (name_of(&r.found), folder_of(&r), checks_of(&r));
     let f = r.found;
     let mut facts = f.facts;
-    let (description, ssh, web) = (
+    let (description, snmp, ssh, web) = (
         facts.remove("description"),
+        facts.remove("snmp"),
         facts.remove("ssh"),
         facts.remove("web"),
     );
@@ -162,6 +166,7 @@ fn view(r: Row, names: &Names) -> FoundView {
         mac: f.is.mac,
         facts: facts.into(),
         description,
+        snmp,
         ssh,
         web,
         kind: f.kind,

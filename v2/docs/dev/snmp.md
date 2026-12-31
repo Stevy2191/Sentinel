@@ -52,6 +52,13 @@ whether the credential is at fault.
 
 - **A wrong community and a dead device look the same.** Devices ignore a
   community they do not know. The message names both.
+- **An empty view looks like success.** A device whose view for the sign-in is
+  empty or missing answers without an error, and has no value for anything
+  (`noSuchObject`, `endOfMibView`; `noSuchName` with SNMPv1). When not even the
+  system group says anything, `has_data` asks what comes first at all, below `1`
+  and in the two usual places. Nothing there is `NoData`, a problem of the
+  sign-in. One value anywhere, or an error, and the device is taken as it is: many
+  have only a part.
 - SNMPv3 says when the user or its password is wrong. It says nothing about a
   wrong privacy password. `hello` then asks as a user that does not exist: a
   device that turns that down is there, so the privacy password is wrong. A

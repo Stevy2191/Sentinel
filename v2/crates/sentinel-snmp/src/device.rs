@@ -18,6 +18,15 @@ use crate::{Login, SYSTEM, SnmpError, Value};
 /// Room for a few answers of one device, the longest there are.
 const RECEIVE_BUFFER: usize = 256 << 10;
 
+/// Where to look for anything at all: from the very first name on, and in
+/// the two places where nearly everything is, for a device that does not know
+/// what to do with the first.
+const ANYWHERE: [(&[u32], &[u32]); 3] = [
+    (&[1], &[1, 0]),
+    (&[1, 3, 6, 1, 2, 1], &[1, 3, 6, 1, 2, 1]),
+    (&[1, 3, 6, 1, 4, 1], &[1, 3, 6, 1, 4, 1]),
+];
+
 /// `hrSystemUptime.0`.
 const HR_UPTIME: [u32; 10] = [1, 3, 6, 1, 2, 1, 25, 1, 1, 0];
 
@@ -227,7 +236,26 @@ impl Device {
         SnmpError::from_wire(e, self.v3())
     }
 
-    /// Asks the device who it is.
+    /// For a device that did not even say who it is: [`SnmpError::NoData`]
+    /// when it has nothing else either. One that only hides who it is, or
+    /// that cannot say, is fine.
+    pub async fn has_data(&mut self) -> Result<(), SnmpError> {
+        for (below, after) in ANYWHERE {
+            let (below, after) = (Oid::from_slice(below), Oid::from_slice(after));
+            // No time to go on: one answer is enough. Not every device ends
+            // properly where it has nothing, so only a value counts.
+            match self.walk_on(&below, Some(&after), Instant::now()).await {
+                Ok((walk, _)) if walk.values.is_empty() => {}
+                Ok(_) => return Ok(()),
+                Err(e) if e.answered() => return Ok(()),
+                Err(e) => return Err(e),
+            }
+        }
+        Err(SnmpError::NoData)
+    }
+
+    /// Asks the device who it is. An error when it has nothing to read at
+    /// all.
     pub async fn hello(&mut self) -> Result<Hello, SnmpError> {
         let started = Instant::now();
         let oid = |n: u32| Oid::from_slice(&SYSTEM).child(n).child(0);
@@ -235,13 +263,17 @@ impl Device {
         let got = self
             .get(&[oid(5), oid(1), oid(2), oid(3), system.clone()])
             .await?;
+        let time = started.elapsed();
+        if got.is_empty() {
+            self.has_data().await?;
+        }
         let text = |n| got.get(&oid(n)).and_then(Value::text).filter(|s| !s.is_empty());
         let ticks = |o: &Oid| match got.get(o) {
             Some(Value::Ticks(t)) => Some(*t),
             _ => None,
         };
         Ok(Hello {
-            time: started.elapsed(),
+            time,
             name: text(5),
             description: text(1),
             object_id: match got.get(&oid(2)) {

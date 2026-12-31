@@ -384,9 +384,14 @@ impl Eyes {
         if look_for.iter().any(|k| k == SNMP)
             && let Some(to) = self.to(a, keys.port)
         {
+            let mut no_data = None;
             for (id, login) in &keys.logins {
-                let Ok((offered, mut said, knows)) = self.ask(to, login, task.nearby).await else {
-                    continue;
+                let (offered, mut said, knows) = match self.ask(to, login, task.nearby).await {
+                    Ok(got) => got,
+                    Err(e) => {
+                        no_data = no_data.or((e == SnmpError::NoData).then_some(e));
+                        continue;
+                    }
                 };
                 said.is.address.clone_from(&out.is.address);
                 said.is.addresses.remove(&out.is.address);
@@ -399,6 +404,11 @@ impl Eyes {
                     checks.extend(offered);
                 }
                 break;
+            }
+            // Something is there, and people should know why it says nothing.
+            if let (None, Some(e)) = (out.credential_id, no_data) {
+                out.via.push(SNMP.to_owned());
+                out.facts.insert("snmp".to_owned(), e.to_string());
             }
         }
         let mut answers = Vec::new();

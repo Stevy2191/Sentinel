@@ -29,6 +29,8 @@ export interface Found {
   maker: string | null
   facts: DeviceFacts
   description: string | null
+  /** Why it gives nothing over SNMP although it answers. */
+  snmp: string | null
   ssh: string | null
   web: string | null
   kind: HostKind
@@ -241,12 +243,13 @@ export function useRemoveFound() {
 }
 
 /** What a device says it is, as far as it says anything. */
-export function whatText(f: Pick<Found, 'facts' | 'web'> & Partial<Pick<Found, 'profile' | 'ssh' | 'maker'>>): string {
+export function whatText(f: Pick<Found, 'facts' | 'web'> & Partial<Pick<Found, 'profile' | 'snmp' | 'ssh' | 'maker'>>): string {
   const says = [modelText(f.facts), versionText(f.facts)].filter(Boolean).join(' · ')
   if (says) return says
   if (f.profile) return f.profile.name
   if (f.web) return `Web page “${f.web}”`
   if (f.ssh) return `SSH ${f.ssh}`
+  if (f.snmp) return 'Answers over SNMP, but gives no data'
   return f.maker ? `Network card by ${f.maker}` : ''
 }
 

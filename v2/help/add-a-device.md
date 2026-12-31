@@ -81,6 +81,18 @@ If it does not answer:
   is wrong.
 - Does it use another port? Set **SNMP port** on the folder.
 
+If it says **The device answers, but gives no data**, the community or user is
+right, but the device lets it read nothing. This is set on the device:
+
+- Look for the **view** of the community or user, such as `view` at the end of
+  its `snmp-server community` line. It may be empty, or have the name of a view
+  that does not exist.
+- Compare with a device of the same kind that works, and make it the same. The
+  view has to hold everything that Sentinel should read, most simply all of `1`
+  (also called `iso`), read-only.
+
+A device that gives only a part of its data is added as usual, with what it has.
+
 **Save** asks the device by itself when you have not. If it does not answer,
 you see why; press **Save** once more to add it anyway. It is then watched by
 ping, and **Read over SNMP** on its page does the rest later.

@@ -6,7 +6,7 @@ import { SETTINGS } from '../inventory/settings'
 
 const health = (name: string, metric: string) => ({ name, kind: 'snmp', params: { part: 'health', metric, instance: name } })
 const found = (id: number, name: string): Found => ({
-  id, name, address: `10.20.0.${id}`, addresses: [], dns_name: null, netbios: null, mac: null, maker: null, facts: {} as Found['facts'], description: null, ssh: null, web: null,
+  id, name, address: `10.20.0.${id}`, addresses: [], dns_name: null, netbios: null, snmp: null, mac: null, maker: null, facts: {} as Found['facts'], description: null, ssh: null, web: null,
   kind: 'network', profile: null, credential: null, services: [], checks: [{ name: 'Ping', kind: 'icmp', params: {} }, health('Fan 1', 'fan_speed'), health('Fan 2', 'fan_speed')],
   via: [], folder: { id: 3, name: 'HQ' }, scan: null, first_seen: 0, last_seen: 0, ignored: null, not_added: null,
 })
