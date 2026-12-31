@@ -98,8 +98,10 @@ what would go there. Rows whose address a host has by now are left out. `store::
 are, for scans as well: what people entered, and the addresses of a router's own ports
 (`interface_addresses`) while the port is up and no other host has the same one.
 
-- **Add** makes each device a host of its own transaction, with the checks it was
-  proposed for, and deletes its row. One that fails does not hold up the others.
+- **Add** makes each device a host in a transaction of its own, with the checks it was
+  proposed for, and deletes its row. The tags, labels and settings (`BulkEdits::apply_in`)
+  and the parents that someone chose in `AddFoundDialog` are in that transaction too, so
+  no host is added without them. One that fails does not hold up the others.
   A device that only answers on a port gets a host check of that port. Its other
   addresses go along, except those that another device has too.
 - **Remove** deletes the row (`store::forget`), so the next scan that sees the device
