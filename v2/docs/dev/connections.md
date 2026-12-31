@@ -141,8 +141,13 @@ parents nobody typed in.
 - **`host_parents.source`** is `person`, `links` or `traceroute`. When a person changes
   the parents of a host, all of them become `person`, and Sentinel leaves that host
   alone.
-- A found parent goes when it is no longer one step closer or the link is gone. Links
-  of a device that is down stay (B2), so parents do too: during an outage nothing moves.
+- **A found parent goes** when certain links say something else, when a person hides its
+  link, when the links now say that it is behind the host, or, for a host that no link
+  leads to, when its link is gone. A guess that points elsewhere takes nothing away: MAC
+  tables do that for a minute, and a parent that a person accepted would have to be
+  accepted again. The other one is proposed, and a yes to it takes the old one away
+  (`parents::outdated`). Links of a device that is down stay (B2), so parents do too:
+  during an outage nothing moves.
 - **Traceroute** only for hosts that are up and have neither link nor parent, once a
   day, eight at a time. The last router on the way that is one of our hosts is
   proposed, never filled in.
