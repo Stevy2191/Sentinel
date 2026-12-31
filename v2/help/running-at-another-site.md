@@ -27,7 +27,8 @@ There is nothing to turn on. It works when:
 2. Sentinel reads the switches at **both** sites [over SNMP](add-a-device.md). The switches are in the folder of the site they are at.
 3. The server keeps its address when it moves.
 
-Sentinel looks at which switch port has the server. It needs two readings in a
+Sentinel looks at which switch port has the server. A link between two sites has the servers of the other
+end in its table too; Sentinel tells it from a server's port by comparing the tables of both switches. It needs two readings in a
 row, so you hear of a move after about 10 to 15 minutes.
 
 ## Who is told
@@ -69,5 +70,5 @@ switch has seen it.
 It cannot tell when the server gets another address at the other site, or when a tunnel (VXLAN) joins the
 sites.
 
-This was tried with simulated switches, not yet with a real failover. If yours looks wrong, check
+This was not tried with a real failover yet. If yours looks wrong, check
 [Find a device](find-a-device.md): it shows the switch port that has the server now.

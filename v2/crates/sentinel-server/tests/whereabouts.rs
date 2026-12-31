@@ -155,6 +155,8 @@ struct Net {
     now: i64,
     /// What the switch of each site has: (server, port).
     table: [Vec<(usize, usize)>; 2],
+    /// What else it has: (station, port).
+    others: [Vec<(u8, usize)>; 2],
     /// That switch does not answer.
     silent: [bool; 2],
 }
@@ -238,6 +240,7 @@ impl Net {
             start,
             now: start,
             table: [vec![(0, 1), (1, 2), (2, 3)], vec![(0, 0), (1, 0), (2, 0)]],
+            others: [Vec::new(), Vec::new()],
             silent: [false, false],
         };
         for h in hosts {
@@ -278,6 +281,11 @@ impl Net {
                     mac: mac(*server),
                     interface_id: ports[*port],
                 })
+                .chain(self.others[site].iter().map(|(n, port)| OnPort {
+                    vlan: 10,
+                    mac: format!("02:00:00:00:01:{n:02x}"),
+                    interface_id: ports[*port],
+                }))
                 .collect();
             stations::sync_macs(&mut conn, *id, &table, &Whole::All, self.now).await?;
             if site == HQ {
@@ -463,6 +471,83 @@ async fn nobody_hears_of_a_copy_or_a_glitch() -> Result<()> {
     n.readings(4).await?;
     assert_eq!(n.where_is(2).await?["away"], false);
     assert!(n.told().await?.is_empty());
+    Ok(())
+}
+
+/// The servers share a busy port at HQ. The link at the recovery site has no
+/// neighbor, as with a provider in between, and fewer stations than that port.
+async fn quiet_link() -> Result<Option<Net>> {
+    let Some(mut n) = Net::new().await? else {
+        return Ok(None);
+    };
+    sqlx::query("DELETE FROM links")
+        .execute(n.db.store.pool())
+        .await?;
+    n.table[HQ] = vec![(0, 1), (1, 1), (2, 1)];
+    // 1 to 40 are other machines on that port, 50 to 59 PCs, 70 to 79 belong
+    // to the recovery site.
+    n.others[HQ] = (1..=40).map(|m| (m, 1)).chain((50..60).map(|m| (m, 2))).collect();
+    n.others[HQ].extend((70..80).map(|m| (m, 0)));
+    n.others[RECOVERY] = (70..80).map(|m| (m, 1 + usize::from(m % 2))).collect();
+    n.others[RECOVERY].extend([(50, 0), (51, 0), (52, 0)]);
+    Ok(Some(n))
+}
+
+#[tokio::test]
+async fn a_link_that_nobody_told_of_is_no_place() -> Result<()> {
+    let Some(mut n) = quiet_link().await? else {
+        return Ok(());
+    };
+    n.readings(12).await?;
+    let at = n.where_is(0).await?;
+    assert_eq!(at["now"]["site"]["name"], "HQ", "{at}");
+    assert_eq!(
+        (&at["away"], &at["cannot_tell"], &at["before"]),
+        (&json!(false), &Value::Null, &json!([]))
+    );
+    assert_eq!(n.told().await?, []);
+
+    // What an earlier version made of it is taken back, and its problem ends.
+    let pool = n.db.store.pool().clone();
+    sqlx::query("UPDATE host_stays SET until = now() - INTERVAL '7 days'")
+        .execute(&pool)
+        .await?;
+    sqlx::query(
+        "INSERT INTO host_stays (host_id, site_id, switch_id, port_id, since, seen, away)
+         SELECT unnest($1::BIGINT[]), $2, $3, $4, to_timestamp($5), to_timestamp($5), true",
+    )
+    .bind(&n.servers)
+    .bind(n.recovery)
+    .bind(n.sw[RECOVERY].0)
+    .bind(n.sw[RECOVERY].1[0])
+    .bind(n.now as f64)
+    .execute(&pool)
+    .await?;
+    moved::round(&n.db.store, &mut n.judge, n.now).await?;
+    assert_eq!(n.told().await?.len(), 1);
+    n.readings(1).await?;
+    let at = n.where_is(0).await?;
+    assert_eq!(at["now"]["site"]["name"], "HQ", "{at}");
+    assert_eq!((&at["away"], &at["before"]), (&json!(false), &json!([])));
+    assert!(n.told().await?.iter().all(|t| t.2));
+
+    // A real move is told: first two of them, then HQ goes silent and the
+    // third follows.
+    n.move_to(RECOVERY, &[0, 1]);
+    for (_, port) in n.table[RECOVERY].iter_mut().filter(|(s, _)| *s < 2) {
+        *port = 1;
+    }
+    n.readings(3).await?;
+    assert_eq!(n.where_is(0).await?["away"], true);
+    assert_eq!(n.where_is(2).await?["away"], false);
+    n.silent[HQ] = true;
+    n.move_to(RECOVERY, &[2]);
+    n.others[RECOVERY].retain(|(_, port)| *port != 0);
+    n.readings(5).await?;
+    assert_eq!(n.where_is(2).await?["away"], true);
+    let last = n.told().await?.pop();
+    let says = "3 servers of HQ are running at Recovery site.".to_owned();
+    assert_eq!(last, Some((says, true, false)));
     Ok(())
 }
 

@@ -1,7 +1,7 @@
 //! At which site a host runs, from the ports that have it. No database here.
 //! Developer notes: `v2/docs/dev/where-a-host-runs.md`.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 
 /// A switch that said nothing for this long is not heard now (seconds).
 pub const FRESH: i64 = 900;
@@ -102,34 +102,106 @@ pub enum Look {
     Nothing,
 }
 
-/// The ports that lead to another site though nobody said so: at least half of
-/// the hosts on them are, at the same time, on a closer port of another site.
-pub fn ways(spots: &[Spot], sites: &Sites) -> HashSet<i64> {
-    let mut of_host: HashMap<i64, Vec<&Spot>> = HashMap::new();
-    for s in spots {
-        of_host.entry(s.host).or_default().push(s);
+/// A station in the MAC table of a switch.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Station {
+    /// The switch.
+    pub switch: i64,
+    /// The port.
+    pub port: i64,
+    /// Its MAC address.
+    pub mac: String,
+    /// Since when the port has it without a break, as far as we know (Unix
+    /// seconds).
+    pub since: i64,
+    /// When the switch said so last.
+    pub read: i64,
+}
+
+/// The ports that lead to another site though nobody said so. `at`: the site
+/// of each switch.
+///
+/// Take a switch here and one at another site, and the stations that both have
+/// at the same time. Behind the port that leads there are stations that the
+/// other switch has on many of its ports. Behind a port of a server are only
+/// some that the other switch has on one, its own way here. How many stations
+/// a port has says nothing: a link that carries one VLAN can have fewer than
+/// the port of a busy server.
+pub fn ways(stations: &[Station], at: &HashMap<i64, i64>, sites: &Sites) -> HashSet<i64> {
+    let mut by_mac: HashMap<&str, Vec<&Station>> = HashMap::new();
+    for s in stations {
+        by_mac.entry(&s.mac).or_default().push(s);
     }
-    let mut on: BTreeMap<i64, (BTreeSet<i64>, BTreeSet<i64>)> = BTreeMap::new();
-    for s in spots.iter().filter(|s| s.leads_to.is_none()) {
-        let both = |o: &&&Spot| {
-            !sites.same(o.site, s.site)
-                && o.leads_to.is_none()
-                && o.on_it
-                && o.far() < s.far()
-                && o.read.min(s.read) - o.since.max(s.since) >= REMEMBERS
-        };
-        let through = of_host
-            .get(&s.host)
-            .is_some_and(|all| all.iter().any(|o| both(&o)));
-        let (all, passing) = on.entry(s.port).or_default();
-        all.insert(s.host);
-        if through {
-            passing.insert(s.host);
+    let apart = |a: i64, b: i64| {
+        at.get(&a)
+            .zip(at.get(&b))
+            .is_some_and(|(a, b)| !sites.same(*a, *b))
+    };
+    // How many stations two ports share, and how many a port shares with a
+    // switch.
+    let mut ports: HashMap<(i64, i64), i64> = HashMap::new();
+    let mut with: HashMap<(i64, i64), i64> = HashMap::new();
+    let mut switch: HashMap<i64, i64> = HashMap::new();
+    for all in by_mac.values() {
+        for a in all {
+            for b in all.iter().filter(|b| apart(a.switch, b.switch)) {
+                // One that moved is in the table that was read before too.
+                if a.read.min(b.read) - a.since.max(b.since) >= REMEMBERS {
+                    *ports.entry((a.port, b.port)).or_default() += 1;
+                    *with.entry((a.port, b.switch)).or_default() += 1;
+                    switch.insert(a.port, a.switch);
+                }
+            }
         }
     }
-    on.into_iter()
-        .filter(|(_, (all, passing))| !passing.is_empty() && passing.len() * 2 >= all.len())
-        .map(|(port, _)| port)
+    // For and against: stations that are there, and those that are here.
+    let mut says: HashMap<(i64, i64), (i64, i64)> = HashMap::new();
+    for (&(here, there), n) in &ports {
+        let (Some(own), Some(other)) = (switch.get(&here), switch.get(&there)) else {
+            continue;
+        };
+        // What else is on this port that they have on others, and the reverse.
+        let elsewhere_there = with.get(&(here, *other)).map_or(0, |all| all - n);
+        let elsewhere_here = with.get(&(there, *own)).map_or(0, |all| all - n);
+        let (yes, no) = says.entry((here, *other)).or_default();
+        if elsewhere_there >= 2 && elsewhere_there > 2 * elsewhere_here {
+            *yes += n;
+        } else if elsewhere_there < 2 || elsewhere_here > 2 * elsewhere_there {
+            *no += n;
+        }
+    }
+    let more = |says: HashMap<(i64, i64), (i64, i64)>| {
+        says.into_iter()
+            .filter(|(_, (yes, no))| yes > no)
+            .map(|(at, _)| at)
+    };
+    let sure: HashSet<(i64, i64)> = more(says).collect();
+    // A switch has one way to another, so what it has on its other ports is
+    // on its side. A port over there that has those leads here, even when they
+    // are all on one port here.
+    let mut way: HashMap<(i64, i64), HashSet<i64>> = HashMap::new();
+    for (port, other) in &sure {
+        if let Some(own) = switch.get(port) {
+            way.entry((*own, *other)).or_default().insert(*port);
+        }
+    }
+    let mut says: HashMap<(i64, i64), (i64, i64)> = HashMap::new();
+    for (&(here, there), n) in &ports {
+        let (Some(own), Some(other)) = (switch.get(&here), switch.get(&there)) else {
+            continue;
+        };
+        if way.contains_key(&(*own, *other)) {
+            continue;
+        }
+        if let Some(back) = way.get(&(*other, *own)) {
+            let (yes, no) = says.entry((here, *other)).or_default();
+            *(if back.contains(&there) { no } else { yes }) += n;
+        }
+    }
+    let known: HashSet<i64> = sure.iter().map(|(port, _)| *port).collect();
+    known
+        .into_iter()
+        .chain(more(says).map(|(port, _)| port))
         .collect()
 }
 
@@ -337,28 +409,61 @@ mod tests {
         assert_eq!(see(at(HQ, 10), &left, 23), Look::Moved(on(RECOVERY, 12, 22)));
     }
 
+    /// Stations on a port, all of them for the same time.
+    fn have(site: i64, port: i64, macs: std::ops::Range<i64>, since: i64, read: i64) -> Vec<Station> {
+        let one = |n: i64| Station {
+            switch: site * 100,
+            port: site * 100 + port,
+            mac: format!("02:00:00:00:{:02x}:{:02x}", n / 256, n % 256),
+            since: T + since * MIN,
+            read: T + read * MIN,
+        };
+        macs.map(one).collect()
+    }
+
+    fn found(all: &[Vec<Station>]) -> HashSet<i64> {
+        let at = HashMap::from([(100, HQ), (200, RECOVERY), (300, ANNEX)]);
+        ways(&all.concat(), &at, &sites())
+    }
+
     #[test]
     fn a_way_that_nobody_told_of() {
-        let of = |host, s: Spot| Spot { host, ..s };
-        let up = |host, since, read| Spot {
-            host,
-            stations: 200,
-            ..on(RECOVERY, since, read)
-        };
-        // Three hosts of HQ on one port over there, for long.
-        let spots: Vec<Spot> = (1..=3)
-            .flat_map(|h| [of(h, on(HQ, 0, 20)), up(h, 0, 20)])
-            .collect();
-        assert_eq!(ways(&spots, &sites()), HashSet::from([201]));
-        // Too soon to say.
-        let spots = [of(1, on(HQ, 0, 5)), up(1, 0, 5)];
-        assert!(ways(&spots, &sites()).is_empty());
-        // One copy among the machines that belong there.
-        let spots = [of(1, on(HQ, 0, 20)), up(1, 0, 20), up(2, 0, 20), up(3, 0, 20)];
-        assert!(ways(&spots, &sites()).is_empty());
-        // They moved: HQ said nothing since.
-        let spots = [of(1, on(HQ, 0, 10)), up(1, 12, 90)];
-        assert!(ways(&spots, &sites()).is_empty());
+        // 40 machines on one port of HQ, PCs on others. Over there the link has
+        // only three of the machines and two PCs: fewer than the port at HQ.
+        let hq = [have(HQ, 1, 1..41, 0, 20), have(HQ, 2, 50..60, 0, 20)].concat();
+        let link = [have(RECOVERY, 9, 1..4, 0, 20), have(RECOVERY, 9, 50..52, 0, 20)].concat();
+        assert_eq!(found(&[hq.clone(), link.clone()]), HashSet::from([209]));
+        // The same with machines of their own that HQ has on its link.
+        let own = [have(RECOVERY, 3, 70..90, 0, 20), have(HQ, 9, 70..90, 0, 20)].concat();
+        let both = HashSet::from([109, 209]);
+        assert_eq!(found(&[hq.clone(), link.clone(), own.clone()]), both);
+        // A third site hangs on HQ: its link is one too.
+        let annex = [have(ANNEX, 9, 1..3, 0, 20), have(ANNEX, 9, 50..53, 0, 20)].concat();
+        assert!(found(&[hq, link, own, annex]).contains(&309));
+    }
+
+    #[test]
+    fn a_port_of_servers_is_no_way() {
+        // Each site has two ports of its own; the link of each is port 9.
+        let own = [
+            have(RECOVERY, 3, 70..80, 0, 90),
+            have(RECOVERY, 4, 80..90, 0, 90),
+            have(HQ, 9, 70..90, 0, 90),
+        ]
+        .concat();
+        // Machines of two ports of HQ moved there; HQ said nothing since.
+        let hq = [have(HQ, 1, 1..5, 0, 10), have(HQ, 2, 5..9, 0, 10)].concat();
+        let moved = have(RECOVERY, 3, 1..9, 12, 90);
+        assert_eq!(found(&[own.clone(), hq, moved.clone()]), HashSet::from([109]));
+        // HQ has them on its link now.
+        let hq = have(HQ, 9, 1..9, 13, 90);
+        assert_eq!(found(&[own.clone(), hq, moved]), HashSet::from([109]));
+        // A copy among the machines that belong there.
+        let copy = [have(HQ, 1, 1..2, 0, 90), have(RECOVERY, 3, 1..2, 12, 90)].concat();
+        assert_eq!(found(&[own, copy]), HashSet::from([109]));
+        // Too little to say.
+        assert!(found(&[have(HQ, 1, 1..2, 0, 20), have(RECOVERY, 9, 1..2, 0, 20)]).is_empty());
+        assert!(found(&[have(HQ, 1, 1..9, 0, 5), have(RECOVERY, 9, 1..9, 0, 5)]).is_empty());
     }
 
     #[test]

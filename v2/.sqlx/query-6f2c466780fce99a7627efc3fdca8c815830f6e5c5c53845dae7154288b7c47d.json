@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE host_stays s SET until = NULL\n         WHERE s.id = (SELECT l.id FROM host_stays l WHERE l.host_id = s.host_id ORDER BY l.since DESC, l.id DESC LIMIT 1)\n           AND s.until IS NOT NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "6f2c466780fce99a7627efc3fdca8c815830f6e5c5c53845dae7154288b7c47d"
+}

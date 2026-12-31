@@ -9,7 +9,7 @@ use sentinel_store::{Store, StoreError, connected};
 use sqlx::PgConnection;
 
 use super::leads;
-use super::runs_at::{self, Look, Sites, Spot, Why};
+use super::runs_at::{self, Look, Sites, Spot, Station, Why};
 
 /// The sites, and which one each folder belongs to.
 #[derive(Debug, Default)]
@@ -116,6 +116,46 @@ async fn spots(
         .collect())
 }
 
+/// The ports that lead to another site though nobody said so. Only looked for
+/// when a host seems to be, or to have been, at a site that is not its own.
+/// `None`: that failed.
+async fn ways(
+    conn: &mut PgConnection,
+    map: &Map,
+    homes: &HashMap<i64, i64>,
+    spots: &[Spot],
+    at: i64,
+) -> Result<Option<HashSet<i64>>, StoreError> {
+    let own = |host: i64, site: i64| homes.get(&host).is_none_or(|h| map.sites.same(*h, site));
+    if spots.iter().all(|s| own(s.host, s.site))
+        && store::stays(conn, None)
+            .await?
+            .iter()
+            .all(|s| own(s.host_id, s.site_id))
+    {
+        return Ok(Some(HashSet::new()));
+    }
+    let site: HashMap<i64, i64> = spots.iter().map(|s| (s.switch, s.site)).collect();
+    let switches: Vec<i64> = site.keys().copied().collect();
+    let stations: Vec<Station> = store::stations(conn, &switches, at)
+        .await?
+        .into_iter()
+        .map(|s| Station {
+            switch: s.switch_id,
+            port: s.port_id,
+            mac: s.mac,
+            since: s.since,
+            read: s.read,
+        })
+        .collect();
+    let sites = map.sites.clone();
+    // Up to a second for a large network.
+    let found = tokio::task::spawn_blocking(move || runs_at::ways(&stations, &site, &sites)).await;
+    Ok(found
+        .inspect_err(|e| tracing::error!(error = %e, "looking for ports that lead to another site failed"))
+        .ok())
+}
+
 fn why(host_id: i64, why: Why) -> Unclear {
     let (why, site_id, other_id) = match why {
         Why::Unread(site) => ("unread", site, None),
@@ -144,9 +184,23 @@ pub async fn round(s: &Store, at: i64) -> Result<(), StoreError> {
     }
     let hosts = store::movable(&mut tx).await?;
     let movable: HashSet<i64> = hosts.iter().map(|h| h.id).collect();
+    let homes: HashMap<i64, i64> = hosts
+        .iter()
+        .filter_map(|h| Some((h.id, map.site_of(h.folder_id)?)))
+        .collect();
     let mut spots = spots(&mut tx, &map, &movable, at).await?;
-    let ways = runs_at::ways(&spots, &map.sites);
+    let Some(ways) = ways(&mut tx, &map, &homes, &spots, at).await? else {
+        // Without them a link would look like a place.
+        return Ok(());
+    };
     spots.retain(|s| !ways.contains(&s.port));
+    let mut leads: Vec<i64> = spots
+        .iter()
+        .filter(|s| s.leads_to.is_some())
+        .map(|s| s.port)
+        .collect();
+    leads.extend(&ways);
+    store::take_back(&mut tx, &leads, at).await?;
     let mut of: HashMap<i64, Vec<Spot>> = HashMap::new();
     for s in spots {
         of.entry(s.host).or_default().push(s);
@@ -161,12 +215,10 @@ pub async fn round(s: &Store, at: i64) -> Result<(), StoreError> {
         been.entry(h).or_default().push(site);
     }
     let (mut still, mut unclear) = (Vec::new(), Vec::new());
-    let mut homes = HashMap::new();
     for h in &hosts {
-        let Some(home) = map.site_of(h.folder_id) else {
+        let Some(&home) = homes.get(&h.id) else {
             continue;
         };
-        homes.insert(h.id, home);
         let before = now.get(&h.id).map(|s| runs_at::Stay {
             site: s.site_id,
             seen: s.seen,
