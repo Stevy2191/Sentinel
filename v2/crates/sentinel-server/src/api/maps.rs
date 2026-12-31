@@ -14,6 +14,7 @@ use sentinel_map::network::Kind;
 use sentinel_map::{Drawing, Ground, Network, Put};
 use sentinel_store::audit::{self, AuditEvent, Outcome};
 use sentinel_store::folders;
+use sentinel_store::found_parents::Pair;
 use sentinel_store::links_between::{End, Link as Cable};
 use sentinel_store::map_changes::{self, Change, Followed};
 use sentinel_store::maps::{self as store, Port};
@@ -29,6 +30,7 @@ use super::{ApiError, ApiJson, AppState};
 use crate::access::{Permission, Scope};
 use crate::maps::fast::{Fast, Wanted};
 use crate::maps::hand::{self, Drawn, Spot};
+use crate::maps::reached;
 use crate::maps::{Do, FOLDS, Group, INTERNET, Map, MapError, Role, View, World, draw, preview as try_out};
 
 /// The routes.
@@ -392,12 +394,14 @@ pub struct MapLink {
     pub a: MapEnd,
     /// The other.
     pub b: MapEnd,
-    /// How sure it is: `both_ends`, `one_end`, `person`, `worked_out`; or
-    /// `port` for one to the internet.
+    /// How sure it is: `both_ends`, `one_end`, `person`, `worked_out`;
+    /// `port` for one to the internet; or `reached` when nobody has seen a link,
+    /// and `a` is a host that is reached through `b`.
     pub basis: String,
     /// Who says so: `lldp`, `cdp`, `person`, `mac_table`, `arp` between
     /// two devices that route, `vpn` for a
     /// tunnel between two sites, `ospf` and `bgp` for two that exchange routes.
+    /// With the basis `reached`: `person`, `links` or `traceroute`.
     pub sources: Vec<String>,
     /// `up`, `down` (also when a device on it is), or `unknown`.
     pub state: String,
@@ -1277,6 +1281,7 @@ async fn links(
     fast: Option<&Fast>,
 ) -> Result<Vec<MapLink>, ApiError> {
     let cables: HashMap<i64, &Cable> = world.links.iter().map(|l| (l.id, l)).collect();
+    let reached: HashMap<i64, &Pair> = world.reached.iter().map(|r| (reached::id(r), r)).collect();
     let on: BTreeSet<i64> = net.devices.iter().map(|d| d.id).collect();
     let internet: HashMap<i64, i64> = world.internet.iter().map(|(h, p)| (*p, *h)).collect();
     let mut ids: BTreeSet<i64> = BTreeSet::new();
@@ -1352,6 +1357,9 @@ async fn links(
                 out.redundancy = redundancy(l.id);
                 return Some(out);
             }
+            if let Some(r) = reached.get(&l.id) {
+                return Some(unseen(l.id, r, world));
+            }
             let c = cables.get(&l.id)?;
             let mut out = link(l.id, (hide(c.a), hide(c.b)), Some(c), world, &ports);
             if world.routing.is_some() && out.speed_bps.is_none() {
@@ -1375,6 +1383,28 @@ async fn links(
             Some(out)
         })
         .collect())
+}
+
+/// A host and what it is reached through. Nothing is known of what is in
+/// between, so nothing is said of it, also when one of the two is down.
+fn unseen(id: i64, r: &Pair, world: &World) -> MapLink {
+    let end = |host_id| End {
+        host_id,
+        port_id: None,
+        bundle_id: None,
+    };
+    MapLink {
+        basis: "reached".to_owned(),
+        sources: vec![r.source.clone()],
+        state: "unknown".to_owned(),
+        ..link(
+            id,
+            (end(r.host_id), end(r.parent_id)),
+            None,
+            world,
+            &HashMap::new(),
+        )
+    }
 }
 
 /// The share of the cable that a link of layer 3 uses, as a VLAN has no speed

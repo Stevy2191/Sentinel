@@ -245,7 +245,16 @@ pub async fn of_new(
 ) -> Result<Vec<Near>, StoreError> {
     let [chassis, macs, addresses, called] = neighbors::clues(&all);
     // No host has the number 0.
-    let ours = heard::candidates(&mut *conn, 0, &chassis, &macs, &addresses, &called).await?;
+    let ours = heard::candidates(
+        &mut *conn,
+        0,
+        &chassis,
+        &macs,
+        &addresses,
+        &called,
+        crate::triggers::now(),
+    )
+    .await?;
     let mut out = Vec::new();
     for h in all {
         let host_id = neighbors::host_of(&h, &ours);

@@ -6,7 +6,7 @@ const LEGEND = {
 }
 
 /** What the lines and boxes say. */
-export function Legend({ color, drawn, standby, hypervisors, traffic }: { color: MapView['color']; drawn?: boolean; standby?: boolean; hypervisors?: boolean; traffic?: boolean }) {
+export function Legend({ color, drawn, reached, standby, hypervisors, traffic }: { color: MapView['color']; drawn?: boolean; reached?: boolean; standby?: boolean; hypervisors?: boolean; traffic?: boolean }) {
   const [ok, warn, crit] = LEGEND[color]
   const items = [
     { name: ok, look: 'stroke-ok' },
@@ -15,6 +15,7 @@ export function Legend({ color, drawn, standby, hypervisors, traffic }: { color:
     { name: 'Down', look: 'stroke-crit', dash: '6 4' },
     { name: 'Not known', look: 'stroke-muted' },
     { name: 'Not certain', look: 'stroke-muted', dash: '2 3' },
+    ...(reached ? [{ name: 'Reached through, link not seen', look: 'stroke-muted', dash: '10 4 2 4', middle: true }] : []),
     ...(standby ? [{ name: 'Standby', look: 'stroke-muted', dash: '6 5', thin: true }] : []),
     ...(traffic ? [{ name: 'Traffic: more, faster dots for more', look: 'stroke-ok', dash: '2 1 2 4 2 7', wide: true }] : []),
     ...(drawn ? [{ name: 'Drawn by hand', look: 'stroke-brand', dash: '9 3' }] : []),
@@ -23,8 +24,8 @@ export function Legend({ color, drawn, standby, hypervisors, traffic }: { color:
     <ul aria-label="Links" className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted">
       {items.map((i) => (
         <li key={i.name} className="flex items-center gap-2">
-          <svg aria-hidden width="22" height="4">
-            <path d="M0 2H22" strokeWidth={'wide' in i ? 4 : 'thin' in i ? 1.5 : 3} strokeDasharray={'dash' in i ? i.dash : undefined} className={i.look} />
+          <svg aria-hidden width={'middle' in i ? 32 : 22} height="4">
+            <path d={'middle' in i ? 'M0 2H32' : 'M0 2H22'} strokeWidth={'wide' in i ? 4 : 'thin' in i ? 1.5 : 'middle' in i ? 2 : 3} strokeDasharray={'dash' in i ? i.dash : undefined} className={i.look} />
           </svg>
           {i.name}
         </li>

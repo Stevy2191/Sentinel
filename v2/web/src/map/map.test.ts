@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { around, boxLook, cut, cutName, find, inOrder, lineLook, odd, openWhich, waits, shortSpeed, type Line, type MapDevice, type MapLink, type NetworkMap, type Node } from './map'
+import { around, boxLook, cut, cutName, find, inOrder, lineLook, odd, openWhich, saidBy, waits, shortSpeed, type Line, type MapDevice, type MapLink, type NetworkMap, type Node } from './map'
 import { atLeast, fitted, pinched, zoomed } from './use-zoom'
 
 const NOW = 1_800_000_000
@@ -46,6 +46,13 @@ describe('lines', () => {
     expect(lineLook([link(1, 1, 2, { read_at: NOW - 3600 })], 'use', NOW)).toEqual({ tone: 'muted', dash: null, words: ['10G'] })
     expect(lineLook([link(1, 1, 2, { basis: 'worked_out' })], 'use', NOW)).toMatchObject({ tone: 'ok', dash: 'guess', words: ['? 22% · 10G', '? 22%'] })
     expect(lineLook([link(1, 1, 2, { faded: true })], 'use', NOW)).toMatchObject({ tone: 'muted' })
+  })
+  it('that nobody has seen say what they are, and give way to a real one', () => {
+    const reached = link(1, 1, 2, { basis: 'reached', sources: ['person'], state: 'unknown', speed_bps: null, used: null, read_at: null })
+    expect(lineLook([reached], 'use', NOW)).toEqual({ tone: 'muted', dash: 'reached', words: ['reached through'] })
+    // In one line with others, as those of a folded box are.
+    expect(lineLook([reached, link(2, 1, 3)], 'use', NOW)).toEqual(lineLook([link(2, 1, 3)], 'use', NOW))
+    expect(saidBy(reached)).toBe('By hand, on the page of the host')
   })
   it('of a trunk come together, the worst last', () => {
     const looks = [['ok'], ['crit'], ['ok'], ['muted'], ['warn']].map(([tone]) => ({ tone: tone as 'ok', dash: null, words: [] }))

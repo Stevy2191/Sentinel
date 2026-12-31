@@ -65,7 +65,9 @@ in the list; it is on the Neighbors tab.
 | `worked_out` | From MAC tables only. It can be wrong | Marked as worked out |
 
 - **Which host a neighbor is, and which port of it,** is decided when it is read
-  (`devices::neighbors`), with the rules from Sentinel 1.
+  (`devices::neighbors`), with the rules from Sentinel 1. Last of all, a neighbor that says no more
+  than its MAC address is the host whose address a router has for it (`store::connected::owners`,
+  as in **Find a device**): a switch that does not answer over SNMP is known only that way.
 - **A device knows its own port best.** When the two do not agree, each is believed
   for its own end.
 - **A bundle is its ports.** One that names the bundle and one that names a port in

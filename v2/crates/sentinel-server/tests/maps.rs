@@ -1489,3 +1489,71 @@ async fn a_vpn_tunnel_links_two_sites() -> Result<()> {
     assert!(!v.to_string().contains("fw-01"));
     Ok(())
 }
+
+#[tokio::test]
+async fn what_a_host_is_reached_through_shows_until_a_link_is_seen() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db, "noc", 1).await?;
+    let m = campus(&mut c).await?;
+    let h = m.hosts.clone();
+    let pool = c.state.store.pool().clone();
+    let path = format!("/api/v2/maps/{}", m.main);
+    // One whose link is known, one behind another without any, and one that
+    // is reached through a device that is not on this map.
+    sqlx::query("DELETE FROM links WHERE a_host_id = $1 AND b_host_id = $2")
+        .bind(h[CORE])
+        .bind(h[SW2])
+        .execute(&pool)
+        .await?;
+    sqlx::query(
+        "INSERT INTO host_parents (host_id, parent_id, source)
+         VALUES ($1, $2, 'person'), ($3, $1, 'person'), ($2, $4, 'traceroute')",
+    )
+    .bind(h[SW1])
+    .bind(h[CORE])
+    .bind(h[SW2])
+    .bind(h[ANNEX])
+    .execute(&pool)
+    .await?;
+
+    let reached = |v: &Value| -> Vec<Value> {
+        let all = v["links"].as_array().unwrap().iter();
+        all.filter(|l| l["basis"] == "reached").cloned().collect()
+    };
+    let v = c.ok("GET", &path, None).await?;
+    let [line] = &reached(&v)[..] else {
+        panic!("{}", v["links"]);
+    };
+    assert_eq!(
+        (&line["a"]["host_id"], &line["b"]["host_id"]),
+        (&json!(h[SW2]), &json!(h[SW1]))
+    );
+    assert_eq!(line["sources"], json!(["person"]));
+    assert_eq!(
+        (&line["state"], &line["line"]),
+        (&json!("unknown"), &json!(false))
+    );
+    assert_eq!(v["drawing"]["plain"], false);
+    // It is no link that can be hidden, and none on the map of what routes.
+    let hide = json!({"revision": v["revision"], "add": [{"kind": "hide", "link_id": line["id"]}]});
+    let r = c.send("POST", &format!("{path}/changes"), Some(hide)).await?;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+    let v = c.ok("GET", &format!("{path}?routing=true"), None).await?;
+    assert_eq!(reached(&v), Vec::<Value>::new());
+
+    // It gives way to a link, and does not come back when somebody hides that.
+    connect(&c, h[SW1], h[SW2]).await?;
+    let v = c.ok("GET", &path, None).await?;
+    assert_eq!(reached(&v), Vec::<Value>::new());
+    assert!(cables(&v).contains(&(Some(h[SW1]), Some(h[SW2]))));
+    sqlx::query("UPDATE links SET hidden = true WHERE a_host_id = $1 AND b_host_id = $2")
+        .bind(h[SW1])
+        .bind(h[SW2])
+        .execute(&pool)
+        .await?;
+    let v = c.ok("GET", &path, None).await?;
+    assert_eq!(reached(&v), Vec::<Value>::new());
+    Ok(db.drop_db().await?)
+}

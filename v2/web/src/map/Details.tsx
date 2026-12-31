@@ -6,7 +6,7 @@ import { bits, formatValue } from '../status/graph'
 import { TONES } from '../status/states'
 import { Time } from '../time/Time'
 import { Button, Card, buttonClass, cx } from '../ui'
-import { around, count, deviceLook, isDown, lineOf, nameOf, nodeOf, odd, saidBy, type Chosen, type MapDevice, type MapEnd, type MapLink, type NetworkMap } from './map'
+import { around, count, deviceLook, isDown, isReached, lineOf, nameOf, nodeOf, odd, saidBy, type Chosen, type MapDevice, type MapEnd, type MapLink, type NetworkMap } from './map'
 
 /** It lies on the map, which stays where it is. */
 const PANEL = 'max-h-full overflow-y-auto shadow-2xl'
@@ -76,7 +76,9 @@ function DeviceCard({ map, device, close, onChoose }: { map: NetworkMap; device:
   const host = useHost(device.id).data
   const services = useHostServices(device.id).data?.items
   const problems = useProblems(device.id).data?.filter((p) => !p.closed_at) ?? []
-  const { up, beside, ...below } = around(map, device.id)
+  const { up: above, beside, ...below } = around(map, device.id)
+  const up = above.filter((l) => !isReached(l))
+  const through = map.links.filter((l) => isReached(l) && l.a.host_id === device.id)
   const site = map.sites.find((s) => s.id === device.site_id)
   const mates = (nodeOf(map.drawing, device.id)?.devices ?? []).flatMap((id) => map.devices.find((d) => d.id === id) ?? [])
   const behind = [
@@ -112,9 +114,18 @@ function DeviceCard({ map, device, close, onChoose }: { map: NetworkMap; device:
               <Cables map={map} device={device.id} links={up} />
             </Row>
           )}
-          {beside.length > 0 && (
+          {through.length > 0 && (
+            <Row name="Reached through">
+              {through.map((l) => (
+                <div key={l.id}>
+                  <EndName map={map} link={l} end={l.b} />, link not seen
+                </div>
+              ))}
+            </Row>
+          )}
+          {beside.some((l) => !isReached(l)) && (
             <Row name="Beside it">
-              <Cables map={map} device={device.id} links={beside} />
+              <Cables map={map} device={device.id} links={beside.filter((l) => !isReached(l))} />
             </Row>
           )}
           {behind.length > 0 && <Row name="Behind it">{behind.join(', ')}</Row>}
@@ -187,16 +198,17 @@ const STATES = { up: 'Up', down: 'Down', unknown: 'Not known' }
 function LinkCard({ map, links, close }: { map: NetworkMap; links: MapLink[]; close: ReactNode }) {
   const name = (e: MapEnd | undefined, l: MapLink | undefined) => map.devices.find((d) => d.id === e?.host_id)?.name ?? (l?.basis === 'port' ? 'Internet' : 'Another site')
   const [first] = links
-  const cables = links.filter((l) => !l.line).length
+  const cables = links.filter((l) => !l.line && !isReached(l)).length
   return (
     <Card className={PANEL} title={`${name(first?.a, first)} to ${name(first?.b, first)}`} detail={cables > 1 ? count(cables, 'cable') : undefined} actions={close}>
       <div className="grid gap-4">
         {links.map((l) => (
           <dl key={l.id} className="grid grid-cols-[5.5rem_minmax(0,1fr)] gap-x-3 gap-y-1.5 border-t border-line/60 pt-3 text-sm first:border-0 first:pt-0">
-            <Row name={l.line ? 'Line' : 'Ports'}>
-              <EndName map={map} link={l} end={l.a} /> to <EndName map={map} link={l} end={l.b} />
+            <Row name={l.line || isReached(l) ? 'Line' : 'Ports'}>
+              <EndName map={map} link={l} end={l.a} /> {isReached(l) ? 'is reached through' : 'to'} <EndName map={map} link={l} end={l.b} />
             </Row>
-            {(!l.line || l.service) && (
+            {isReached(l) && <Row name="Link">Not seen by Sentinel</Row>}
+            {!isReached(l) && (!l.line || l.service) && (
               <Row name="State">
                 <span className={cx(l.state === 'down' && 'font-semibold text-crit')}>{STATES[l.state]}</span>
                 {l.speed_bps !== null && `, ${bits(l.speed_bps)}`}

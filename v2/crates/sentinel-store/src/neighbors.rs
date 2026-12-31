@@ -234,6 +234,9 @@ pub struct Candidates {
     pub chassis: BTreeMap<String, Vec<i64>>,
     /// By the MAC address of a port.
     pub macs: BTreeMap<String, Vec<i64>>,
+    /// By the MAC address that routers have for the address of a host: also for
+    /// one whose ports nobody can read.
+    pub held: BTreeMap<String, Vec<i64>>,
     /// By address.
     pub addresses: BTreeMap<String, Vec<i64>>,
     /// Hosts with the names they go by, in small letters.
@@ -243,7 +246,7 @@ pub struct Candidates {
 }
 
 /// Looks for hosts, other than this one, with these chassis ids, addresses
-/// (without a prefix) and names (small letters, without a domain).
+/// (without a prefix) and names (small letters, without a domain). `at`: now.
 pub async fn candidates(
     conn: &mut PgConnection,
     host: i64,
@@ -251,6 +254,7 @@ pub async fn candidates(
     macs: &[String],
     addresses: &[String],
     names: &[String],
+    at: i64,
 ) -> Result<Candidates, StoreError> {
     let mut out = Candidates::default();
     for r in sqlx::query!(
@@ -273,6 +277,11 @@ pub async fn candidates(
     .await?
     {
         out.macs.entry(r.mac).or_default().push(r.host_id);
+    }
+    for o in crate::connected::owners(&mut *conn, macs, at).await? {
+        if o.host_id != host {
+            out.held.entry(o.mac).or_default().push(o.host_id);
+        }
     }
     for r in sqlx::query!(
         r#"SELECT DISTINCT host(a.address) AS "address!", h.id
@@ -302,6 +311,7 @@ pub async fn candidates(
     let named = out.names.iter().map(|(id, _)| *id);
     let ids: Vec<i64> = named
         .chain(out.macs.values().flatten().copied())
+        .chain(out.held.values().flatten().copied())
         .chain(out.addresses.values().flatten().copied())
         .collect();
     for r in sqlx::query!(

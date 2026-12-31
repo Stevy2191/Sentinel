@@ -6,6 +6,7 @@ use std::time::Duration;
 use anyhow::Result;
 use sentinel_server::api::connected;
 use sentinel_server::connections::parents;
+use sentinel_server::devices::neighbors as find;
 use sentinel_server::devices::ports;
 use sentinel_server::devices::tables::{self, Ask};
 use sentinel_server::maps::{View, World};
@@ -467,6 +468,58 @@ async fn links_from_neighbors_and_mac_tables() -> Result<()> {
     assert_eq!(n, 4);
     assert!(now.iter().all(|l| l.ends_with(" faded")), "{now:?}");
     assert_eq!(read(month + 300 + 7 * 86_400).await?, (vec![], 6));
+    Ok(db.drop_db().await?)
+}
+
+/// A switch that says no more than its MAC address, and that cannot be read:
+/// only the firewall knows whose address that is.
+#[tokio::test]
+async fn a_neighbor_is_known_by_the_address_a_router_has_for_it() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let fw = host(&db, "fw-01", "10.20.0.1").await?;
+    let silent = host(&db, "sw-01", "10.20.0.2").await?;
+    let sw = host(&db, "sw-02", "10.20.0.3").await?;
+    let (f, s) = (with_ports(&db, fw, 2).await?, with_ports(&db, sw, 4).await?);
+    let mac = "02:00:00:00:00:02".to_owned();
+    let mut heard = Heard {
+        interface_id: Some(s[3]),
+        protocol: "lldp".to_owned(),
+        key: mac.clone(),
+        kind: "switch".to_owned(),
+        ..Heard::default()
+    };
+    let who = async |heard: &Heard| -> Result<Option<i64>> {
+        let mut conn = db.store.pool().acquire().await?;
+        let [chassis, macs, addresses, names] = find::clues(std::slice::from_ref(heard));
+        let ours = neighbors::candidates(&mut conn, sw, &chassis, &macs, &addresses, &names, T0).await?;
+        Ok(find::host_of(heard, &ours))
+    };
+    assert_eq!(who(&heard).await?, None);
+    // Not even a link from the MAC table: something that is no host of ours,
+    // as far as anyone knows, is on that port.
+    has(&db, sw, &[(s[3], mac.clone())], T0).await?;
+    let mut tx = db.store.pool().begin().await?;
+    neighbors::sync(&mut tx, sw, std::slice::from_ref(&heard), true, T0).await?;
+    let arp = HasAddress {
+        interface_id: Some(f[1]),
+        address: "10.20.0.2".parse()?,
+        mac,
+    };
+    stations::sync_arp(&mut tx, fw, &[arp], true, T0).await?;
+    tx.commit().await?;
+    assert_eq!(links(&db, T0).await?.0, Vec::<String>::new());
+
+    heard.peer_id = who(&heard).await?;
+    assert_eq!(heard.peer_id, Some(silent));
+    let mut tx = db.store.pool().begin().await?;
+    neighbors::sync(&mut tx, sw, &[heard], true, T0 + 300).await?;
+    tx.commit().await?;
+    assert_eq!(
+        links(&db, T0 + 300).await?.0,
+        [format!("{silent} ? - {sw} 0/4 one_end")]
+    );
     Ok(db.drop_db().await?)
 }
 

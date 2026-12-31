@@ -4,6 +4,7 @@
 
 pub mod fast;
 pub mod hand;
+pub mod reached;
 pub mod routing;
 pub mod search;
 pub mod tiles;
@@ -17,6 +18,7 @@ use sentinel_map::hand::Applied;
 use sentinel_map::network::{Device, Kind, Link, Site, Tier};
 use sentinel_map::sites::{SiteDrawing, SitePlaces, Sites};
 use sentinel_map::{Drawing, Network, Options, Places, Put};
+use sentinel_store::found_parents::{self, Pair};
 use sentinel_store::links_between::{self, Link as Cable};
 use sentinel_store::map_changes::{self, Change, Revision};
 use sentinel_store::maps::{self as store, Candidate, Drawn, Redundant};
@@ -175,6 +177,10 @@ pub struct World {
     pub roles: HashMap<i64, String>,
     /// All links that nobody hid.
     pub links: Vec<Cable>,
+    /// The links that somebody hid everywhere: the two hosts of each.
+    pub concealed: Vec<(i64, i64)>,
+    /// What hosts are reached through, seen or not.
+    pub reached: Vec<Pair>,
     /// Ports to the internet: host and port.
     pub internet: Vec<(i64, i64)>,
     /// What backs what up, as people say in redundancy groups.
@@ -206,6 +212,10 @@ impl World {
         // First, so that a change in between is noticed when saving.
         let revision = map_changes::revision(conn, folder).await?;
         let hand = map_changes::list(conn, folder).await?;
+        let (concealed, links): (Vec<Cable>, Vec<Cable>) = links_between::list(conn)
+            .await?
+            .into_iter()
+            .partition(|l| l.hidden);
         let mut world = Self {
             hosts: store::candidates(conn, folder)
                 .await?
@@ -216,11 +226,9 @@ impl World {
                 .into_iter()
                 .filter_map(|(h, c)| Some((h, c.built_in?)))
                 .collect(),
-            links: links_between::list(conn)
-                .await?
-                .into_iter()
-                .filter(|l| !l.hidden)
-                .collect(),
+            links,
+            concealed: concealed.iter().map(|l| (l.a.host_id, l.b.host_id)).collect(),
+            reached: found_parents::all(conn).await?,
             internet: store::internet_ports(conn).await?,
             redundant: store::redundant(conn).await?,
             hand: Vec::new(),
@@ -435,6 +443,9 @@ impl World {
                 (false, true) if away(a) => out.links.push(link(l.id, ELSEWHERE, b)),
                 _ => {}
             }
+        }
+        for (id, host, parent) in self.unseen_ways(|h| on.contains_key(&h)) {
+            out.links.push(link(id, host, parent));
         }
         for (host, port) in self.internet.iter().filter(|(h, _)| on.contains_key(h)) {
             out.links.push(link(-port, INTERNET, *host));

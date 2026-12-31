@@ -327,7 +327,7 @@ impl Ports {
         heard::itself(&mut tx, host, hello.name.as_deref(), said.chassis.as_deref()).await?;
         if !said.heard.is_empty() {
             let [chassis, macs, addresses, names] = neighbors::clues(&said.heard);
-            let ours = heard::candidates(&mut tx, host, &chassis, &macs, &addresses, &names).await?;
+            let ours = heard::candidates(&mut tx, host, &chassis, &macs, &addresses, &names, at).await?;
             let mut theirs: BTreeMap<i64, Vec<Interface>> = BTreeMap::new();
             for h in &mut said.heard {
                 let Some(peer) = neighbors::host_of(h, &ours) else {
