@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use sentinel_store::audit::{self, Actor, Change, ChangeAction, Origin};
 use sentinel_store::service_dependencies::{self as store, Dependency};
 use sentinel_store::services::{self, Service};
-use sentinel_store::{Store, StoreError, hosts};
+use sentinel_store::{Store, StoreError, hosts, lines};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::PgConnection;
@@ -25,6 +25,11 @@ pub struct DependenciesView {
     pub depends_on: Vec<DependencyView>,
     /// Services that depend on it.
     pub needed_by: Vec<DependencyView>,
+    /// Checks of the internet lines it runs over, at either end. Sentinel finds
+    /// these by itself; they are not part of what is set.
+    pub lines: Vec<DependencyView>,
+    /// VPN tunnels that run over the line this checks, found the same way.
+    pub over_line: Vec<DependencyView>,
     /// Those outside your sites. Changes leave them as they are.
     pub hidden: usize,
 }
@@ -108,10 +113,14 @@ pub async fn get(
         .ok_or(DependencyError::NotFound)?;
     let (depends_on, a) = split(scope, store::list(conn, service, false).await?);
     let (needed_by, b) = split(scope, store::list(conn, service, true).await?);
+    let (on_lines, c) = split(scope, lines::list(conn, service, false).await?);
+    let (over_line, d) = split(scope, lines::list(conn, service, true).await?);
     Ok(DependenciesView {
         depends_on,
         needed_by,
-        hidden: a + b,
+        lines: on_lines,
+        over_line,
+        hidden: a + b + c + d,
     })
 }
 

@@ -371,6 +371,7 @@ const NO_RETENTION: &[(&str, &str)] = &[
     ("outside_services", "one row per host; written by people"),
     ("wall_jacks", "one row per port; written by people"),
     ("subnets", "written by people"),
+    ("line_links", "a few rows per VPN tunnel"),
     ("interface_addresses", "the addresses that routers have now"),
     ("sentinel_place", "one row"),
     ("parent_proposals", "a few rows per host"),
