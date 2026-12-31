@@ -4,6 +4,7 @@ import { folderPath, useFolders } from '../inventory/queries'
 import { FormError } from '../feedback/FormError'
 import { Button, Checkbox, Modal, Select, TextInput } from '../ui'
 import type { FoundCheck } from './discovery'
+import { FactList } from './FactList'
 
 export interface Reviewed {
   name: string
@@ -31,7 +32,6 @@ export function ReviewDialog({ title, facts, start, checks, action, busy, error,
   const folders = useFolders()
   const [r, setR] = useState(start)
   const chosen = new Set(r.checks)
-  const said = facts.filter((f): f is [string, string] => !!f[1])
   return (
     <Modal
       open
@@ -53,16 +53,7 @@ export function ReviewDialog({ title, facts, start, checks, action, busy, error,
           <Select label="Type" value={r.kind} onChange={(e) => setR({ ...r, kind: e.target.value as HostKind })} options={HOST_KINDS.filter((k) => isDevice(k.kind)).map((k) => ({ value: k.kind, label: k.title }))} />
           <Select label="Folder" value={String(r.folder)} onChange={(e) => setR({ ...r, folder: Number(e.target.value) })} options={(folders.data ?? []).map((f) => ({ value: String(f.id), label: folderPath(f) }))} />
         </div>
-        {said.length > 0 && (
-          <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
-            {said.map(([label, value]) => (
-              <div key={label} className="flex min-w-0 gap-3">
-                <dt className="w-28 shrink-0 text-muted">{label}</dt>
-                <dd className="min-w-0 break-words">{value}</dd>
-              </div>
-            ))}
-          </dl>
-        )}
+        <FactList facts={facts} />
         <fieldset>
           <legend className="mb-2 text-sm font-semibold">Will monitor</legend>
           <div className="grid max-h-64 gap-2 overflow-y-auto sm:grid-cols-2">
