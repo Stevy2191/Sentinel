@@ -1,9 +1,10 @@
 import type { GraphLine, GraphValue } from '../graphs/graphs'
+import { ERROR_KINDS } from './error-kinds'
 import type { Port } from './ports'
 
 /** One way to look at a port over time: values with one unit. */
 export interface PortView {
-  key: 'bits' | 'share' | 'trouble' | 'packets' | 'light' | 'optic' | 'power'
+  key: 'bits' | 'share' | 'trouble' | 'kinds' | 'packets' | 'light' | 'optic' | 'power'
   name: string
   values: GraphValue[]
 }
@@ -24,6 +25,7 @@ export function views(values: GraphValue[], port: Pick<Port, 'speed_bps' | 'kind
     // What VLANs and tunnels say of their speed means nothing.
     { key: 'share', name: 'Percent of its speed', values: port.speed_bps && port.kind !== 'virtual' ? traffic : [] },
     { key: 'trouble', name: 'Errors and discards', values: trouble.length ? trouble : of(TROUBLE_IN_ALL) },
+    { key: 'kinds', name: 'Kinds of errors', values: of(ERROR_KINDS.map((k) => k.metric)) },
     { key: 'packets', name: 'Packets per second', values: of(PACKETS) },
     { key: 'light', name: 'Light of the optic', values: of(['port.light_in', 'port.light_out']) },
     { key: 'optic', name: 'Temperature of the optic', values: of(['port.optic_temp']) },

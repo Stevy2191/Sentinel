@@ -17,6 +17,7 @@ use super::neighbors;
 use super::port_check::{DISCARDS, ERRORS, Flaps, PortNow, USED};
 use super::port_extras::{Place, Places};
 use super::port_hour::{Flow, counts_bytes};
+use super::port_kinds::{self, Kinds};
 use super::ports;
 use super::roles::{self, Around};
 use super::traffic::{COUNTED, Counts, Rates, Read, Track, restarted, utilization};
@@ -82,6 +83,8 @@ pub struct Ports {
     tracks: HashMap<i64, Track>,
     /// When they went up and down, by id too.
     flaps: HashMap<i64, Flaps>,
+    /// What kinds of errors they have.
+    kinds: Kinds,
     /// The device did not tell of all its ports.
     partial: bool,
     /// When all were read.
@@ -154,6 +157,30 @@ impl Ports {
             quick = iftable::quick(device, &often).await?;
             let few: BTreeSet<u32> = often.iter().map(|(n, _)| *n).collect();
             let (when, counters) = iftable::counters(device).await?;
+            let bad = |n: &u32| {
+                let counts = counters.get(n);
+                counts.is_some_and(|c| c[2..4].iter().flatten().any(|c| c.value > 0))
+            };
+            let bad: Vec<port_kinds::Port> = self
+                .now
+                .iter()
+                .filter(|(n, k)| k.seen.kind == Kind::Physical && bad(n))
+                .map(|(n, k)| port_kinds::Port {
+                    number: *n,
+                    id: k.id,
+                    name: k.seen.name.clone(),
+                })
+                .collect();
+            let object_id = hello.object_id.as_ref();
+            match self
+                .kinds
+                .read(device, object_id, hello.uptime, self.ahead, &bad)
+                .await
+            {
+                Ok(kinds) => out.readings.extend(kinds),
+                // Not worth losing the ports for.
+                Err(e) => tracing::debug!(error = %e, host_id = host, "kinds of errors were not read"),
+            }
             for (n, counts) in counters {
                 if let Some(k) = self.now.get(&n).filter(|_| !few.contains(&n)).cloned() {
                     let rates = self.rates(&k, when, hello.uptime, counts);

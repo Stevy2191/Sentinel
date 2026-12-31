@@ -181,7 +181,7 @@ CROSS JOIN LATERAL (SELECT CASE WHEN i.if_index >= 25 THEN 62.0 / (i.if_index - 
 CROSS JOIN LATERAL (VALUES
     ('port.in', 'bps', pct / 100 * i.speed_bps), ('port.out', 'bps', pct / 250 * i.speed_bps),
     ('port.in_used', '%', pct), ('port.out_used', '%', pct / 2.5),
-    ('port.in_errors', '/s', CASE i.if_index WHEN 2 THEN 0.4 ELSE 0 END), ('port.out_errors', '/s', 0)) m (metric, unit, value)
+    ('port.in_errors', '/s', CASE i.if_index WHEN 2 THEN 0.4 WHEN 26 THEN 0.7 ELSE 0 END), ('port.out_errors', '/s', 0)) m (metric, unit, value)
 WHERE h.name = 'core-sw-02' AND i.kind = 'physical' AND i.oper_status = 'up'
 UNION ALL
 -- The optics of the uplinks, one of them with too little light, and the
@@ -193,6 +193,12 @@ CROSS JOIN LATERAL (VALUES
     ('port.light_out', 'dBm', -2.4), ('port.light_out_low', 'dBm', -8.2), ('port.light_out_high', 'dBm', 0.5),
     ('port.optic_temp', 'C', 41.5), ('port.optic_temp_low', 'C', -5), ('port.optic_temp_high', 'C', 75)) m (metric, unit, value)
 WHERE h.name = 'core-sw-02' AND i.if_index IN (25, 26)
+UNION ALL
+-- The kinds of errors of the port with too little light.
+SELECT i.host_id, m.metric, i.id::text, 'gauge', '/s', m.value, 0, m.value * 2, now() - interval '3 minutes'
+FROM interfaces i JOIN hosts h ON h.id = i.host_id
+CROSS JOIN LATERAL (VALUES ('port.err_symbol', 0.65), ('port.err_crc', 0.048), ('port.err_long', 0), ('port.err_other', 0.002)) m (metric, value)
+WHERE h.name = 'core-sw-02' AND i.if_index = 26
 UNION ALL
 SELECT i.host_id, 'port.poe_power', i.id::text, 'gauge', 'W', 3.2 + i.if_index * 0.7, 0, 15.4, now() - interval '3 minutes'
 FROM interfaces i JOIN hosts h ON h.id = i.host_id

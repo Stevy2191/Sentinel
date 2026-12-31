@@ -308,6 +308,32 @@ translates. Rules and alert actions that name a check without the brackets still
 
 Rules in `thresholds.port` can have `port_roles`.
 
+## Kinds of errors
+
+`port_kinds::Kinds` reads them after the counters of all ports (every five minutes), for physical
+ports whose `ifInErrors` or `ifOutErrors` is above 0, and keeps rates a second by port. No check
+uses them. An error there never costs the ports their values.
+
+| Value | From |
+| --- | --- |
+| `port.err_crc` | `dot3StatsAlignmentErrors` and `dot3StatsFCSErrors` |
+| `port.err_symbol` | `dot3StatsSymbolErrors` |
+| `port.err_long` | `dot3StatsFrameTooLongs` |
+| `port.err_inside` | `dot3StatsInternalMacReceiveErrors` |
+| `port.err_late` | `dot3StatsLateCollisions` and `dot3StatsExcessiveCollisions`: outgoing, so not part of `ifInErrors` |
+| `port.err_short` | `locIfInRunts` (`1.3.6.1.4.1.9.2.2.1.1.10`), only asked of Cisco. It has the type of a plain number but only goes up |
+| `port.err_other` | What is left of `ifInErrors`, never below 0 |
+
+- A kind that is still 0 since the switch started gives no value, so that there are no graphs of nothing.
+- Some switches leave a kind out of `ifInErrors` (a Catalyst 3850 did with symbol errors), or renew
+  the total a little later. What the kinds are ahead is carried to the next reading, up to 1000.
+- After a restart or a cleared counter that reading gives nothing.
+- Seen on real switches: Catalyst 2960X, 3850, 4500-X and 9300, and an EdgeSwitch, have the table. The
+  runts were compared with the total on a 2960X only.
+
+The page (`PortErrors.tsx`) adds up the points of the last 24 hours. The usual causes are in
+`error-kinds.ts` and the Help article; keep them the same.
+
 ## Optics and power over Ethernet
 
 `port_extras::Extras` reads them each time all ports are read (every five

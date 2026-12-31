@@ -5,6 +5,7 @@ import { usePageTitle } from '../app/page-title'
 import { can, useMe } from '../auth/session'
 import { MonthTable } from '../devices/MonthTable'
 import { PortAlerts } from '../devices/PortAlerts'
+import { PortErrors } from '../devices/PortErrors'
 import { PortRole } from '../devices/PortRole'
 import { PortState } from '../devices/PortState'
 import { PortTraffic } from '../devices/PortTraffic'
@@ -140,9 +141,12 @@ function Detail({ host, port, ports }: { host: Host; port: Port; ports: Port[] }
       <Tiles host={host.id} port={port} />
       <PortTraffic host={host.id} port={port} />
       <div className="grid items-start gap-4 xl:grid-cols-2">
-        <Card title="By month" detail="95th percentile and total">
-          <MonthTable host={host.id} ports={[port.id]} />
-        </Card>
+        <div className="grid min-w-0 gap-4">
+          <PortErrors host={host.id} port={port} />
+          <Card title="By month" detail="95th percentile and total">
+            <MonthTable host={host.id} ports={[port.id]} />
+          </Card>
+        </div>
         <div className="grid min-w-0 gap-4">
           <Card title="Details">
             <div className="grid gap-5">
