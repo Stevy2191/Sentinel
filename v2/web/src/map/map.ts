@@ -69,6 +69,8 @@ export interface Grid {
 export interface Drawing {
   width: number
   height: number
+  /** The site that the others stand around. */
+  center?: number | null
   frames: Array<{ site: number | null; rect: Rect; title: Rect }>
   nodes: Node[]
   lines: Line[]
@@ -143,7 +145,7 @@ export interface MapLink {
   redundancy: 'pair' | 'standby' | 'in_use' | null
 }
 
-export type ChangeKind = 'move' | 'name' | 'hide' | 'note' | 'zone' | 'link'
+export type ChangeKind = 'move' | 'name' | 'center' | 'hide' | 'note' | 'zone' | 'link'
 
 /** Something that was changed by hand. */
 export interface MapChange {

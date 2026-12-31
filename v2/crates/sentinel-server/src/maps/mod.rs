@@ -31,7 +31,7 @@ pub const INTERNET: i64 = -1;
 pub const ELSEWHERE: i64 = -2;
 /// When the way things are drawn changes, this goes up, and every map is
 /// drawn again from the places it remembers.
-const DRAWING: u32 = 2;
+const DRAWING: u32 = 3;
 /// A drawing takes a few milliseconds. This is for one that never ends.
 const LIMIT: Duration = Duration::from_secs(10);
 /// How often maps that people look at are brought up to date without them:
@@ -385,6 +385,8 @@ impl World {
     pub fn network(&self, view: View) -> Network {
         let mut out = Network {
             whole: self.group == Group::Role,
+            // The frames of the others are not those of sites.
+            center: self.center().filter(|_| self.group == Group::Site),
             ..Network::default()
         };
         let (hidden, unseen) = (self.hidden_hosts(), self.hidden_links());

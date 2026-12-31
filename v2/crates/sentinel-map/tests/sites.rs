@@ -17,6 +17,7 @@ fn star(n: i64) -> Sites {
             .collect(),
         links: (2..=n).map(|id| (1, id)).collect(),
         internet: (1..=n).collect(),
+        center: None,
     }
 }
 
@@ -196,4 +197,21 @@ fn the_check_finds_what_is_wrong() {
     .map(Vec::is_empty)
     .collect();
     assert_eq!(names, BTreeSet::from([false]));
+}
+
+#[test]
+fn the_main_site_can_be_chosen_and_given_back() {
+    let mut net = star(6);
+    net.sites.push(Site { id: 7, devices: 1 });
+    let (first, places) = sites(&net, None);
+    net.center = Some(3);
+    let (d, chosen) = sites(&net, places.as_ref());
+    good("chosen", &net, &d);
+    assert_eq!(d.main, Some(3));
+    assert_eq!(sites(&net, chosen.as_ref()).0, d);
+    // One that nothing is linked to cannot be the main one.
+    net.center = Some(7);
+    assert_eq!(sites(&net, chosen.as_ref()).0.main, Some(1));
+    net.center = None;
+    assert_eq!(sites(&net, chosen.as_ref()).0, first);
 }

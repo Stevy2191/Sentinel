@@ -77,6 +77,7 @@ fn same(a: &Change, b: &Change) -> bool {
         && match a.kind.as_str() {
             "move" => a.host_id == b.host_id,
             "name" => (a.host_id, a.site_id) == (b.host_id, b.site_id),
+            "center" => true,
             "hide" => (a.host_id, a.link_id) == (b.host_id, b.link_id),
             _ => false,
         }
@@ -210,6 +211,14 @@ impl World {
                 })
             })
             .collect()
+    }
+
+    /// The site that somebody put in the middle.
+    pub fn center(&self) -> Option<i64> {
+        self.hand
+            .iter()
+            .find(|c| c.kind == "center")
+            .and_then(|c| c.site_id)
     }
 
     /// The change that drew this link.

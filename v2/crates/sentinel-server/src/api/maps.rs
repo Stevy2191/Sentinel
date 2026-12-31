@@ -167,7 +167,7 @@ pub struct MapView {
 pub struct MapChange {
     /// Its id. That of a note or zone is the one in the drawing.
     pub id: i64,
-    /// `move`, `name`, `hide`, `note`, `zone` or `link`.
+    /// `move`, `name`, `center`, `hide`, `note`, `zone` or `link`.
     pub kind: String,
     /// What was moved, named or hidden, or one end of a link.
     pub host_id: Option<i64>,
@@ -233,6 +233,11 @@ pub enum ChangeRequest {
         site_id: Option<i64>,
         /// The name.
         name: String,
+    },
+    /// Puts a site in the middle, with the others around it.
+    Center {
+        /// The site.
+        site_id: i64,
     },
     /// Leaves a device or a link out.
     Hide {
@@ -643,6 +648,7 @@ async fn wanted(
                 units: units.clamp(0, 500),
             })
         };
+        let site = |s: i64| world.hosts.values().any(|h| h.inside && h.site_id == Some(s));
         out.push(match c {
             ChangeRequest::Move { host_id, row, column } => Change {
                 host_id: Some(inside(host_id)?),
@@ -654,10 +660,9 @@ async fn wanted(
                 site_id,
                 name,
             } => {
-                let site = |s: &i64| world.hosts.values().any(|h| h.inside && h.site_id == Some(*s));
                 let (host_id, site_id) = match (host_id, site_id) {
                     (Some(h), None) => (Some(inside(h)?), None),
-                    (None, Some(s)) if site(&s) => (None, Some(s)),
+                    (None, Some(s)) if site(s) => (None, Some(s)),
                     _ => return Err(field_error("add", "Name one device or one site of this map.")),
                 };
                 Change {
@@ -666,6 +671,13 @@ async fn wanted(
                     words: words(&name, hand::NAME)?,
                     ..new("name")
                 }
+            }
+            ChangeRequest::Center { site_id } if site(site_id) => Change {
+                site_id: Some(site_id),
+                ..new("center")
+            },
+            ChangeRequest::Center { .. } => {
+                return Err(field_error("add", "Choose a site of this map."));
             }
             ChangeRequest::Hide {
                 host_id: Some(h),

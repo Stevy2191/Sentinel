@@ -33,6 +33,10 @@ describe('what is pending', () => {
     expect(p.add).toEqual([{ kind: 'name', host_id: 1, name: 'a' }, move(2), note, note, move(1, 3, 3)])
     expect(NOTHING.add).toEqual([])
   })
+  it('has one center', () => {
+    expect(withMore(NOTHING, { kind: 'center', site_id: 1 }, move(1), { kind: 'center', site_id: 2 }).add).toEqual([move(1), { kind: 'center', site_id: 2 }])
+    expect(said(change({ kind: 'center', host_id: null, host: null, site_id: 2, site: 'HQ' }))).toBe('Put HQ in the center')
+  })
   it('can be taken back, saved or not', () => {
     const p = withMore(NOTHING, move(1), move(2))
     expect(isUnsaved(2 ** 39) && !isUnsaved(7)).toBe(true)

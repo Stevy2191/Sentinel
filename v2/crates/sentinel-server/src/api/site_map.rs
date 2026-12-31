@@ -200,6 +200,7 @@ pub async fn read(
             .collect(),
         links: links.iter().map(|l| (l.a, l.b)).collect(),
         internet: sites.keys().copied().filter(|s| !wan(*s).is_empty()).collect(),
+        center: world.center(),
     };
     drop(conn);
     let drawing = draw_sites(&state.store, id, &net).await.map_err(failed)?;

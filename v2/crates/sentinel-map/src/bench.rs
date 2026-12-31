@@ -87,7 +87,7 @@ impl Build {
         core
     }
     /// Switches below a switch.
-    fn below(&mut self, site: i64, up: i64, n: usize) {
+    pub fn below(&mut self, site: i64, up: i64, n: usize) {
         for _ in 0..n {
             let s = self.switch(site);
             self.link(up, s);

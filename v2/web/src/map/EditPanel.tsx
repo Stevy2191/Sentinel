@@ -67,7 +67,26 @@ export function EditPanel({ editing, chosen, draft, onDone }: EditPanelProps) {
   }
   if (chosen && 'site' in chosen) {
     const site = map.sites.find((s) => s.id === chosen.site)
-    if (site) return <NameForm key={site.id} title={site.name} thing={site} busy={editing.busy !== null} close={close} onSave={(name) => void run((p) => renamed(p, saved, { site_id: site.id }, name))} />
+    if (site) {
+      const chose = map.changes.find((c) => c.kind === 'center' && c.site_id === site.id)
+      // Between two, there is no center.
+      const can = map.sites.length > 2 && map.drawing.center !== site.id
+      return (
+        <NameForm key={site.id} title={site.name} thing={site} busy={editing.busy !== null} close={close} onSave={(name) => void run((p) => renamed(p, saved, { site_id: site.id }, name))}>
+          {chose ? (
+            <Button size="sm" title="The sites go back to where they were" onClick={() => void run((p) => without(p, chose.id))}>
+              Undo center
+            </Button>
+          ) : (
+            can && (
+              <Button size="sm" title="The other sites go around it" onClick={() => void run((p) => withMore(p, { kind: 'center', site_id: site.id }))}>
+                Put in the center
+              </Button>
+            )
+          )}
+        </NameForm>
+      )
+    }
   }
   if (chosen && 'device' in chosen) {
     const device = map.devices.find((d) => d.id === chosen.device)

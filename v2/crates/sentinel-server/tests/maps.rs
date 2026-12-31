@@ -977,6 +977,53 @@ async fn a_map_is_changed_by_hand() -> Result<()> {
 }
 
 #[tokio::test]
+async fn a_site_is_put_in_the_center() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db, "noc", 1).await?;
+    let m = campus(&mut c).await?;
+    let path = format!("/api/v2/maps/{}", m.all);
+    let first = c.ok("GET", &path, None).await?;
+    let boxes = c.ok("GET", &format!("{path}/sites"), None).await?;
+    assert_ne!(boxes["drawing"]["main"], json!(m.annex));
+
+    let center = |site: i64| json!({ "kind": "center", "site_id": site });
+    let bad = json!({ "revision": 0, "add": [center(999_999)] });
+    let r = c.send("POST", &format!("{path}/changes"), Some(bad)).await?;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    // Only the last one counts.
+    let add = json!({ "revision": 0, "add": [center(m.main), center(m.annex)] });
+    let saved = c.ok("POST", &format!("{path}/changes"), Some(add)).await?;
+    assert_eq!(saved["drawing"]["center"], json!(m.annex));
+    let changes = saved["changes"].as_array().unwrap();
+    assert_eq!(changes.len(), 1);
+    assert_eq!(
+        (&changes[0]["kind"], &changes[0]["site"]),
+        (&json!("center"), &json!("Annex"))
+    );
+    assert_eq!(c.ok("GET", &path, None).await?["drawing"], saved["drawing"]);
+    let around = c.ok("GET", &format!("{path}/sites"), None).await?;
+    assert_eq!(around["drawing"]["main"], json!(m.annex));
+    // Frames that are no sites have no such center.
+    let vlans = c.ok("GET", &format!("{path}?group=vlan"), None).await?;
+    assert_ne!(vlans["drawing"]["center"], json!(m.annex));
+
+    // Choosing another one replaces it, and all of it can be taken back.
+    let add = json!({ "revision": 1, "add": [center(m.main)] });
+    let other = c.ok("POST", &format!("{path}/changes"), Some(add)).await?;
+    assert_eq!(other["drawing"]["center"], json!(m.main));
+    let id = &other["changes"][0]["id"];
+    let undo = json!({ "revision": 2, "remove": [id] });
+    let back = c.ok("POST", &format!("{path}/changes"), Some(undo)).await?;
+    assert_eq!(back["drawing"], first["drawing"]);
+    let again = c.ok("GET", &format!("{path}/sites"), None).await?;
+    assert_eq!(again["drawing"], boxes["drawing"]);
+    Ok(())
+}
+
+#[tokio::test]
 async fn a_drawn_cable_replaces_a_link_that_is_not_certain() -> Result<()> {
     let Some(db) = TestDb::migrated().await? else {
         return Ok(());

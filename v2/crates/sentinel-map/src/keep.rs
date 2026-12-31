@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 
 use crate::hand::Put;
-use crate::layout::{Arranged, Options, arrange, arrange_one, beside_or_below};
+use crate::layout::{Arranged, Options, arrange, arrange_one, beside_or_below, deal};
 use crate::network::{Network, Tier};
 use crate::plan::{Cell, Ground, Plan, Survey, plan, shown, survey};
 
@@ -106,6 +106,15 @@ pub struct Area {
     pub zones: Vec<Zone>,
 }
 
+/// The site that the others stand around.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Center {
+    /// Which one.
+    pub site: i64,
+    /// Somebody chose it. Else a new layout did.
+    pub by_hand: bool,
+}
+
 /// Everything a map remembers. To be stored as it is.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Places {
@@ -131,6 +140,12 @@ pub struct Places {
     /// more.
     #[serde(default)]
     pub home_units: BTreeMap<i64, i32>,
+    /// The site in the middle.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub center: Option<Center>,
+    /// How everything stood before somebody chose it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before: Option<Box<Places>>,
 }
 
 /// Why something cannot be put on the map.
@@ -358,6 +373,12 @@ impl Area {
     }
 }
 
+/// The site that somebody put in the middle, when it has a frame.
+fn chosen(network: &Network) -> Option<i64> {
+    let on = |c: &i64| network.devices.iter().any(|d| d.site == Some(*c));
+    network.center.filter(|_| !network.whole).filter(on)
+}
+
 /// The slots of a ground as they come from a new layout.
 fn wanted(plan: &Plan, block: usize, one: &crate::place::Placed) -> (Vec<Place>, i32) {
     // A narrow frame has its boxes in the middle.
@@ -391,11 +412,19 @@ impl Places {
     /// Lays everything out from nothing, around what somebody pinned.
     pub(crate) fn fresh(network: &Network, options: Options, old: Option<&Self>) -> Self {
         let survey = survey(network, None);
-        let plan = plan(network, &survey, options.fold);
+        let mut plan = plan(network, &survey, options.fold);
+        let center = chosen(network)
+            .map(|site| Center { site, by_hand: true })
+            .or_else(|| survey.busiest().map(|site| Center { site, by_hand: false }));
+        plan.center = center.and_then(|c| {
+            let own = Ground::Site(Some(c.site));
+            plan.blocks.iter().position(|b| b.ground == own)
+        });
         let Arranged { placed, bands } = arrange(&plan);
         let mut out = Self {
             fold: options.fold,
             hub: survey.hub,
+            center,
             ..Self::default()
         };
         let shared = (0..plan.blocks.len()).filter(|b| plan.blocks[*b].ground == Ground::Shared);
@@ -431,6 +460,60 @@ impl Places {
         if self.areas.is_empty() || self.fold != options.fold {
             return Self::fresh(network, options, Some(self));
         }
+        let (old, new) = (self.center.filter(|c| c.by_hand), chosen(network));
+        if old.map(|c| c.site) == new {
+            return self.renewed(network, options, now);
+        }
+        // What was before anybody chose one comes back first.
+        let base = match (old, &self.before) {
+            (None, _) => self,
+            (Some(_), Some(before)) => before.as_ref(),
+            (Some(_), None) => return Self::fresh(network, options, Some(self)),
+        };
+        match new {
+            Some(site) if base.fold == options.fold => base.around(site, network, options, now),
+            Some(_) => Self::fresh(network, options, Some(base)),
+            None => base.update(network, options, now),
+        }
+    }
+
+    /// The same with this site in the middle. Only frames move, unless its
+    /// upper rows stood above all others.
+    fn around(&self, site: i64, network: &Network, options: Options, now: i64) -> Self {
+        let mut out = if self.hub == Some(Some(site)) {
+            Self::fresh(network, options, Some(self))
+        } else {
+            self.renewed(network, options, now)
+        };
+        out.center = Some(Center { site, by_hand: true });
+        out.before = Some(Box::new(Self {
+            before: None,
+            ..self.clone()
+        }));
+        let survey = survey(network, Some(out.hub));
+        let (plan, _) = out.plan(network, &survey);
+        let sizes: Vec<(i32, usize)> = out.areas.iter().map(|a| (a.units, a.rows.len())).collect();
+        let mut areas: Vec<Area> = out
+            .areas
+            .iter()
+            .filter(|a| a.ground == Ground::Shared)
+            .cloned()
+            .collect();
+        for (band, of) in deal(&plan, &sizes).into_iter().enumerate() {
+            areas.extend(of.iter().map(|a| Area {
+                band: band + 1,
+                across: false,
+                ..out.areas[*a].clone()
+            }));
+        }
+        out.areas = areas;
+        // They are by band, and there is another line in each now.
+        out.heights.clear();
+        out
+    }
+
+    /// Finds places for what is new, and lets go of what is gone.
+    fn renewed(&self, network: &Network, options: Options, now: i64) -> Self {
         let survey = survey(network, Some(self.hub));
         let mut out = self.clone();
         for area in &mut out.areas {
@@ -721,6 +804,12 @@ impl Places {
         let mut of = Vec::new();
         for (a, area) in self.areas.iter().enumerate() {
             plan.blocks.push(survey.block(area.ground));
+            if self
+                .center
+                .is_some_and(|c| area.ground == Ground::Site(Some(c.site)))
+            {
+                plan.center = Some(a);
+            }
             for (p, place) in area.places.iter().enumerate().filter(|p| p.1.gone.is_none()) {
                 of.push((a, p));
                 plan.cells.push(Cell {

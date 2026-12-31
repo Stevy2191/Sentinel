@@ -6,6 +6,7 @@ import type { ChangeKind, Drawing, Grid, Ground, MapChange, MapLink, NetworkMap,
 export type Change =
   | { kind: 'move'; host_id: number; row: number; column: number }
   | { kind: 'name'; host_id?: number; site_id?: number; name: string }
+  | { kind: 'center'; site_id: number }
   | { kind: 'hide'; host_id?: number; link_id?: number }
   | { kind: 'note'; ground: Ground; row: number; column: number; text: string }
   | { kind: 'zone'; ground: Ground; row: number; column: number; rows: number; units: number; name: string }
@@ -27,9 +28,9 @@ export const isUnsaved = (id: number) => id >= UNSAVED
 
 export const MOST = { name: 60, note: 120 }
 
-/** A box has one place and one name; a second note is another note. */
+/** A box has one place and one name, and a map one middle; a second note is another note. */
 const about = (c: Change): string | null =>
-  c.kind === 'move' ? `move ${c.host_id}` : c.kind === 'name' ? `name ${c.host_id ?? ''} ${c.site_id ?? ''}` : c.kind === 'hide' ? `hide ${c.host_id ?? ''} ${c.link_id ?? ''}` : null
+  c.kind === 'move' ? `move ${c.host_id}` : c.kind === 'name' ? `name ${c.host_id ?? ''} ${c.site_id ?? ''}` : c.kind === 'center' ? 'center' : c.kind === 'hide' ? `hide ${c.host_id ?? ''} ${c.link_id ?? ''}` : null
 
 /** With more; the later one counts. */
 export function withMore(p: Pending, ...more: Change[]): Pending {
@@ -147,7 +148,7 @@ export function area(d: Drawing, g: Grid, a: Point, b: Point): Slot & { rows: nu
   return { row, column, rows: Math.max(1, (rows[rows.length - 1] ?? row) - row + 1), units }
 }
 
-const VERBS: Record<ChangeKind, string> = { move: 'Moved', name: 'Named', hide: 'Hid', note: 'Note', zone: 'Zone', link: 'Drew' }
+const VERBS: Record<ChangeKind, string> = { move: 'Moved', name: 'Named', center: 'Put', hide: 'Hid', note: 'Note', zone: 'Zone', link: 'Drew' }
 
 /** "Drew core-sw-01 to dr-san-01". */
 export function describe(c: MapChange): string {
@@ -156,6 +157,8 @@ export function describe(c: MapChange): string {
   switch (c.kind) {
     case 'name':
       return `${VERBS.name} ${c.site ?? host} “${c.words}”`
+    case 'center':
+      return `${VERBS.center} ${c.site ?? 'a site'} in the center`
     case 'hide':
       return c.link_id === null ? `${VERBS.hide} ${host}` : `${VERBS.hide} the link ${ends}`
     case 'link':
