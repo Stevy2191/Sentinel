@@ -384,7 +384,12 @@ pub fn clues(heard: &[Heard]) -> [Vec<String>; 4] {
     let list = |s: BTreeSet<String>| s.into_iter().collect::<Vec<_>>();
     [
         list(lldp().map(|h| h.key.clone()).collect()),
-        list(lldp().filter_map(|h| mac(&h.key)).collect()),
+        list(
+            lldp()
+                .flat_map(|h| [mac(&h.key), mac(&h.port)])
+                .flatten()
+                .collect(),
+        ),
         list(heard.iter().filter_map(|h| h.address.clone()).collect()),
         list(
             heard
@@ -396,6 +401,22 @@ pub fn clues(heard: &[Heard]) -> [Vec<String>; 4] {
     ]
 }
 
+/// It names a port, a name or an address of its own, and none of them is this
+/// host's: another device that only has the same MAC address somewhere. Access
+/// points of one model can share that of a radio and call it their chassis.
+fn another(h: &Heard, id: i64, all: &Candidates) -> bool {
+    let its = |ids: Option<&Vec<i64>>| ids.is_some_and(|ids| ids.contains(&id));
+    let Some(port) = mac(&h.port).filter(|m| *m != h.key) else {
+        return false;
+    };
+    let name = short(&h.name);
+    let named = !name.is_empty() && !NAMELESS.contains(&name.as_str());
+    (named || h.address.is_some())
+        && !its(all.macs.get(&port))
+        && !all.names.iter().any(|(i, n)| *i == id && short(n) == name)
+        && !its(h.address.as_ref().and_then(|a| all.addresses.get(a)))
+}
+
 /// Which of our hosts a neighbor is: only when one alone fits.
 pub fn host_of(h: &Heard, all: &Candidates) -> Option<i64> {
     let one = |ids: Option<&Vec<i64>>| match ids.map(Vec::as_slice) {
@@ -403,12 +424,18 @@ pub fn host_of(h: &Heard, all: &Candidates) -> Option<i64> {
         _ => None,
     };
     let lldp = h.protocol == "lldp";
-    if lldp && let Some(id) = one(all.chassis.get(&h.key)) {
+    let same = |id: &i64| !another(h, *id, all);
+    if lldp && let Some(id) = one(all.chassis.get(&h.key)).filter(same) {
         return Some(id);
     }
     // A host that says it is another chassis is not this one.
     let fits = |id: &i64| !lldp || all.known.get(id).is_none_or(|c| *c == h.key);
-    if lldp && let Some(id) = one(all.macs.get(&h.key)).filter(fits) {
+    // Its port first: that address is on a cable, so no other device has it.
+    let port = mac(&h.port).filter(|_| lldp);
+    if let Some(id) = one(port.and_then(|m| all.macs.get(&m))).filter(fits) {
+        return Some(id);
+    }
+    if lldp && let Some(id) = one(all.macs.get(&h.key)).filter(fits).filter(same) {
         return Some(id);
     }
     let (name, bare) = (h.name.trim().to_lowercase(), short(&h.name));
@@ -431,7 +458,7 @@ pub fn host_of(h: &Heard, all: &Candidates) -> Option<i64> {
     }
     // Many say no more than their MAC address, and one that cannot be read
     // has no ports to know it by. Routers have its address.
-    one(all.held.get(&h.key)).filter(|id| lldp && fits(id))
+    one(all.held.get(&h.key)).filter(|id| lldp && fits(id) && same(id))
 }
 
 /// Looks at neighbors that no host fitted, now that this host is new or says
@@ -647,6 +674,27 @@ mod tests {
         );
         assert_eq!(of("02:00:00:00:00:05", "", None), None, "two with one address");
         assert_eq!(of("02:00:00:00:00:06", "", None), None, "it is another chassis");
+
+        // One with a port, a name and an address of its own is not the host
+        // that has the MAC address of its chassis.
+        let with = |key: &str, port: &str, name: &str, address| {
+            let h = Heard {
+                port: port.to_owned(),
+                ..heard(key, name, address)
+            };
+            host_of(&h, &all)
+        };
+        let own = "02:00:00:00:00:0a";
+        let there = Some("10.30.0.9");
+        assert_eq!(with(a, own, "annex-ap", there), None, "nothing else fits");
+        assert_eq!(with(b, own, "annex-ap", there), None);
+        assert_eq!(with("02:00:00:00:00:04", own, "annex-ap", there), None);
+        assert_eq!(with(a, own, "OTHER.example.org", there), Some(1), "its name");
+        assert_eq!(with(a, own, "", None), Some(1), "nothing speaks against it");
+        assert_eq!(with(a, "eth0", "annex-ap", there), Some(1));
+        assert_eq!(with(a, a, "annex-ap", there), Some(1), "one port is all it has");
+        assert_eq!(with("x", b, "annex-ap", there), Some(2), "that port is on 2");
+
         let mut cdp = heard("other", "other", None);
         cdp.protocol = "cdp".to_owned();
         assert_eq!(host_of(&cdp, &all), Some(1));

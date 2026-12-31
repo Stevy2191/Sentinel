@@ -184,7 +184,11 @@ and protocol. The API makes one of a neighbor that speaks both.
 - **Which host of ours** it is (`host_of`): by its chassis id, which every device
   we read tells us of itself (`snmp_devices.chassis`), by the MAC address of a
   port, its name, its name without the domain, or its address. Only when exactly
-  one host fits. A host that says it is another chassis never does, and names from
+  one host fits. A chassis id or MAC address alone is not enough when the neighbor names
+  the MAC address of its port and nothing else fits, neither that, nor its name, nor its
+  address (`another`): access points of one model can share the MAC address of a radio and
+  call it their chassis. Such a neighbor is no host of ours.
+  A host that says it is another chassis never does, and names from
   the factory ("UBNT") do not count. When a host is added or changed, and when its
   own ports are read, neighbors that no host fitted are looked at again
   (`recognize`), so "Add host" goes away at once.

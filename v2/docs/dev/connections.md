@@ -93,7 +93,10 @@ After 24 hours it is `faded`, after 7 days gone, counted from when nobody spoke 
 it though both could be asked. When one of the two is down, cut off, paused or
 silent over SNMP, the link stays as it was, however long that takes, and has its
 whole week afterwards. A port that turns up in another link ends the old one at
-once: that cable was moved.
+once: that cable was moved. One that a single device told of fades at once when that
+device says now that the neighbor on the port is none of our hosts (`mistaken`): it was
+taken for the wrong one. Nothing goes by a faded link, so parents that waited because of
+it go too; one that a person accepted stays until the link is gone.
 
 ### Worked out from MAC tables
 
