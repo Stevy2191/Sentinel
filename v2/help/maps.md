@@ -10,7 +10,7 @@ Click one to open its [page](sites.md). Lines are the links between the network
 devices of two sites, colored like those on the [network map](network-map.md): point at
 one to see how busy it is.
 
-- **Moving around:** drag the map, and use **+**, **−** or Ctrl and the mouse wheel. **Fit**
+- **Moving around:** drag the map, and use **+**, **−** or the mouse wheel. **Fit**
   shows all sites again.
 - **A spot with a number** is several sites close together. Click it to get
   closer; sites at the same place open as a list.

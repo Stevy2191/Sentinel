@@ -91,17 +91,26 @@ export function useZoom(box: RefObject<HTMLElement>, w: number, h: number, held?
 
   // A jump is shown as a short move, so that a person sees where it goes.
   const gliding = useRef(0)
-  const still = useCallback(() => cancelAnimationFrame(gliding.current), [])
+  // Where it goes. A second click before it is there goes on from there.
+  const goal = useRef<Camera | null>(null)
+  const still = useCallback(() => {
+    cancelAnimationFrame(gliding.current)
+    goal.current = null
+  }, [])
   useEffect(() => still, [still])
   const glide = useCallback(
     (to: Camera | null) => {
       still()
       const from = latest.current.now
       if (latest.current.size.w === 0 || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return setCamera(to)
+      goal.current = to ?? latest.current.all
       const start = performance.now()
       const step = (at: number) => {
         const part = Math.min(1, Math.max(0, (at - start) / GLIDE))
-        if (part === 1) return setCamera(to)
+        if (part === 1) {
+          goal.current = null
+          return setCamera(to)
+        }
         setCamera(between(from, to ?? latest.current.all, 1 - (1 - part) ** 3))
         gliding.current = requestAnimationFrame(step)
       }
@@ -112,7 +121,7 @@ export function useZoom(box: RefObject<HTMLElement>, w: number, h: number, held?
 
   const closer = useCallback((by: number, at?: Point) => {
     const { now, all, limits, size } = latest.current
-    return zoomed(now, by, at ?? { x: size.w / 2, y: size.h / 2 }, Math.min(all.scale, limits?.least ?? 1), limits?.most)
+    return zoomed(goal.current ?? now, by, at ?? { x: size.w / 2, y: size.h / 2 }, Math.min(all.scale, limits?.least ?? 1), limits?.most)
   }, [])
   const zoom = useCallback((by: number, at?: Point) => glide(closer(by, at)), [closer, glide])
 
