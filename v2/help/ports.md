@@ -49,9 +49,11 @@ count.
 **Details** shows whether the port gives power, and how much. The **PoE** column
 of the **Interfaces** tab shows it for all ports. A port with alerts warns when
 the switch reports a fault, such as a short circuit or a device that wants more
-than the port may give. The watts need a switch from Cisco, HP or Aruba, or
-one with Broadcom's software such as EdgeSwitch. Others may only tell on or
-off, or nothing at all: UniFi switches keep it to their controller.
+than the port may give. The watts need a switch from Cisco, HP or Aruba. Others
+may only tell on or off, or nothing at all: UniFi switches keep it to their
+controller, and an EdgeSwitch does not tell it over SNMP either. Then the column
+is left out. For an EdgeSwitch, the watts are in its own command line:
+`show poe status all`.
 
 ## By month
 
