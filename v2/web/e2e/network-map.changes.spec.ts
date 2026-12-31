@@ -86,6 +86,27 @@ test('a map is changed by hand, saved together, and put back', async ({ page }) 
   await expect(map.getByRole('button', { name: /Replication/ })).toHaveCount(0)
 })
 
+test('a site is put in the center, and goes back', async ({ page }) => {
+  await page.goto('/map')
+  const map = page.getByRole('group', { name: 'Map of All hosts' })
+  await expect(map.getByRole('button', { name: /^core-sw-01,/ })).toBeVisible()
+  // The data center has only servers.
+  await page.getByRole('button', { name: 'Map settings' }).click()
+  await page.getByRole('dialog', { name: 'Map settings' }).getByLabel('Servers and hypervisors').check()
+  await page.getByRole('button', { name: 'Edit layout' }).click()
+  const list = page.getByRole('list', { name: 'Changed by hand' })
+  // From far away the sites are one box each: the keys reach the name anyway.
+  while (!(await map.getByRole('button', { name: 'Site Annex' }).isVisible())) await page.getByRole('button', { name: 'Zoom in' }).click()
+  await map.getByRole('button', { name: 'Site Annex' }).press('Enter')
+  await page.getByRole('button', { name: 'Put in the center' }).click()
+  await expect(list.getByText('Put Annex in the center')).toBeVisible()
+  await map.getByRole('button', { name: 'Site Annex' }).press('Enter')
+  await page.getByRole('button', { name: 'Undo center' }).click()
+  await expect(list).toBeHidden()
+  await page.getByRole('button', { name: 'Cancel' }).click()
+  await expect(page.getByRole('button', { name: 'Edit layout' })).toBeVisible()
+})
+
 test('a link that is not certain is confirmed with one click', async ({ page }) => {
   await page.goto('/map')
   await page.getByRole('button', { name: 'Edit layout' }).click()
