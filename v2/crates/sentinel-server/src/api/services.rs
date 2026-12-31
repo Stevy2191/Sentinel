@@ -269,7 +269,8 @@ pub async fn read(
 }
 
 /// A value of a device can be given by its name in a MIB; its number is
-/// kept. A name nobody knows stays, and the settings are refused.
+/// kept. A name nobody knows stays, and the settings are refused. So is what
+/// a MIB calls a password: what a check reads is kept.
 async fn name_to_number(state: &AppState, params: &mut serde_json::Value) -> Result<(), ApiError> {
     use crate::devices::single;
     if params.get("part").and_then(|p| p.as_str()) != Some(single::VALUE) {
@@ -278,13 +279,19 @@ async fn name_to_number(state: &AppState, params: &mut serde_json::Value) -> Res
     let Some(at) = params.get("oid").and_then(|o| o.as_str()) else {
         return Ok(());
     };
-    if single::numbers(at).is_some() {
-        return Ok(());
-    }
-    let library = crate::mibs::current(&state.store)
-        .await
-        .map_err(super::mibs::failed)?;
+    let library = match crate::mibs::current(&state.store).await {
+        Ok(l) => l,
+        // A number needs no MIB files.
+        Err(_) if single::numbers(at).is_some() => return Ok(()),
+        Err(e) => return Err(super::mibs::failed(e)),
+    };
     if let Some(oid) = super::mibs::number(&library, at) {
+        if crate::mibs::secret(&library, &oid) {
+            return Err(super::auth::field_error(
+                "oid",
+                "This may be a password, so Sentinel does not show it.",
+            ));
+        }
         let oid: Vec<String> = oid.iter().map(ToString::to_string).collect();
         params["oid"] = serde_json::Value::from(oid.join("."));
     }

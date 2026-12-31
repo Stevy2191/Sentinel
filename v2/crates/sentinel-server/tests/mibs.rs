@@ -355,6 +355,7 @@ async fn a_device_is_asked_by_name() -> Result<()> {
     for (oid, says) in [
         ("noSuchName.0", "a name from a MIB file"),
         ("1.3.6.1.6.3.18.1.1.1.2.1", "a password"),
+        ("1.3.6.1.4.1.4413.1.1.8.1.7.1.8.1", "a password"),
     ] {
         let r = c.send("POST", &checks, Some(up(oid))).await?;
         assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);

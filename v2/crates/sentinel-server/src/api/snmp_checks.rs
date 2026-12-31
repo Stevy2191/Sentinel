@@ -36,6 +36,8 @@ const LONGEST: Duration = Duration::from_secs(45);
 const MOST: usize = 20_000;
 /// Examples of a column.
 const EXAMPLES: usize = 5;
+/// Why a password is no check: its value would be kept.
+const PASSWORD: &str = "This may be a password, so Sentinel does not show it.";
 /// Checks to make at once.
 const CHOSEN: usize = 50;
 
@@ -360,7 +362,7 @@ fn answer(library: &Mibs, w: &Wanted, all: &[Wanted], skip: usize) -> MibAnswer 
     };
     let label = all
         .iter()
-        .filter(|o| table && same_row(o) && o.oid != w.oid)
+        .filter(|o| table && same_row(o) && o.oid != w.oid && !mibs::secret(library, &o.oid))
         .map(|o| (custom_checks::names_rows(&o.entry), o))
         .filter(|(fits, o)| *fits > 0 && o.now.iter().any(|(_, v)| v.text().is_some_and(|t| !t.is_empty())))
         .max_by_key(|(fits, _)| *fits)
@@ -374,9 +376,12 @@ fn answer(library: &Mibs, w: &Wanted, all: &[Wanted], skip: usize) -> MibAnswer 
         rows: w.rows,
         now: w.now.iter().map(|(o, v)| show(library, o, v)).collect(),
         useful: s.useful && !text,
-        not_a_check: s
-            .counts
-            .then(|| "It only counts up, so there is no value to compare.".to_owned()),
+        not_a_check: if mibs::secret(library, &w.oid) {
+            Some(PASSWORD.to_owned())
+        } else {
+            s.counts
+                .then(|| "It only counts up, so there is no value to compare.".to_owned())
+        },
         check: CustomCheck {
             oid,
             symbol: e.name.clone(),
@@ -412,6 +417,13 @@ fn chosen(library: &Mibs, c: CustomCheck) -> Result<Chosen, String> {
         .is_some_and(|e| e.base.starts_with("Counter"))
     {
         return Err("It only counts up, so there is no value to compare.".to_owned());
+    }
+    if [Some(&oid), label.as_ref()]
+        .into_iter()
+        .flatten()
+        .any(|o| mibs::secret(library, &o.0))
+    {
+        return Err(PASSWORD.to_owned());
     }
     if c.name.trim().is_empty() {
         return Err("Give it a name.".to_owned());
