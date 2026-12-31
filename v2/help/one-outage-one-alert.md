@@ -20,6 +20,9 @@ the router there.
 - With two parents, such as two core switches, one that is up is enough: a
   host that then does not answer is down itself.
 - A parent that is paused, disabled or has no check of its own is left out.
+- A host without a check of its own, such as an [outside service](outside-services.md), can
+  have parents too. Choose your firewall: while it is down, nobody is told that a website
+  or a cloud service cannot be reached. Without a parent, each one is told.
 
 Sentinel fills many of these in by itself, and shows the neighbors of a device when you
 add it: see

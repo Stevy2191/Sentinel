@@ -296,6 +296,42 @@ async fn one_outage_is_one_alert() -> Result<()> {
     Ok(())
 }
 
+/// A website on the internet has no check of its host. Its checks wait for the
+/// firewall in front, whichever fails first.
+#[tokio::test]
+async fn checks_without_a_host_check_wait_for_the_parents() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let fw = host(&mut c, "fw-hq-01", &[]).await?;
+    let body =
+        json!({"folder_id": 1, "name": "Example mail", "check_mode": "none", "address": "203.0.113.9"});
+    let mail = id(&c.ok("POST", "/api/v2/hosts", Some(body)).await?);
+    let body = json!({"parents": [fw]});
+    c.ok("PUT", &format!("/api/v2/hosts/{mail}/relatives"), Some(body))
+        .await?;
+    let web = json!({"name": "Web", "kind": "tcp", "params": {"port": 443}});
+    c.ok("POST", &format!("/api/v2/hosts/{mail}/services"), Some(web))
+        .await?;
+    let critical = Verdict::Service(sentinel_state::ServiceState::Critical);
+    up(&db, fw, T0).await?;
+
+    // The website is found first: it waits, and the firewall is asked.
+    result(&db, mail, "Web", T0 + 30, critical).await?;
+    assert!(told(&db).await?.is_empty());
+    assert!(waiting(&db, T0 + 30).await?.contains(&fw));
+    down(&db, fw, T0 + 31).await?;
+    assert_eq!(told(&db).await?, ["fw-hq-01"]);
+
+    // Back, and the website is still broken: now it is its own problem.
+    up(&db, fw, T0 + 60).await?;
+    assert_eq!(told(&db).await?, ["fw-hq-01"]);
+    result(&db, mail, "Web", T0 + 61, critical).await?;
+    assert_eq!(told(&db).await?, ["Example mail / Web", "fw-hq-01"]);
+    Ok(db.drop_db().await?)
+}
+
 #[tokio::test]
 async fn nothing_waits_for_ever_and_one_way_in_is_enough() -> Result<()> {
     let Some(db) = TestDb::migrated().await? else {

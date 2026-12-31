@@ -67,6 +67,8 @@ starts `held`. `settle_checks` runs in the same transaction (for that check) and
 - it **waits** (view `problems_held`): what it depends on was not checked
   since the problem began, or is failing itself. A service depends on its
   host and the services it was given; a host on its parents, where one that is known to be up is enough.
+  Services of a host without a check of its own (an outside service) depend on its parents
+  directly (migration 0260).
 
 Waiting is what makes the order of checks not matter: a server found down
 before its switch says nothing until the switch was asked. `telling::waiting`
