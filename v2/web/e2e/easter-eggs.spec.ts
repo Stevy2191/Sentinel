@@ -1,8 +1,8 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from './test'
 
-/** Jokes on or off for this test, and the dice always the same. On an ordinary
- * day: the line of a special one can be too long to show beside a title. */
+/** Jokes on or off for this test, and the dice and the day always the same: on
+ * a special day another line shows, which may be too long for the room it has. */
 async function jokes(page: Page, fun: boolean) {
   await page.clock.setFixedTime(new Date(2026, 11, 30, 12))
   await page.addInitScript(() => {
