@@ -108,6 +108,22 @@
   table.stack > tbody > tr > td[data-h]::before { content: attr(data-h); color: rgb(var(--muted)); }
 }
 
+/* A list with one line per value (useColumnWidths): what has no room ends in "…". */
+@media (min-width: 768px) {
+  table.one-line > :is(thead, tbody) > tr > :is(th, td) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  table.one-line > thead > tr > th { position: relative; }
+  table.one-line td :is(.block, .line-clamp-2, p, div:not([class*='flex'], [class*='grid'])) { overflow: hidden; text-overflow: ellipsis; }
+  table.one-line td .line-clamp-2 { display: block; }
+  /* A name that is a button is cut like the text it looks like. */
+  table.one-line td button:not([class*='flex']) { max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
+}
+.column-edge { position: absolute; inset: 0 0 0 auto; width: 9px; cursor: col-resize; touch-action: none; user-select: none; }
+.column-edge::after { content: ''; position: absolute; inset: 25% 0 25% auto; width: 1px; background: rgb(var(--line)); }
+.column-edge:is(:hover, :active, :focus-visible)::after { inset-block: 0; width: 2px; background: rgb(var(--brand)); }
+.column-edge:focus-visible { outline: none; box-shadow: none; }
+/* Beside the last column, or one of buttons there, is nothing to drag. */
+th:last-child > .column-edge, th:has(+ th[data-fixed]:last-child) > .column-edge { display: none; }
+
 /* Checkboxes in the theme's own colors. */
 @layer base {
   input[type='checkbox'] {

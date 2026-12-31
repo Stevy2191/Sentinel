@@ -12,7 +12,7 @@ test('what a scan found is reviewed, added or ignored', async ({ page }) => {
   await expect(addresses).toHaveText(['10.20.0.33', '10.20.10.57', '10.20.10.88', '10.20.40.14'])
   await found.getByRole('button', { name: 'Address' }).click()
   await expect(addresses.first()).toHaveText('10.20.40.14')
-  await page.getByLabel('Folder', { exact: true }).selectOption('Folder: Annex (1)')
+  await page.getByRole('combobox', { name: 'Folder', exact: true }).selectOption('Folder: Annex (1)')
   await expect(addresses).toHaveText(['10.20.40.14'])
   await page.reload()
   await expect(addresses).toHaveText(['10.20.40.14'])
@@ -21,7 +21,7 @@ test('what a scan found is reviewed, added or ignored', async ({ page }) => {
   await expect(addresses).toHaveCount(4)
   await page.getByRole('tab', { name: 'Scans' }).click()
   await page.getByRole('link', { name: '4 devices' }).click()
-  await expect(page.getByLabel('Scan', { exact: true })).toHaveValue(/^\d+$/)
+  await expect(page.getByRole('combobox', { name: 'Scan', exact: true })).toHaveValue(/^\d+$/)
   await expect(addresses).toHaveCount(4)
 
   // One, with another name and fewer checks.

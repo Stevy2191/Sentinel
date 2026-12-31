@@ -118,7 +118,7 @@ function What({ problem: p }: { problem: Problem }) {
 function Ack({ of: { acknowledged } }: { of: Problem }) {
   if (!acknowledged) return <span className="text-muted">—</span>
   return (
-    <span title={`Acknowledged by ${acknowledged.by}`} className="inline-flex max-w-36 items-center gap-1 text-[13px] text-muted">
+    <span title={`Acknowledged by ${acknowledged.by}`} className="flex min-w-24 items-center gap-1 text-[13px] text-muted [contain:inline-size]">
       <span aria-hidden>✓</span>
       <span className="truncate">{acknowledged.by}</span>
     </span>
