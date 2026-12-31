@@ -13,7 +13,7 @@ import { FilterBar, SearchFilter, SelectFilter } from '../list/Filters'
 import { ListSort } from '../list/DataTable'
 import { nextSort } from '../list/list-state'
 import { Time } from '../time/Time'
-import { Button, buttonClass, cx, type SortState } from '../ui'
+import { Button, buttonClass, ColumnEdge, cx, useColumnWidths, type SortState } from '../ui'
 import { Chip } from '../ui/Chip'
 import { STICKY_HEAD } from '../ui/sticky-head'
 
@@ -78,16 +78,18 @@ export function Audit() {
       },
       { replace: true, flushSync: true },
     )
+  const table = useColumnWidths('Audit log')
   const head = (key: string, className: string) => {
     const dir = sort?.key === key && sort.dir
     return (
-      <th className={cx(className, 'font-medium')} aria-sort={dir ? (dir === 'asc' ? 'ascending' : 'descending') : undefined}>
+      <th data-col={key} aria-label={SORTS.find((c) => c.key === key)?.header} className={cx(className, 'font-medium')} aria-sort={dir ? (dir === 'asc' ? 'ascending' : 'descending') : undefined}>
         <button type="button" onClick={() => sortBy(nextSort(sort, key))} className="group inline-flex items-center gap-1 hover:text-fg">
           {SORTS.find((c) => c.key === key)?.header}
           <span aria-hidden className={dir ? 'text-fg' : 'opacity-0 group-hover:opacity-50'}>
             {dir === 'desc' ? '▼' : '▲'}
           </span>
         </button>
+        <ColumnEdge of={SORTS.find((c) => c.key === key)?.header ?? ''} />
       </th>
     )
   }
@@ -132,14 +134,17 @@ export function Audit() {
           </EmptyState>
         ) : (
           <>
-            <table className="stack w-full table-fixed text-sm [overflow-wrap:anywhere]" aria-label="Audit log">
+            <table ref={table} className="one-line stack w-full table-fixed text-sm [overflow-wrap:anywhere]" aria-label="Audit log">
               <thead className={STICKY_HEAD}>
                 <tr>
                   {head('at', 'w-36 py-2 pl-5 pr-3')}
                   {head('who', cx(WIDE, 'w-[12%] px-3 py-2'))}
                   {head('action', 'w-[32%] px-3 py-2 [@container(min-width:56rem)]:w-[19%]')}
                   {head('object', 'px-3 py-2 [@container(min-width:56rem)]:w-[19%]')}
-                  <th className={cx(WIDE, 'px-3 py-2 font-medium')}>Detail</th>
+                  <th data-col="detail" aria-label="Detail" className={cx(WIDE, 'px-3 py-2 font-medium')}>
+                    Detail
+                    <ColumnEdge of="Detail" />
+                  </th>
                   {head('from', cx(WIDE, 'w-40 py-2 pl-3 pr-5'))}
                 </tr>
               </thead>
@@ -172,12 +177,12 @@ export function Audit() {
                         {objectText(e)}
                         {detail && (
                           <div className={cx(NARROW, 'text-muted')}>
-                            <span className="line-clamp-3">{detail}</span>
+                            <span className="max-md:line-clamp-3 md:block md:truncate">{detail}</span>
                           </div>
                         )}
                       </td>
                       <td className={cx(WIDE, 'px-3 py-2 text-muted')}>
-                        <span className="line-clamp-3">{detail || '—'}</span>
+                        <span className="max-md:line-clamp-3 md:block md:truncate">{detail || '—'}</span>
                       </td>
                       <td className={cx(WIDE, 'py-2 pl-3 pr-5 font-mono text-xs')}>{e.source_ip ?? '—'}</td>
                     </tr>

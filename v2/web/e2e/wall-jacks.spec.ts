@@ -28,7 +28,7 @@ test('a device by its wall jack', async ({ page }) => {
   expect((await file).suggestedFilename()).toBe('wall-jacks.csv')
   await page.getByRole('searchbox', { name: 'Room, jack or switch' }).fill('')
   await expect(rows).toHaveCount(6)
-  await page.getByLabel('Switch', { exact: true }).selectOption({ index: 1 })
+  await page.getByRole('combobox', { name: 'Switch', exact: true }).selectOption({ index: 1 })
   await expect(page).toHaveURL(/switch=\d+/)
   await expect(rows).not.toHaveCount(6)
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/jacks.png` })

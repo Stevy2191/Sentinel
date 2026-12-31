@@ -106,6 +106,7 @@ In the web app:
 | `DataTable` | Fills its height, skeleton, errors, count, paging; cards on phones. Short lists that are all in the page use `ui/Table`, which does the same (`Column`'s `phone`) |
 | `DataColumn`'s `phone`, `blank` | Where a column goes on a phone's card (heading, badge, line, small), and when it is left out |
 | `FilterBar`, `ListSort` | The filter row; on a phone all but the search box is behind "Filters", with a choice for sorting |
+| `useColumnWidths`, `ColumnEdge` (`src/ui`) | One line per value, and borders to drag: `DataTable`, `ui/Table` and the audit log have it. Widths are per browser, by the list's `label`, so a new meaning needs a new label. A cell that must not claim the room of its longest value has `[contain:inline-size]` and a `min-w-…` (Ack on Problems) |
 | `ColumnPicker`, `useHiddenColumns` | Hidden columns, per browser. A list whose usual columns change gets a new name (`hosts-2`), or people keep the old ones |
 | `SearchFilter`, `SelectFilter`, `SiteFilter`, `TagFilter` | The filter row |
 | `DataTable`'s `groupOf`, `selection`, `actions` | Headings between rows, tick boxes, footer buttons |

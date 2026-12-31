@@ -27,7 +27,7 @@ cd web && npx tsc --noEmit && npx eslint src build e2e site --max-warnings 0 && 
 npx vite build && npx playwright test     # starts demo.sh itself
 ```
 
-`sign-in-motion.spec.ts` and `scrollbars.spec.ts` also run in Firefox, so install both browsers:
+`sign-in-motion.spec.ts`, `scrollbars.spec.ts` and `column-widths.spec.ts` also run in Firefox, so install both browsers:
 `npx playwright install chromium-headless-shell firefox`.
 
 Unit tests (`src/**/*.test.ts`) are for logic; each page gets a Playwright
