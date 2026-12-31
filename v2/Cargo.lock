@@ -4396,6 +4396,7 @@ dependencies = [
 name = "sentinel-winapi"
 version = "0.1.0"
 dependencies = [
+ "windows",
  "windows-service",
  "windows-sys 0.61.2",
 ]

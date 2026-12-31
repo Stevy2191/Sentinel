@@ -185,6 +185,10 @@ pub const UPDATES_SECURITY: Metric = number("updates_security", "");
 pub const UPDATES_SECURITY_AGE: Metric = number("updates_security_age", "s");
 /// Since the system itself last asked for new ones.
 pub const UPDATES_LOOKED_AGE: Metric = number("updates_looked_age", "s");
+/// Since the last one was installed. Only Windows says so.
+pub const UPDATES_INSTALLED_AGE: Metric = number("updates_installed_age", "s");
+/// Those that Windows could not install, with the error, or `none`.
+pub const UPDATES_NOT_INSTALLED: Metric = word("updates_not_installed");
 /// Their names, those for security first.
 pub const UPDATES_NAMES: Metric = word("updates_names");
 /// `no`, or `yes` and what for.
@@ -202,7 +206,7 @@ pub const AGENT_WAITING: Metric = graph("agent_waiting", "");
 pub const CLOCK_DIFFERENCE: Metric = graph("clock_difference", "s");
 
 /// What an agent may put in a report. The others are filled in by the server.
-const REPORTED: [Metric; 74] = [
+const REPORTED: [Metric; 76] = [
     CPU,
     CPU_IOWAIT,
     CPU_STEAL,
@@ -270,6 +274,8 @@ const REPORTED: [Metric; 74] = [
     UPDATES_SECURITY,
     UPDATES_SECURITY_AGE,
     UPDATES_LOOKED_AGE,
+    UPDATES_INSTALLED_AGE,
+    UPDATES_NOT_INSTALLED,
     UPDATES_NAMES,
     RESTART_NEEDED,
     SCRIPT_CHECK,

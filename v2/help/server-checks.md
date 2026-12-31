@@ -44,7 +44,7 @@ one service of the system, or whatever [a script of yours](own-scripts.md) says.
 
 ## Updates that wait
 
-On Linux, the agent looks once an hour which updates the server would install.
+The agent looks which updates the server would install: once an hour on Linux, every 3 hours on Windows.
 **Everything it reports** shows how many there are, which ones close a security hole, and whether the server needs a restart.
 It only looks: Sentinel installs nothing.
 
@@ -53,6 +53,9 @@ updates** says how long ago that was. If it is more than a few days, 0 updates m
 
 Arch is different: there the agent asks for the list of updates by itself, twice a day. Arch and openSUSE Tumbleweed do not say which updates close a security hole, so
 that number is missing for them.
+
+On Windows you also see when the last update was installed, and which ones **could not be installed**, with the error. Optional updates do not count, and neither does what
+Microsoft Defender gets by itself several times a day. If it says that Windows Update is turned off, the server gets no updates by itself.
 
 ## Services of the system
 

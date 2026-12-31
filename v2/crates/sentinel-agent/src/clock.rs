@@ -44,9 +44,37 @@ pub fn from_http(date: &str) -> Option<i64> {
     Some(days * 86_400 + h * 3_600 + m * 60 + s)
 }
 
+/// `2026-12-10`, of a time in seconds since 1970.
+#[cfg(any(windows, test))]
+pub fn day(seconds: u64) -> String {
+    // As above, the other way round.
+    let days = seconds / 86_400 + 719_468;
+    let (era, of_era) = (days / 146_097, days % 146_097);
+    let years = (of_era - of_era / 1_460 + of_era / 36_524 - of_era / 146_096) / 365;
+    let of_year = of_era - (365 * years + years / 4 - years / 100);
+    let month = (5 * of_year + 2) / 153;
+    let day = of_year - (153 * month + 2) / 5 + 1;
+    let month = if month < 10 { month + 3 } else { month - 9 };
+    let year = years + era * 400 + u64::from(month <= 2);
+    format!("{year}-{month:02}-{day:02}")
+}
+
 #[cfg(test)]
 mod tests {
-    use super::from_http;
+    use super::{day, from_http};
+
+    #[test]
+    fn a_time_is_a_day() {
+        for (seconds, is) in [
+            (0, "1970-01-01"),
+            (784_111_777, "1994-11-06"),
+            (1_709_251_199, "2024-02-29"),
+            (1_709_251_200, "2024-03-01"),
+            (1_798_761_599, "2026-12-31"),
+        ] {
+            assert_eq!(day(seconds), is);
+        }
+    }
 
     #[test]
     fn a_date_header_is_a_time() {

@@ -50,6 +50,10 @@ function Bring {
   # Until then Windows does not start another one.
   $over = Wait-For { -not (Get-Process updater -ErrorAction SilentlyContinue) } 60
   Expect 'no update is running' $over (Get-Process updater -ErrorAction SilentlyContinue)
+  # That agent takes away what the last one left, a moment after it started. It
+  # would take these too.
+  $tidy = Wait-For { -not (Test-Path "$state\update-*") } 60
+  Expect 'nothing is left of the last one' $tidy (Get-ChildItem $state)
   Copy-Item "$Folder\signed\release.txt" "$state\update-release.txt"
   Copy-Item "$Folder\signed\release.sig" "$state\update-release.sig"
   Copy-Item "$Folder\signed\sentinel-agent_amd64.msi" "$state\update-package"
@@ -122,6 +126,14 @@ try {
   Start-Sleep 1
   $as = Get-Content "$state\ran.txt"
   Expect 'as its own account' ("$as" -match 'sentinelagent') $as
+
+  # Which updates wait. Where Windows Update is turned off, it says that.
+  $file = "$state\updates.json"
+  $looked = Wait-For { Test-Path $file } 420
+  Expect 'it looks for updates' $looked (Get-Content "$state\agent.log")
+  $found = Get-Content $file
+  Write-Host "    $found"
+  Expect 'and says what it found' ("$found" -match '"failed":(null|"Windows Update: .*0x)') $found
 
   Get-Process sentinel-agent | Where-Object Path -eq $agent | Stop-Process -Force
   Start-Sleep 15

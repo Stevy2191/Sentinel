@@ -88,6 +88,8 @@ const NAMES: Record<string, string> = {
   updates_security: 'Security updates that wait',
   updates_security_age: 'Oldest security update, known for',
   updates_looked_age: 'The server last asked for updates',
+  updates_installed_age: 'Last update installed',
+  updates_not_installed: 'Updates that could not be installed',
   updates_names: 'Updates that wait, by name',
   restart_needed: 'Restart needed',
   script_check: 'Check of a script',
