@@ -186,6 +186,11 @@ export interface Wish {
   folder_id?: number
   kind?: HostKind
   checks?: string[]
+  tags?: Array<{ group_id: number; choice_id: number }>
+  labels?: Record<string, string>
+  settings?: Record<string, unknown>
+  /** The hosts it is reached through. */
+  parents?: number[]
 }
 
 export interface AddReply {

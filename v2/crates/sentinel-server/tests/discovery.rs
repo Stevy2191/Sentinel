@@ -776,9 +776,45 @@ async fn found_devices_are_added_or_ignored() -> Result<()> {
         (&json!("10.20.0.9"), &json!(1))
     );
 
-    // Added with what was proposed, or with less.
+    // What was chosen for a host is part of adding it: all of it or nothing.
+    let groups = c.ok("GET", "/api/v2/tags/groups", None).await?;
+    let role = groups
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|g| g["built_in"] == "role")
+        .cloned()
+        .unwrap_or_default();
+    let core = json!({"name": "core-sw-01", "folder_id": hq, "address": "10.20.0.6"});
+    let core = c.ok("POST", "/api/v2/hosts", Some(core)).await?["id"].clone();
+    let tag = json!({"group_id": role["id"], "choice_id": role["choices"][0]["id"]});
+    for (part, says) in [
+        (
+            json!({"settings": {"check.interval_seconds": 1}}),
+            "check.interval",
+        ),
+        (json!({"settings": {"no.such": 1}}), "no.such"),
+        (
+            json!({"tags": [{"group_id": role["id"], "choice_id": 0}]}),
+            "choice",
+        ),
+        (json!({"labels": {"bad key": "x"}}), "key"),
+        (json!({"parents": [999]}), "not found"),
+    ] {
+        let mut one = part;
+        one["id"] = sw["id"].clone();
+        let r = c
+            .ok("POST", &format!("{INBOX}/add"), Some(json!({"devices": [one]})))
+            .await?;
+        assert_eq!(r["added"], json!([]), "{r}");
+        let why = r["failed"][0]["error"].as_str().unwrap_or_default();
+        assert!(why.to_lowercase().contains(says), "{says}: {r}");
+    }
+
+    // Added with what was proposed, with more, or with less.
     let wish = json!({"devices": [
-        {"id": sw["id"]},
+        {"id": sw["id"], "tags": [tag], "labels": {"rack": "A1"},
+         "settings": {"check.interval_seconds": 300}, "parents": [core]},
         {"id": srv["id"], "name": "backup-01", "folder_id": 1},
         {"id": quiet["id"], "name": "sim-cisco"},
         {"id": 999},
@@ -801,6 +837,30 @@ async fn found_devices_are_added_or_ignored() -> Result<()> {
     );
     let s = c.ok("GET", &format!("{}/services", read(sw)), None).await?;
     assert!(s.to_string().contains("Restarted"), "{s}");
+    let has = |list: &Value, key: &str, value: &Value| {
+        let mut all = list.as_array().into_iter().flatten();
+        all.any(|x| x[key] == *value)
+    };
+    let of = |what: &str| format!("{}/{what}", read(sw));
+    let t = c.ok("GET", &of("tags"), None).await?;
+    assert!(has(&t, "choice_id", &role["choices"][0]["id"]), "{t}");
+    let l = c.ok("GET", &of("labels"), None).await?;
+    assert!(has(&l, "value", &json!("A1")), "{l}");
+    let set = c.ok("GET", &of("settings"), None).await?;
+    let every = set
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|x| x["key"] == "check.interval_seconds")
+        .cloned()
+        .unwrap_or_default();
+    assert_eq!(
+        (&every["value"], &every["set_here"]),
+        (&json!(300), &json!(true)),
+        "{set}"
+    );
+    let near = c.ok("GET", &of("relatives"), None).await?;
+    assert_eq!(near["parents"][0]["id"], core, "{near}");
     let h = c.ok("GET", &read(srv), None).await?;
     assert_eq!(
         (&h["name"], &h["check_mode"], &h["check_port"]),

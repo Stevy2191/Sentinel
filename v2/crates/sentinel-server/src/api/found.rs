@@ -1,7 +1,7 @@
 //! The inbox of devices that scans found (phase 4, E4): add them as hosts,
 //! ignore them, or take them off the list until a scan finds them again. Developer notes: `v2/docs/dev/discovery.md`.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use axum::extract::{Query, State};
 use axum::routing::{get, post};
@@ -10,7 +10,7 @@ use sentinel_store::audit::{AuditEvent, Outcome};
 use sentinel_store::discovery::{self as store, Row, Which};
 use sentinel_store::{credentials, folders};
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{Value, json};
 use sqlx::PgConnection;
 use utoipa::{IntoParams, ToSchema};
 
@@ -18,12 +18,14 @@ use super::auth::{Caller, field_error};
 use super::devices::{DeviceFacts, ProfileName};
 use super::{ApiError, ApiJson, AppState};
 use crate::access::Permission;
+use crate::bulk::{BulkEdit, BulkEdits, LabelChange, SettingChange, TagChange};
 use crate::connections::maker;
 use crate::credentials::Named;
 use crate::discovery::inbox::{self, FoundCheck, Wish, as_host, checks_of, folder_of, name_of};
 use crate::discovery::policy;
-use crate::hosts::{HostError, HostKind, Hosts};
-use crate::services::Services;
+use crate::hosts::{HostError, HostInput, HostKind, Hosts};
+use crate::parents::{self, RelativesRequest};
+use crate::services::{ServiceInput, ServiceKind, Services};
 use crate::triggers::now;
 
 /// Most devices added or ignored in one request.
@@ -249,9 +251,59 @@ pub struct AddFound {
     /// Only the checks with these names.
     #[serde(default)]
     pub checks: Option<Vec<String>>,
+    /// Tags to set on the host itself. Other groups are filled in as for
+    /// every new host.
+    #[serde(default)]
+    pub tags: Vec<FoundTag>,
+    /// Labels.
+    #[serde(default)]
+    pub labels: BTreeMap<String, String>,
+    /// Settings to override on the host, by key.
+    #[serde(default)]
+    #[schema(value_type = Object)]
+    pub settings: BTreeMap<String, Value>,
+    /// The hosts it is reached through (at most 20).
+    #[serde(default)]
+    pub parents: Vec<i64>,
+}
+
+/// A tag for a new host.
+#[derive(Debug, Clone, Copy, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FoundTag {
+    /// The tag group.
+    pub group_id: i64,
+    /// The choice.
+    pub choice_id: i64,
 }
 
 impl AddFound {
+    /// What is set on the host once it is there; `None` when nothing is.
+    fn as_edit(&self, host: i64) -> Option<BulkEdit> {
+        if self.tags.is_empty() && self.labels.is_empty() && self.settings.is_empty() {
+            return None;
+        }
+        let tag = |t: &FoundTag| TagChange {
+            group_id: t.group_id,
+            choice_id: Some(t.choice_id),
+        };
+        let label = |(key, value): (&String, &String)| LabelChange {
+            key: key.clone(),
+            value: value.clone(),
+        };
+        let setting = |(key, value): (&String, &Value)| SettingChange {
+            key: key.clone(),
+            value: Some(value.clone()),
+        };
+        Some(BulkEdit {
+            host_ids: vec![host],
+            tags: self.tags.iter().map(tag).collect(),
+            set_labels: self.labels.iter().map(label).collect(),
+            settings: self.settings.iter().map(setting).collect(),
+            ..BulkEdit::default()
+        })
+    }
+
     fn as_wish(&self) -> Wish<'_> {
         Wish {
             name: self.name.as_deref(),
@@ -342,6 +394,55 @@ pub(super) fn refused(e: HostError) -> Result<String, ApiError> {
     }
 }
 
+/// Makes one a host with all that was chosen for it, and takes it off the list:
+/// all of it or nothing. Says why it cannot, or what broke.
+async fn make(
+    state: &AppState,
+    caller: &Caller,
+    (r, wish): (&Row, &AddFound),
+    host: &HostInput,
+    services: &[ServiceInput],
+) -> Result<Named, Result<String, ApiError>> {
+    let broken = |e: sqlx::Error| Err(ApiError::internal(e));
+    let maker = Services::new(state.store.clone(), state.settings.key_ring());
+    let (actor, origin) = (caller.actor(), caller.origin());
+    let read = services.iter().any(|s| s.kind == ServiceKind::Snmp);
+    let mut tx = state.store.pool().begin().await.map_err(broken)?;
+    let (host, _) = Hosts::new(state.store.clone())
+        .create_with_services_in(
+            &mut tx,
+            &caller.access,
+            wish.folder_id.unwrap_or_else(|| folder_of(r)),
+            host,
+            ((&maker, services), r.found.credential_id.filter(|_| read)),
+            (&actor, &origin),
+        )
+        .await
+        .map_err(refused)?;
+    if let Some(edit) = wish.as_edit(host.id) {
+        BulkEdits::apply_in(&mut tx, &caller.access, &edit, &actor, &origin)
+            .await
+            .map_err(|e| in_words(super::hosts::bulk_error(e)))?;
+    }
+    if !wish.parents.is_empty() {
+        let next = RelativesRequest {
+            parents: Some(wish.parents.clone()),
+            children: None,
+        };
+        parents::set_in(&mut tx, &caller.access.scope, host.id, &next, &actor, &origin)
+            .await
+            .map_err(|e| in_words(super::hosts::parent_error(e)))?;
+    }
+    store::forget(&mut tx, &[wish.id])
+        .await
+        .map_err(|e| Err(ApiError::internal(e)))?;
+    tx.commit().await.map_err(broken)?;
+    Ok(Named {
+        id: host.id,
+        name: host.name,
+    })
+}
+
 /// Adds found devices as hosts, each with the checks it is proposed for.
 /// One that cannot be added does not hold up the others.
 #[utoipa::path(post, path = "/api/v2/discovery/found/add", tag = "discovery", request_body = AddFoundRequest,
@@ -363,8 +464,6 @@ pub async fn add(
         .collect();
     let shared = inbox::shared(&mut conn).await.map_err(ApiError::internal)?;
     drop(conn);
-    let maker = Services::new(state.store.clone(), state.settings.key_ring());
-    let hosts = Hosts::new(state.store.clone());
     let mut out = AddFoundReply {
         added: Vec::new(),
         failed: Vec::new(),
@@ -382,34 +481,9 @@ pub async fn add(
                 continue;
             }
         };
-        let read = services
-            .iter()
-            .any(|s| s.kind == crate::services::ServiceKind::Snmp);
-        let made = hosts
-            .create_with_services(
-                &caller.access,
-                wish.folder_id.unwrap_or_else(|| folder_of(&r)),
-                &host,
-                ((&maker, &services), r.found.credential_id.filter(|_| read)),
-                &caller.actor(),
-                &caller.origin(),
-            )
-            .await;
-        match made {
-            Ok((host, _)) => {
-                let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
-                store::forget(&mut conn, &[wish.id])
-                    .await
-                    .map_err(ApiError::internal)?;
-                out.added.push(AddedHost {
-                    id: wish.id,
-                    host: Named {
-                        id: host.id,
-                        name: host.name,
-                    },
-                });
-            }
-            Err(e) => failed(refused(e)?),
+        match make(&state, &caller, (&r, wish), &host, &services).await {
+            Ok(host) => out.added.push(AddedHost { id: wish.id, host }),
+            Err(why) => failed(why?),
         }
     }
     if !out.added.is_empty() {

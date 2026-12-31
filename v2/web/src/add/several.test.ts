@@ -17,6 +17,8 @@ test('what is alike is one group, and what does not go in is in none', () => {
     ['Cisco IOS', [2, 3]],
     ['No answer over SNMP', [1]],
   ])
+  const empty = rows().map((r) => (r.line === 1 ? { ...r, seen: seen({ snmp: 'It gives no data.' }) } : r))
+  expect(groupsOf(empty).map((g) => g.title)).toEqual(['Cisco IOS', 'No data over SNMP'])
   const anyway = rows().map((r) => (r.line === 6 ? { ...r, anyway: true } : r))
   expect(groupsOf(anyway).at(-1)?.title).toBe('Did not answer')
   expect(toHost(anyway[5] as Row, 1).services.map((s) => s.name)).toEqual(['Ping'])

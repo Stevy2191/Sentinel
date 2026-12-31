@@ -17,7 +17,8 @@ Sentinel then offers what the UPS tells, with the useful things chosen already.
 | **Battery pack**, **Battery care**, **Battery replacement** | The battery is weak or has to be replaced. Which one there is depends on the maker |
 
 While it runs on battery, **Power** says how much charge and how many minutes are
-left. Input and output voltage are kept as graphs, without a check.
+left. **Battery time left** at the top of its page is the UPS's own estimate; below it is
+the shortest of the last 24 hours. Input and output voltage are kept as graphs, without a check.
 
 It works with any UPS that knows the standard way of telling (UPS-MIB). For Tripp
 Lite, Eaton and APC Sentinel also reads what only they tell.
