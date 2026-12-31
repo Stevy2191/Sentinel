@@ -88,6 +88,7 @@ pub struct Network {
     /// The cables between them.
     pub links: Vec<Link>,
     /// The site that somebody put in the middle, with the others around it.
+    /// Without one, a new layout finds it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub center: Option<i64>,
     /// Without frames: only the rows, with their names on the left. Which

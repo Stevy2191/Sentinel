@@ -1,4 +1,4 @@
-//! What people changed on a network map by hand (migration 0101). What it
+//! What people changed on a network map by hand (migrations 0101 and 0104). What it
 //! means is decided in `sentinel_server::maps::hand`. Developer notes:
 //! `v2/docs/dev/network-map.md`.
 
@@ -13,13 +13,13 @@ use crate::StoreError;
 pub struct Change {
     /// Its id.
     pub id: i64,
-    /// `move`, `name`, `hide`, `note`, `zone` or `link`.
+    /// `move`, `name`, `center`, `hide`, `note`, `zone` or `link`.
     pub kind: String,
     /// What was moved, named or hidden, or one end of a link.
     pub host_id: Option<i64>,
     /// The other end of a link.
     pub other_id: Option<i64>,
-    /// A site with another name.
+    /// A site with another name, or the one in the middle.
     pub site_id: Option<i64>,
     /// A link that is hidden, or the cable that was drawn.
     pub link_id: Option<i64>,

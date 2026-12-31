@@ -61,7 +61,7 @@ pub struct Plan {
     pub blocks: Vec<Block>,
     pub cells: Vec<Cell>,
     pub joins: Vec<Join>,
-    /// The block that somebody put in the middle.
+    /// The block that the others stand around.
     pub center: Option<usize>,
 }
 
@@ -334,15 +334,40 @@ pub fn survey(network: &Network, hub: Option<Option<Option<i64>>>) -> Survey {
         }
         _ => None,
     };
+    // A site that somebody put in the middle keeps all it has in its frame.
+    let hub = hub
+        .unwrap_or(found)
+        .filter(|h| h.is_none() || *h != network.center);
     Survey {
         devices: all,
-        hub: hub.unwrap_or(found),
+        hub,
         main,
         whole: network.whole,
     }
 }
 
 impl Survey {
+    /// The site with links to the most other sites, when there is just one
+    /// such. None when the upper rows of a site stand above all others anyway.
+    pub fn busiest(&self) -> Option<i64> {
+        if self.whole || self.hub.is_some() {
+            return None;
+        }
+        let mut next: BTreeMap<i64, BTreeSet<i64>> = BTreeMap::new();
+        for d in &self.devices {
+            if let Some(site) = d.site {
+                let others = d.far.iter().filter_map(|f| self.devices[*f].site);
+                next.entry(site).or_default().extend(others);
+            }
+        }
+        let most = next.values().map(BTreeSet::len).max().filter(|n| *n > 0)?;
+        let mut with = next.iter().filter(|(_, n)| n.len() == most);
+        match (with.next(), with.next()) {
+            (Some((site, _)), None) => Some(*site),
+            _ => None,
+        }
+    }
+
     /// What all sites share stands above them, without a frame: the internet
     /// when it is in no site, and the upper rows of the one site that the
     /// others hang from.
@@ -398,9 +423,6 @@ pub fn plan(network: &Network, survey: &Survey, fold: usize) -> Plan {
     let grounds: BTreeSet<Ground> = all.iter().map(|d| survey.ground(d)).collect();
     let mut plan = Plan {
         blocks: grounds.iter().map(|g| survey.block(*g)).collect(),
-        center: network
-            .center
-            .and_then(|c| grounds.iter().position(|g| *g == Ground::Site(Some(c)))),
         ..Plan::default()
     };
     let number: BTreeMap<Ground, usize> = grounds.into_iter().enumerate().map(|(i, g)| (g, i)).collect();

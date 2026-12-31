@@ -264,6 +264,31 @@ pub fn arrange(plan: &Plan) -> Arranged {
     )
 }
 
+/// Which frames stand next to each other when only that is new, around the
+/// one in the middle: so many half columns and rows each block has.
+pub fn deal(plan: &Plan, sizes: &[(i32, usize)]) -> Vec<Vec<usize>> {
+    let placed: Vec<Placed> = sizes
+        .iter()
+        .map(|(units, rows)| Placed {
+            slots: (0..*rows).map(|r| (0, r, 0)).collect(),
+            units: *units,
+            ..Placed::default()
+        })
+        .collect();
+    let frames: Vec<usize> = (0..placed.len())
+        .filter(|b| plan.blocks[*b].ground != Ground::Shared)
+        .collect();
+    let mut best: Option<(f64, Vec<Vec<usize>>)> = None;
+    for n in 1..=frames.len().clamp(1, 16) {
+        let bands = bands(plan, &placed, &frames, n);
+        let scale = scale(size(&placed, &bands, plan));
+        if best.as_ref().is_none_or(|b| scale < b.0 * 0.95) {
+            best = Some((scale, bands));
+        }
+    }
+    best.map(|b| b.1).unwrap_or_default()
+}
+
 /// The same for one block alone.
 pub fn arrange_one(plan: &Plan, block: usize) -> Placed {
     let mut best: Option<(f64, Placed)> = None;
@@ -372,7 +397,7 @@ impl Page {
             .max()
             .unwrap_or(0)
             .max(top.as_ref().map_or(0, |t| t.1));
-        // The site that somebody put in the middle: its band, how wide that is,
+        // The site in the middle, if there is one: its band, how wide that is,
         // and where in it the middle of the site is. It gets some empty room on
         // its shorter side for it, as long as all of it is still life-size.
         let center = bands.iter().find_map(|(n, (stands, w))| {
@@ -883,6 +908,10 @@ impl Stack {
             height: ways.height,
             ..Drawing::default()
         };
+        d.center = plan.center.and_then(|b| match plan.blocks[b].ground {
+            Ground::Site(site) => site,
+            Ground::Shared => None,
+        });
         for (block, from, to, first, last) in &self.frames {
             d.frames.push(Frame {
                 site: match plan.blocks[*block].ground {

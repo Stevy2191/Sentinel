@@ -31,6 +31,9 @@ pub struct Sites {
     /// The sites with a line to the internet. Only that of the main one is
     /// drawn.
     pub internet: BTreeSet<i64>,
+    /// The main one, when somebody chose it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub center: Option<i64>,
 }
 
 /// How the sites stand.
@@ -47,6 +50,9 @@ enum Shape {
 pub struct SitePlaces {
     /// The main site.
     pub main: i64,
+    /// Somebody chose it.
+    #[serde(default)]
+    by_hand: bool,
     shape: Shape,
     /// How many sites there were when all of them got their places.
     laid: usize,
@@ -191,8 +197,16 @@ fn size(sites: usize) -> Size {
 /// Draws the sites. `old` is what the last drawing remembered.
 pub fn sites(net: &Sites, old: Option<&SitePlaces>) -> (SiteDrawing, Option<SitePlaces>) {
     let graph = Graph::of(net);
-    let Some(main) = graph.main(old) else {
+    let chosen = net
+        .center
+        .filter(|c| graph.next.get(c).is_some_and(|n| !n.is_empty()));
+    let kept = old.filter(|o| !o.by_hand);
+    let Some(main) = chosen.or_else(|| graph.main(kept)) else {
         return (SiteDrawing::default(), None);
+    };
+    let remember = |p: SitePlaces| SitePlaces {
+        by_hand: chosen.is_some(),
+        ..p
     };
     let tree = graph.tree(main);
     let internet = net.internet.contains(&main);
@@ -205,16 +219,16 @@ pub fn sites(net: &Sites, old: Option<&SitePlaces>) -> (SiteDrawing, Option<Site
             };
             let d = ring(&graph, &tree, &places, internet);
             if check(net, &d).is_empty() {
-                return (d, Some(places));
+                return (d, Some(remember(places)));
             }
         }
     }
     let places = graph.in_rows(&tree, old.filter(|o| o.main == main));
     let d = rows(&graph, &tree, &places, internet);
     if check(net, &d).is_empty() {
-        return (d, Some(places));
+        return (d, Some(remember(places)));
     }
-    (plain(&graph, main), Some(places))
+    (plain(&graph, main), Some(remember(places)))
 }
 
 /// The sites and their links, without doubles.
@@ -314,6 +328,7 @@ impl Graph {
         }
         Some(SitePlaces {
             main: tree.main,
+            by_hand: false,
             shape: Shape::Around,
             laid: self.ids.len(),
             slots,
@@ -372,6 +387,7 @@ impl Graph {
         }
         SitePlaces {
             main: tree.main,
+            by_hand: false,
             shape: Shape::Rows(cols),
             laid,
             slots,

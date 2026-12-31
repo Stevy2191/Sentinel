@@ -78,9 +78,29 @@ give the same drawing, to the pixel.
 
 `tests/stay.rs` makes changes one after another and looks at every pixel.
 
+## The site in the center
+
+`Places::center` is the site that the others stand around (`around` in `layout.rs`): as many bands
+above it as below, what is linked to it next to it, and the internet right above it.
+
+- **Found by itself** (`Survey::busiest`) in a new layout only: the site with links to the most other
+  sites, when there is just one such. Not when the upper rows of one site stand above all others (`hub`).
+- **Chosen by a person:** `Network::center`, from a change of the kind `center`. Only the frames are
+  dealt out again (`deal`); what is in them stays. A site that was the `hub` gets all of its devices
+  into its frame, so there everything is laid out again.
+- **Taken back:** `Places::before` holds everything as it was before the choice, and is brought up to
+  date with the network. After tidying up there is no such thing, and the layout is a new one.
+- A new site takes a free place at the end of a band or below, as always. Tidying up balances it.
+
+`tests/center.rs` has the tests.
+
 ## Rules worth knowing
 
 - **Names are not in the input.** A new name can never move anything.
+- **The name of a site** has two lines of room, up to the first line that comes into its frame
+  (`widen_titles`). So a new line can make a name wrap, but never moves a box.
+- **A line that several boxes share goes straight on as long as it can**, and splits right above them: of
+  two ways that cost the same, `climb` takes the one that turns nearer to the box.
 - **Everything is sorted by id first**, so the order of the data does not
   matter. Never iterate over a hash map here.
 - **Rows:** what the Role tag says, else the kind, else the distance from the
@@ -185,7 +205,7 @@ Never put the map of a real network into the repo, not even without names.
 ### Changes by hand
 
 `sentinel_store::map_changes` (tables `map_changes` and `map_revisions`,
-migration 0101) keeps one list per folder: `move`, `name`, `hide`, `note`,
+migrations 0101 and 0104) keeps one list per folder: `move`, `name`, `center`, `hide`, `note`,
 `zone` and `link`, each with who and when. `maps/hand.rs` turns it into what
 the layout needs.
 
@@ -312,7 +332,8 @@ simpler drawing. Up to 16 sites stand **around** the main one with straight line
 - `check()` looks at the result. With a fault, everything is laid out again, and when that has one too, it is
   a grid of boxes (`plain`). `tests/sites.rs` draws random organizations, as many as `MAP_RUNS` says.
 
-**What stays where it is:** the main site stays the main one while it has links, and each site keeps its slot. A
+**What stays where it is:** the main site stays the main one while it has links, unless a person chose
+another (`Sites::center`), and each site keeps its slot. A
 new one takes a free slot. It is stored in `maps` like the others, with the variant `sites`.
 
 **In the server** (`api/site_map.rs`, `GET /maps/{folder}/sites`):

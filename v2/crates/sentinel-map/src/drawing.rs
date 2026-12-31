@@ -173,6 +173,9 @@ pub struct Drawing {
     pub width: i32,
     /// Its size.
     pub height: i32,
+    /// The site that the others stand around.
+    #[serde(default)]
+    pub center: Option<i64>,
     /// One frame per site.
     pub frames: Vec<Frame>,
     /// The boxes.

@@ -55,7 +55,8 @@ no speed of its own. One that is down shows as **Not known** until you turn its 
 as some tunnels are meant to be down. Where none of these is known, two routers that exchange
 routes over OSPF or BGP show as a link, which says that there is a line to write down.
 
-**The main site** is the one that most others hang from. The **main switch** of a
+**The main site** is the one that most others hang from, or the one that somebody
+[put in the center](#which-site-is-in-the-center). The **main switch** of a
 site is the one with the role **core**, else **distribution**, else the one with
 the most cables.
 
@@ -146,6 +147,22 @@ stand below it. **Esc** leaves it. To start a TV there directly, open the map,
 choose **TV mode** and keep that address. It needs an account of its own; see
 [Surveillance and TV mode](surveillance.md).
 
+## Which site is in the center
+
+On a map with several sites, the one with links to the most other sites stands in
+the middle, and the others stand around it. Sentinel finds it by itself when it first
+draws the map, and again when somebody presses **Tidy up**. It does not change in
+between, so the map does not jump. When two sites have equally many, none is put in
+the middle. When only one site has a firewall, router or core, those devices stand
+above all sites instead.
+
+To choose another one, for everyone: press **Edit layout**, click the name of the
+site, then **Put in the center** and **Save layout**. It needs a map with three
+sites or more. The site also becomes the main one under **Sites**, once it has a link
+to another site. **Undo center** puts the sites back where they were.
+
+After you add many sites, press **Tidy up** to spread them evenly around the center.
+
 ## Choose what shows
 
 Under **Map settings**, for you alone:
@@ -178,6 +195,7 @@ shows at once, but only to you, until you press **Save layout**.
 | Write a note | **Add note**, then click where it goes. Drag it to move it |
 | Name a part of a site | **Add zone**, then drag over the devices |
 | Rename a device or a site | Click it. The name is for this map only |
+| Put a site in the middle | Click its name, then **Put in the center** |
 | Hide a device or a link | Click it, then **Hide on this map**. It is still monitored |
 
 A drawn link is one of two things:
