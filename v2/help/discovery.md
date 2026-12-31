@@ -68,10 +68,9 @@ says how many of those the scan saw, as "known".
 
 With the devices you want:
 
-- Check one or more and choose **Add hosts**. Each gets the checks that are
-  shown.
-- **Review** opens one device. You can change its name, type, folder and
-  checks before you add it.
+- Check one or more and choose **Add hosts**. A form opens with everything a
+  host needs (see below). Nothing is added until you choose **Add** there.
+- **Review** opens the same form for one device, with what it says of itself.
 - **Remove from list** clears devices from the inbox, for example to see better
   what the next scan finds. A later scan shows them again if they are still
   there. To clear the whole inbox, check one, choose **Select all**, then
@@ -79,6 +78,27 @@ With the devices you want:
 - **Ignore** takes devices out of the inbox, with a reason if you like. Later
   scans do not propose them again. To undo it, open **Ignored** and choose
   **Do not ignore**.
+
+### Set the options of the new hosts
+
+The form is filled in already, so you can also add the devices as they are.
+
+- **Name**, **Folder** and **Type** of each. **Folder for all** and **Type for
+  all** set every row at once; correct single rows after that. **✕** leaves a
+  device out.
+- **Tags**, such as the role. **Folder or automatic** fills them in as for every
+  new host, see [Tags and labels](tags-and-labels.md).
+- **Settings**. A host takes them from its folder. To set one on the new hosts
+  themselves, choose **Add a setting**, for example **Check every** or **SSH
+  credentials**.
+- **Labels and place in the network**: labels, and the hosts these are reached
+  through, so that one outage gives one alert.
+- **Will monitor**: uncheck what you do not want. For several devices, one choice
+  counts for all that have it.
+
+Tags, settings, labels and **Reached through** are the same for all devices in the
+form. Add devices that need others separately. If a device cannot be added, for
+example because its name is taken, it stays in the form and says why.
 
 A device goes into the site whose networks have its address (see
 [Folders and sites](folders-and-sites.md)). If there is none, it goes into the

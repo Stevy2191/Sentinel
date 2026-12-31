@@ -7,8 +7,8 @@ import { useSifted } from '../list/use-sifted'
 import { Time } from '../time/Time'
 import { Button, Modal, TextInput, useToast } from '../ui'
 import { hostKind } from '../host/host-kinds'
-import { checksText, count, useAddFound, useFound, useIgnore, useRemoveFound, useScans, viaText, whatText, type Found } from './discovery'
-import { ReviewDialog } from './ReviewDialog'
+import { AddFoundDialog } from './AddFoundDialog'
+import { checksText, count, useAddFound, useFound, useIgnore, useRemoveFound, useScans, viaText, whatText, type Found, type Wish } from './discovery'
 
 const NONE: ReadonlySet<number> = new Set()
 
@@ -47,7 +47,7 @@ export function Inbox({ ignored = false, onScan }: { ignored?: boolean; onScan?:
   const toast = useToast()
   const found = useFound(ignored)
   const [picked, setPicked] = useState(NONE)
-  const [open, setOpen] = useState<Found | null>(null)
+  const [adding, setAdding] = useState<Found[] | null>(null)
   const [ignoring, setIgnoring] = useState(false)
   const [errors, setErrors] = useState<ReadonlyMap<number, string>>(new Map())
   // Said in the footer: a message would cover the buttons there.
@@ -69,17 +69,17 @@ export function Inbox({ ignored = false, onScan }: { ignored?: boolean; onScan?:
   })
   // Nothing happens to a device that the filters hide.
   const selected = list.matching.filter((f) => picked.has(f.id))
-  const save = async (wishes: Parameters<typeof add.mutateAsync>[0]) => {
+  const save = async (wishes: Wish[]) => {
     const r = await add.mutateAsync(wishes).catch((e: Error) => {
       toast.push({ kind: 'error', title: 'Not all of them were added', detail: e.message })
       return null
     })
-    if (!r) return false
+    if (!r) return null
     setDone(r.added.length ? `${count(r.added.length, 'host was', 'hosts were')} added` : '')
     setErrors(new Map(r.failed.map((f) => [f.id, f.error])))
     // Those that failed stay chosen.
     setPicked(new Set(r.failed.map((f) => f.id)))
-    return r.failed.length === 0
+    return r
   }
   const own: DataColumn<Found>[] = ignored
     ? [
@@ -92,7 +92,7 @@ export function Inbox({ ignored = false, onScan }: { ignored?: boolean; onScan?:
           render: (f) => (
             <>
               <span title={f.checks.map((c) => c.name).join('\n')}>{checksText(f.checks)}</span>{' '}
-              <button type="button" aria-label={`Review ${f.name}`} className="text-brand hover:underline" onClick={() => setOpen(f)}>
+              <button type="button" aria-label={`Review ${f.name}`} className="text-brand hover:underline" onClick={() => setAdding([f])}>
                 Review
               </button>
               {errors.has(f.id) ? <span className="block whitespace-normal text-xs text-crit">{errors.get(f.id)}</span> : f.not_added && <span className="block whitespace-normal text-xs text-warn">{f.not_added}</span>}
@@ -138,8 +138,7 @@ export function Inbox({ ignored = false, onScan }: { ignored?: boolean; onScan?:
                   <>
                     <Button
                       size="sm"
-                      disabled={add.isPending}
-                      busy={remove.isPending}
+                                            busy={remove.isPending}
                       title="A later scan shows them again if they are still there"
                       onClick={() =>
                         remove.mutate(selected.map((f) => f.id), {
@@ -153,10 +152,10 @@ export function Inbox({ ignored = false, onScan }: { ignored?: boolean; onScan?:
                     >
                       Remove from list
                     </Button>
-                    <Button size="sm" disabled={add.isPending || remove.isPending} onClick={() => setIgnoring(true)}>
+                    <Button size="sm" disabled={remove.isPending} onClick={() => setIgnoring(true)}>
                       Ignore
                     </Button>
-                    <Button size="sm" variant="primary" disabled={remove.isPending} busy={add.isPending} onClick={() => void save(selected.map((f) => ({ id: f.id })))}>
+                    <Button size="sm" variant="primary" disabled={remove.isPending} onClick={() => setAdding(selected)}>
                       Add {count(selected.length, 'host')}
                     </Button>
                   </>
@@ -177,30 +176,7 @@ export function Inbox({ ignored = false, onScan }: { ignored?: boolean; onScan?:
           }
         />
       </div>
-      {open && (
-        <ReviewDialog
-          title={open.address}
-          facts={[
-            ['It says it is', whatText(open)],
-            ['DNS name', open.dns_name],
-            ['Windows name', open.netbios],
-            ['MAC address', open.mac && `${open.mac}${open.maker ? ` (${open.maker})` : ''}`],
-            ['Also at', open.addresses.join(', ')],
-            ['Serial number', open.facts.serial],
-            ['Location', open.facts.location],
-            ['Web page', open.web],
-            ['SSH', open.ssh],
-            ['Credential', open.credential?.name ?? null],
-          ]}
-          start={{ name: open.name, kind: open.kind, folder: open.folder.id, checks: open.checks.map((c) => c.name) }}
-          checks={open.checks}
-          action="Add host"
-          busy={add.isPending}
-          error={errors.has(open.id) ? new Error(errors.get(open.id)) : null}
-          onSave={(r) => void save([{ id: open.id, name: r.name, kind: r.kind, folder_id: r.folder, checks: r.checks }]).then((ok) => ok && setOpen(null))}
-          onClose={() => setOpen(null)}
-        />
-      )}
+      {adding && <AddFoundDialog devices={adding} errors={errors} busy={add.isPending} onAdd={save} onClose={() => setAdding(null)} />}
       {ignoring && (
         <IgnoreDialog
           many={selected.length}

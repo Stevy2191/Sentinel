@@ -62,7 +62,7 @@ pub fn routes() -> Router<AppState> {
         .merge(super::rules::host_routes())
 }
 
-fn parent_error(e: ParentError) -> ApiError {
+pub(super) fn parent_error(e: ParentError) -> ApiError {
     match e {
         ParentError::NotFound => ApiError::NotFound(e.to_string()),
         ParentError::Invalid(field, msg) => field_error(field, &msg),

@@ -1,9 +1,9 @@
 // Adding many hosts from a list: reading it, looking at each, and grouping
 // what is alike. The server part: crates/sentinel-server/src/api/several.rs.
 import type { DeviceFacts } from '../devices/devices'
+import { checkSorts, withoutSort } from '../discovery/check-sorts'
 import type { FoundCheck } from '../discovery/discovery'
 import type { HostKind } from '../host/host-kinds'
-import { metricName } from '../status/graph'
 
 interface Named<T = number> {
   id: T
@@ -91,45 +91,11 @@ export function groupsOf(rows: Row[]): Group[] {
   return [...all.values()].sort((a, b) => last(a) - last(b) || b.rows.length - a.rows.length || a.title.localeCompare(b.title))
 }
 
-export interface GroupCheck {
-  key: string
-  title: string
-  /** How many hosts of the group have it, and on how many it is chosen. */
-  hosts: number
-  on: number
-}
-
-/** The checks of many hosts as one choice each: all temperatures are one. */
-function sortOf(c: FoundCheck): { key: string; title: string } {
-  const metric = c.kind === 'snmp' && typeof c.params.metric === 'string' ? c.params.metric : null
-  return metric ? { key: `snmp ${metric}`, title: metricName({ metric, instance: '' }) } : { key: `${c.kind} ${c.name}`, title: c.name }
-}
-
-export function groupChecks(rows: Row[]): GroupCheck[] {
-  const out = new Map<string, GroupCheck>()
-  for (const r of rows) {
-    const chosen = new Set(chosenOf(r))
-    const own = new Map<string, { title: string; on: boolean }>()
-    for (const c of checksOf(r)) {
-      const { key, title } = sortOf(c)
-      own.set(key, { title, on: chosen.has(c) || !!own.get(key)?.on })
-    }
-    for (const [key, { title, on }] of own) {
-      const g = out.get(key) ?? { key, title, hosts: 0, on: 0 }
-      out.set(key, { ...g, hosts: g.hosts + 1, on: g.on + Number(on) })
-    }
-  }
-  return [...out.values()]
-}
+const offeredOf = (r: Row) => ({ checks: checksOf(r), without: r.typed.without ?? [] })
+export const groupChecks = (rows: Row[]) => checkSorts(rows.map(offeredOf))
 
 /** A row with one sort of check taken in or left out. */
-export function withSort(r: Row, key: string, on: boolean): Row {
-  const names = checksOf(r)
-    .filter((c) => sortOf(c).key === key)
-    .map((c) => c.name)
-  const rest = (r.typed.without ?? []).filter((n) => !names.includes(n))
-  return { ...r, typed: { ...r.typed, without: on ? rest : [...rest, ...names] } }
-}
+export const withSort = (r: Row, key: string, on: boolean): Row => ({ ...r, typed: { ...r.typed, without: withoutSort(offeredOf(r), key, on) } })
 
 /** What to send to add it. */
 export function toHost(r: Row, usual: number) {
