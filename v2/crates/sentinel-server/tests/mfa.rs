@@ -452,6 +452,54 @@ async fn the_password_does_not_forgive_wrong_codes() -> Result<()> {
     Ok(())
 }
 
+/// Tries sent at once count one after the other, and a password that was
+/// already on its way when the account was locked does not open it again.
+#[tokio::test]
+async fn tries_at_the_same_time_do_not_get_past_the_lock() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let state = setup(&db).await?;
+    enroll(&state).await?;
+    let (_, pending) = sign_in(&state).await?;
+    let tries = (0..20).map(|_| {
+        api(
+            &state,
+            "POST",
+            "/api/v2/auth/mfa/verify",
+            Some(&pending),
+            Some(json!({"code": "000000"})),
+        )
+    });
+    for r in futures_util::future::join_all(tries).await {
+        assert_ne!(r?.status, StatusCode::OK);
+    }
+    let looked_at: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM audit_log WHERE action = 'auth.mfa' AND detail->>'reason' = 'wrong_code'",
+    )
+    .fetch_one(db.store.pool())
+    .await?;
+    assert_eq!(looked_at, 5);
+
+    let mut conn = db.store.pool().acquire().await?;
+    let id: i64 = sqlx::query_scalar("SELECT id FROM users WHERE username = 'noc'")
+        .fetch_one(&mut *conn)
+        .await?;
+    assert!(!sentinel_store::users::record_sign_in(&mut conn, id).await?);
+    assert!(
+        sentinel_store::users::locked_for_seconds(&mut conn, id)
+            .await?
+            .is_some()
+    );
+    sqlx::query("UPDATE users SET locked_until = now() - interval '1 second'")
+        .execute(&mut *conn)
+        .await?;
+    assert!(sentinel_store::users::record_sign_in(&mut conn, id).await?);
+    drop(conn);
+    db.drop_db().await?;
+    Ok(())
+}
+
 /// Signing in with the second step covers the whole session (owner,
 /// 2026-12-29). The audit log says who did what.
 #[tokio::test]

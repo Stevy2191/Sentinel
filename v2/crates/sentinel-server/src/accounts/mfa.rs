@@ -297,19 +297,22 @@ impl Accounts {
             SecondStep::Code(_) => "authenticator",
             SecondStep::RecoveryCode(_) => "recovery_code",
         };
-        let mut conn = self.store.pool().acquire().await.map_err(StoreError::from)?;
-        if let Some(seconds) = users::locked_for_seconds(&mut conn, user.id).await? {
-            audit_mfa(&mut conn, &actor, origin, Outcome::Denied, method, "locked").await?;
+        // One try at a time per account: tries sent at once would otherwise
+        // all be looked at before the first wrong one counts.
+        let mut tx = self.store.pool().begin().await.map_err(StoreError::from)?;
+        users::lock(&mut tx, user.id).await?;
+        if let Some(seconds) = users::locked_for_seconds(&mut tx, user.id).await? {
+            audit_mfa(&mut tx, &actor, origin, Outcome::Denied, method, "locked").await?;
+            tx.commit().await.map_err(StoreError::from)?;
             return Ok(MfaCheck::Locked(seconds));
         }
         let passed = match step {
-            SecondStep::Code(code) => match mfa::totp(&mut conn, user.id).await?.filter(|t| t.confirmed) {
+            SecondStep::Code(code) => match mfa::totp(&mut tx, user.id).await?.filter(|t| t.confirmed) {
                 Some(record) => {
                     let secret = self.open_secret(user.id, &record.secret_sealed)?;
                     match totp::matching_step(&secret, code, totp::now_unix()) {
                         Some(s) => {
-                            mfa::use_totp_step(&mut conn, user.id, i64::try_from(s).unwrap_or(i64::MAX))
-                                .await?
+                            mfa::use_totp_step(&mut tx, user.id, i64::try_from(s).unwrap_or(i64::MAX)).await?
                         }
                         None => false,
                     }
@@ -317,16 +320,16 @@ impl Accounts {
                 None => false,
             },
             SecondStep::RecoveryCode(code) => {
-                mfa::use_recovery_code(&mut conn, user.id, &totp::recovery_hash(code)).await?
+                mfa::use_recovery_code(&mut tx, user.id, &totp::recovery_hash(code)).await?
             }
         };
         if !passed {
             let count =
-                users::record_mfa_failure(&mut conn, user.id, LOCK_AFTER_MFA_FAILURES, LOCK_SECONDS).await?;
-            audit_mfa(&mut conn, &actor, origin, Outcome::Failure, method, "wrong_code").await?;
+                users::record_mfa_failure(&mut tx, user.id, LOCK_AFTER_MFA_FAILURES, LOCK_SECONDS).await?;
+            audit_mfa(&mut tx, &actor, origin, Outcome::Failure, method, "wrong_code").await?;
             if let Some(seconds) = count.locked_for_seconds {
                 audit::audit(
-                        &mut conn,
+                        &mut tx,
                         &actor,
                         origin,
                         &AuditEvent {
@@ -338,10 +341,12 @@ impl Accounts {
                     )
                     .await?;
             }
+            tx.commit().await.map_err(StoreError::from)?;
             return Ok(MfaCheck::Failed);
         }
-        users::record_mfa_success(&mut conn, user.id).await?;
-        audit_mfa(&mut conn, &actor, origin, Outcome::Success, method, "ok").await?;
+        users::record_mfa_success(&mut tx, user.id).await?;
+        audit_mfa(&mut tx, &actor, origin, Outcome::Success, method, "ok").await?;
+        tx.commit().await.map_err(StoreError::from)?;
         Ok(MfaCheck::Ok)
     }
 

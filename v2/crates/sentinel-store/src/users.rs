@@ -292,17 +292,19 @@ pub async fn record_mfa_success(conn: &mut PgConnection, id: i64) -> Result<(), 
 
 /// Records a right password (or what stands in for it): clears the count
 /// of wrong ones. Wrong second steps keep counting, or signing in again
-/// would give unlimited tries at the code.
-pub async fn record_sign_in(conn: &mut PgConnection, id: i64) -> Result<(), StoreError> {
-    sqlx::query!(
+/// would give unlimited tries at the code. False when the account was
+/// locked in the meantime: the sign-in does not count then, and the lock
+/// stays.
+pub async fn record_sign_in(conn: &mut PgConnection, id: i64) -> Result<bool, StoreError> {
+    let done = sqlx::query!(
         "UPDATE users SET failed_passwords = 0, locked_until = NULL,
                           last_sign_in_at = now()
-         WHERE id = $1",
+         WHERE id = $1 AND (locked_until IS NULL OR locked_until <= now())",
         id
     )
     .execute(&mut *conn)
     .await?;
-    Ok(())
+    Ok(done.rows_affected() == 1)
 }
 
 /// Locks the user row until the transaction ends, so checks such as "is

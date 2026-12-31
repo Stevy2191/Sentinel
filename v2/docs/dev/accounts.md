@@ -57,8 +57,9 @@ lanes (threat model, findings 4 and 5).
    a real one) and return `Failed`.
 2. A locked account returns `Locked(seconds)` without verifying.
 3. A wrong password counts a failure; the 10th in a row locks for 15
-   minutes (one atomic `UPDATE`, so parallel attempts cannot overshoot) and
-   writes `auth.lockout`.
+   minutes and writes `auth.lockout`. Tries for one account take turns
+   (`Turns`, in memory: one server), and the lock is read again at each
+   turn, so tries sent at once cannot all be looked at before it locks.
 4. A right password on a disabled account returns `Disabled` (only someone
    who knows the password learns the account is disabled).
 5. Success clears the counters and sets `last_sign_in_at`. MFA (B3) is the

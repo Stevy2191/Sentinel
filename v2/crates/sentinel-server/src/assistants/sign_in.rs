@@ -161,7 +161,11 @@ pub fn register(
 
 /// A name that can be shown.
 fn plain(name: &str) -> String {
-    let name: String = name.chars().filter(|c| !c.is_control()).take(60).collect();
+    let name: String = name
+        .chars()
+        .filter(|c| !c.is_control() && !super::proposals::hidden(*c))
+        .take(60)
+        .collect();
     match name.trim() {
         "" => "AI app".to_owned(),
         n => n.to_owned(),
@@ -488,6 +492,12 @@ pub async fn refresh(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_name_of_an_app_hides_nothing() {
+        assert_eq!(plain("Cla\u{202e}ude\u{200b}\n"), "Claude");
+        assert_eq!(plain("\u{200b} \u{feff}"), "AI app");
+    }
 
     #[test]
     fn a_code_goes_only_to_known_apps_or_stays_on_the_computer() {

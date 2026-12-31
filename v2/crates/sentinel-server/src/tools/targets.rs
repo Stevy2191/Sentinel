@@ -20,7 +20,13 @@ pub fn never(ip: IpAddr) -> bool {
                 || ip.octets() == [100, 100, 100, 200]
         }
         IpAddr::V6(ip) => {
-            ip.is_unspecified()
+            // An IPv4 address inside an IPv6 one: `64:ff9b::a.b.c.d`, which
+            // a gateway turns back, and the old `::a.b.c.d`.
+            let s = ip.segments();
+            let inside = s[..6] == [0x64, 0xff9b, 0, 0, 0, 0] || (s[..6] == [0; 6] && s[6] != 0);
+            let [.., a, b, c, d] = ip.octets();
+            (inside && never(IpAddr::V4([a, b, c, d].into())))
+                || ip.is_unspecified()
                 || ip.is_multicast()
                 || ip.is_unicast_link_local()
                 || ip.segments() == [0xfd00, 0xec2, 0, 0, 0, 0, 0, 0x254]
@@ -147,6 +153,8 @@ mod tests {
         for text in [
             "169.254.169.254",
             "::ffff:169.254.169.254",
+            "64:ff9b::169.254.169.254",
+            "::169.254.169.254",
             "0.0.0.0",
             "224.0.0.1",
             "255.255.255.255",
@@ -158,7 +166,14 @@ mod tests {
         ] {
             assert!(never(ip(text)), "{text}");
         }
-        for text in ["10.20.1.1", "8.8.8.8", "2001:db8::1", "127.0.0.1"] {
+        for text in [
+            "10.20.1.1",
+            "8.8.8.8",
+            "2001:db8::1",
+            "64:ff9b::8.8.8.8",
+            "127.0.0.1",
+            "::1",
+        ] {
             assert!(!never(ip(text)), "{text}");
         }
     }

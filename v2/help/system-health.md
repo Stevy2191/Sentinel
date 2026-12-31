@@ -38,7 +38,8 @@
   grew over the last day, and the share of reads served from memory.
 
 - **Sentinel is plugged into:** the switch, or the host, that Sentinel's own server hangs
-  on. See [Parents found for you](parents-found-for-you.md).
+  on. See [Parents found for you](parents-found-for-you.md). People who are limited to some
+  sites do not see it.
 
 ## Sentinel monitors itself
 
