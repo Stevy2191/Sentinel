@@ -244,7 +244,7 @@ drawing as SVG and never moves anything.
   drawing as you zoom out, up to the room they have, so that they stay
   readable. `Drawn` is memoized: moving the map draws nothing anew.
 - **Confirmed only:** while a change is being confirmed (`state_type` is `soft`), a device keeps
-  the state before (`store::maps::candidates`), so the map and the list of problems agree.
+  the state before (`CONFIRMED` in `store/status.rs`), so the map and the list of problems agree.
 - **Fresh:** the query has the `LIVE` meta, so a changed state loads the map
   again, and it loads every 10 seconds for the traffic (once a minute on a site's
   page). When that fails, the map

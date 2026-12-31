@@ -250,6 +250,14 @@ pub(crate) const PLACES: &str = "RECURSIVE places AS (
 /// Whether host `h` is an outside service.
 pub(crate) const OUTSIDE: &str = "EXISTS (SELECT 1 FROM outside_services x WHERE x.host_id = h.id)";
 
+/// `check_status` as the pages that sum up show it: while a bad result is
+/// being confirmed, `state` and `since_s` are those from before it, so that
+/// these pages agree with the list of problems.
+pub(crate) const CONFIRMED: &str = "(SELECT host_id, service, output,
+        CASE state_type WHEN 'soft' THEN coalesce(status->>'hard_state', state) ELSE state END AS state,
+        (status->>(CASE state_type WHEN 'soft' THEN 'last_hard_change' ELSE 'last_change' END))::bigint AS since_s
+     FROM check_status)";
+
 pub(crate) const TIME: &str = r#"'YYYY-MM-DD"T"HH24:MI:SS"Z"'"#;
 
 pub(crate) fn direction(desc: bool) -> &'static str {

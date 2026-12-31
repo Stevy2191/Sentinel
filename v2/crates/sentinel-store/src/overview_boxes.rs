@@ -8,7 +8,7 @@ use sqlx::{AssertSqlSafe, FromRow, PgConnection};
 
 use crate::StoreError;
 use crate::overview::{IN_REACH, Reach, counted_host, counted_services};
-use crate::status::{OUTSIDE, PLACES, TIME};
+use crate::status::{CONFIRMED, OUTSIDE, PLACES, TIME};
 use crate::uptime::TELLS_UP;
 
 /// A host as the totals count it.
@@ -39,9 +39,9 @@ pub async fn hosts(conn: &mut PgConnection, reach: Reach<'_>) -> Result<Vec<Host
                 to_char(CASE WHEN h.state <> 'enabled' THEN h.state_since
                              WHEN h.check_mode = 'none' THEN (SELECT to_timestamp(min(c.since_s)) FROM counted_services c
                                                               WHERE c.host_id = h.id AND c.state IN ('critical', 'warning', 'unknown'))
-                             ELSE to_timestamp((cs.status->>'last_change')::bigint) END AT TIME ZONE 'UTC', {TIME}) AS since
+                             ELSE to_timestamp(cs.since_s) END AT TIME ZONE 'UTC', {TIME}) AS since
          FROM hosts h JOIN places p ON p.id = h.folder_id
-         LEFT JOIN check_status cs ON cs.host_id = h.id AND cs.service = ''
+         LEFT JOIN {CONFIRMED} cs ON cs.host_id = h.id AND cs.service = ''
          WHERE {IN_REACH} AND NOT {OUTSIDE} ORDER BY lower(h.name), h.id",
         counted_services(false),
         counted_host()
@@ -154,9 +154,9 @@ pub async fn history(
             -- changed since or are not well now: the others were well.
             SELECT k.host_id, k.service, coalesce(w.state, CASE WHEN NOT k.changed THEN k.state END) AS state,
                    coalesce(w.at, to_timestamp(k.since_s)) AS at, 0::bigint AS id
-            FROM (SELECT ch.*, cs.state, (cs.status->>'last_change')::bigint AS since_s,
+            FROM (SELECT ch.*, cs.state, cs.since_s,
                          EXISTS (SELECT 1 FROM recent r WHERE r.host_id = ch.host_id AND r.service = ch.service) AS changed
-                  FROM checks ch LEFT JOIN check_status cs USING (host_id, service)) k
+                  FROM checks ch LEFT JOIN {CONFIRMED} cs USING (host_id, service)) k
             LEFT JOIN LATERAL (
                 SELECT c.state, c.at FROM state_changes c
                 WHERE c.host_id = k.host_id AND c.service = k.service AND c.state_type = 'hard' AND c.at <= (SELECT at FROM start)

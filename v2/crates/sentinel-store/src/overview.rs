@@ -5,7 +5,7 @@
 use sqlx::{AssertSqlSafe, FromRow, PgConnection};
 
 use crate::StoreError;
-use crate::status::{OUTSIDE, PLACES, TIME};
+use crate::status::{CONFIRMED, OUTSIDE, PLACES, TIME};
 use crate::uptime::{seconds, seen};
 
 /// What the figures are about.
@@ -48,14 +48,14 @@ fn planned_cause(service: &str) -> String {
 pub(crate) fn counted_services(outside: bool) -> String {
     format!(
         "counted_services AS (
-            SELECT s.id, s.host_id, s.name, s.kind, s.params, cs.output, (cs.status->>'last_change')::bigint AS since_s,
+            SELECT s.id, s.host_id, s.name, s.kind, s.params, cs.output, cs.since_s,
                    CASE WHEN h.state <> 'enabled' THEN h.state
                                    WHEN s.state <> 'enabled' THEN s.state
                                    WHEN downtime_at(h.id, s.name, now()) IS NOT NULL THEN 'downtime'
                                    WHEN cs.state IN ('CRITICAL', 'WARNING', 'UNKNOWN') AND {} THEN 'affected'
                                    ELSE lower(coalesce(cs.state, 'PENDING')) END AS state
             FROM services s JOIN hosts h ON h.id = s.host_id
-            LEFT JOIN check_status cs ON cs.host_id = s.host_id AND cs.service = s.name
+            LEFT JOIN {CONFIRMED} cs ON cs.host_id = s.host_id AND cs.service = s.name
             WHERE {IN_REACH} AND {OUTSIDE} = {outside}
         )",
         planned_cause("s.name")
@@ -94,7 +94,7 @@ pub async fn hosts(
     let sql = format!(
         "WITH {PLACES}, {}
          SELECT {}, count(*)
-         FROM hosts h LEFT JOIN check_status cs ON cs.host_id = h.id AND cs.service = ''
+         FROM hosts h LEFT JOIN {CONFIRMED} cs ON cs.host_id = h.id AND cs.service = ''
          WHERE {IN_REACH} AND {OUTSIDE} = {outside} GROUP BY 1",
         counted_services(outside),
         counted_host()
@@ -154,14 +154,14 @@ pub async fn troubled(conn: &mut PgConnection, reach: Reach<'_>) -> Result<Vec<T
     };
     let sql = format!(
         "WITH {PLACES}, own AS (
-            SELECT h.id AS host_id, lower(cs.state) AS state, (cs.status->>'last_change')::bigint AS since_s, {} AS acked
-            FROM hosts h JOIN check_status cs ON cs.host_id = h.id AND cs.service = ''
+            SELECT h.id AS host_id, lower(cs.state) AS state, cs.since_s, {} AS acked
+            FROM hosts h JOIN {CONFIRMED} cs ON cs.host_id = h.id AND cs.service = ''
             WHERE {IN_REACH} AND h.state = 'enabled' AND h.check_mode <> 'none' AND cs.state IN ('DOWN', 'UNREACHABLE')
               AND downtime_at(h.id, '', now()) IS NULL AND NOT (cs.state = 'UNREACHABLE' AND {})
         ), bad AS (
-            SELECT h.id AS host_id, cs.state, (cs.status->>'last_change')::bigint AS since_s, {} AS acked
+            SELECT h.id AS host_id, cs.state, cs.since_s, {} AS acked
             FROM services s JOIN hosts h ON h.id = s.host_id
-            JOIN check_status cs ON cs.host_id = s.host_id AND cs.service = s.name
+            JOIN {CONFIRMED} cs ON cs.host_id = s.host_id AND cs.service = s.name
             WHERE {IN_REACH} AND h.state = 'enabled' AND s.state = 'enabled' AND cs.state IN ('CRITICAL', 'WARNING', 'UNKNOWN')
               AND downtime_at(h.id, s.name, now()) IS NULL AND NOT {}
         )
@@ -397,13 +397,13 @@ pub async fn health(conn: &mut PgConnection, reach: Reach<'_>) -> Result<Vec<Hea
         ), states AS (
             SELECT o.host_id, CASE coalesce(cs.state, 'PENDING') WHEN 'DOWN' THEN 5 WHEN 'UNREACHABLE' THEN 3
                                                                  WHEN 'PENDING' THEN 2 ELSE 1 END AS bad
-            FROM own o LEFT JOIN check_status cs ON cs.host_id = o.host_id AND cs.service = ''
+            FROM own o LEFT JOIN {CONFIRMED} cs ON cs.host_id = o.host_id AND cs.service = ''
             WHERE o.check_mode <> 'none' AND o.until IS NULL
             UNION ALL
             SELECT o.host_id, CASE coalesce(cs.state, 'PENDING') WHEN 'CRITICAL' THEN 5 WHEN 'WARNING' THEN 4
                                                                  WHEN 'UNKNOWN' THEN 3 WHEN 'PENDING' THEN 2 ELSE 1 END
             FROM own o JOIN services s ON s.host_id = o.host_id AND s.state = 'enabled'
-            LEFT JOIN check_status cs ON cs.host_id = s.host_id AND cs.service = s.name
+            LEFT JOIN {CONFIRMED} cs ON cs.host_id = s.host_id AND cs.service = s.name
             WHERE o.until IS NULL AND downtime_at(o.host_id, s.name, now()) IS NULL
         )
         SELECT o.host_id, o.site_id, o.site,

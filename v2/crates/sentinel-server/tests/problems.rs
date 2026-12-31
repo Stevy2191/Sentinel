@@ -1283,6 +1283,33 @@ async fn the_overview_names_what_is_in_trouble() -> Result<()> {
         ["nas-01 down 2/2", "app-01 critical 1/2"],
         "{o}"
     );
+    // While it is being confirmed, everything still counts as it was before.
+    sqlx::query("UPDATE check_status SET state_type = 'soft', status = CASE service WHEN '' THEN $1 ELSE $2 END WHERE host_id = $3")
+        .bind(json!({"hard_state": "UP", "last_change": 200, "last_hard_change": 100}))
+        .bind(json!({"hard_state": "OK", "last_change": 200, "last_hard_change": 100}))
+        .bind(nas)
+        .execute(&pool)
+        .await?;
+    let soft = c.ok("GET", "/api/v2/overview", None).await?;
+    assert_eq!(
+        soft["hosts"],
+        json!({"up": 2, "pending": 1, "trouble": 1}),
+        "{soft}"
+    );
+    assert_eq!(
+        soft["services"],
+        json!({"ok": 3, "warning": 2, "critical": 1}),
+        "{soft}"
+    );
+    assert_eq!(brief(&soft["trouble"]["hosts"]), ["www.example.org warning 0/1"]);
+    let boxes = c.ok("GET", "/api/v2/overview/boxes?hosts=names", None).await?;
+    assert!(!boxes.to_string().contains("nas-01"), "{boxes}");
+    let board = c.ok("GET", "/api/v2/surveillance", None).await?;
+    assert_eq!(board["sites"][0]["cells"][0]["bad"], 2, "{board}");
+    sqlx::query("UPDATE check_status SET state_type = 'hard', status = '{}' WHERE host_id = $1")
+        .bind(nas)
+        .execute(&pool)
+        .await?;
     // A second problem on the same check that nobody took.
     open(&db, app, "Disk", "Fills up", "warning").await?;
     let o = c.ok("GET", "/api/v2/overview", None).await?;
