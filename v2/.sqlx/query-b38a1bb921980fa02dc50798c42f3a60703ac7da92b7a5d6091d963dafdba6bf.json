@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(*) AS \"n!\" FROM device_configs c JOIN hosts h ON h.id = c.host_id\n           WHERE c.added IS NOT NULL AND ($1::BIGINT[] IS NULL OR h.folder_id = ANY($1))\n             AND ($2::TEXT IS NULL OR h.name ILIKE $2 OR array_to_string(c.sections, ' ') ILIKE $2)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "n!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "b38a1bb921980fa02dc50798c42f3a60703ac7da92b7a5d6091d963dafdba6bf"
+}

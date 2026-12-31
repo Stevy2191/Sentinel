@@ -12,7 +12,11 @@ import { EmptyState } from '../feedback/EmptyState'
 import { ErrorState } from '../feedback/ErrorState'
 import { HostFieldsCard } from '../fields/HostFieldsCard'
 import { settingName } from '../inventory/settings'
+import { SiftBar } from '../list/SiftBar'
+import type { Facet } from '../list/sift'
+import { useSifted } from '../list/use-sifted'
 import { FrontPanel } from '../panel/FrontPanel'
+import { SERVICE_STATES } from '../status/states'
 import type { ServiceStatus } from '../status/types'
 import { Time } from '../time/Time'
 import { Button, Card, buttonClass, cx } from '../ui'
@@ -161,6 +165,30 @@ function AboutCard({ host, device, server, short, onEdit }: { host: Host; device
   )
 }
 
+const WORST = ['critical', 'warning', 'unknown', 'pending', 'ok', 'paused', 'disabled']
+const SERVICE_FACETS: Facet<ServiceStatus>[] = [
+  { key: 'state', label: 'State', of: (s) => ({ key: s.state, name: SERVICE_STATES[s.state].word, order: WORST.indexOf(s.state) }) },
+  { key: 'planned', label: 'Downtime', of: (s) => (s.in_downtime ? { key: 'yes', name: 'Planned' } : { key: 'no', name: 'None' }) },
+]
+const SERVICE_SEARCH = (s: ServiceStatus) => [s.name, s.output]
+const SERVICE_VALUES = [
+  { key: 'state', header: 'State', value: (s: ServiceStatus) => WORST.indexOf(s.state) },
+  { key: 'name', header: 'Service', value: (s: ServiceStatus) => s.name },
+  { key: 'now', header: 'Now', value: (s: ServiceStatus) => s.output || null },
+  { key: 'since', header: 'Since', value: (s: ServiceStatus) => s.since },
+  { key: 'checked', header: 'Checked', value: (s: ServiceStatus) => s.last_check },
+]
+
+function SiftedServices({ services }: { services: ServiceStatus[] }) {
+  const list = useSifted({ rows: services, columns: SERVICE_VALUES, facets: SERVICE_FACETS, search: SERVICE_SEARCH })
+  return (
+    <div className="space-y-3">
+      {services.length > 1 && <SiftBar label="Filter the services" placeholder="Service or result" bar={{ ...list.bar, facets: list.bar.facets.map((f) => ({ ...f, groups: false })) }} columns={SERVICE_VALUES} />}
+      {list.matching.length === 0 ? <EmptyState title="Nothing matches" action={<Button onClick={list.clear}>Clear the filters</Button>} /> : <ServiceTable services={list.matching} times order={list.table} />}
+    </div>
+  )
+}
+
 interface ServicesTabProps {
   services: ServiceStatus[] | undefined
   error: unknown
@@ -201,7 +229,7 @@ export function ServicesTab({ services, error, onRetry, onAdd, addAt, links }: S
         </>
       }
     >
-      <ServiceTable services={services} times />
+      <SiftedServices services={services} />
     </Card>
   )
 }

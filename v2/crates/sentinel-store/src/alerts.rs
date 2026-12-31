@@ -379,7 +379,14 @@ pub struct LogFilter<'a> {
     pub problem_id: Option<i64>,
     /// Text in host, problem, action, person, address or channel.
     pub search: Option<&'a str>,
+    /// The column to sort by, one of `LOG_SORTS`; without it the newest come first.
+    pub sort: Option<&'a str>,
+    /// From the end.
+    pub desc: bool,
 }
+
+/// What the delivery log can be sorted by.
+pub const LOG_SORTS: &[&str] = &["at", "problem", "action", "to", "state"];
 
 /// Every channel, by name.
 pub async fn channels(conn: &mut PgConnection) -> Result<Vec<Channel>, StoreError> {
@@ -1290,7 +1297,7 @@ pub async fn tests(conn: &mut PgConnection, user_id: i64) -> Result<(Option<i64>
     Ok((row.last, row.today))
 }
 
-/// One page of the delivery log, newest first, and how many match.
+/// One page of the delivery log, and how many match.
 pub async fn log(
     conn: &mut PgConnection,
     f: &LogFilter<'_>,
@@ -1308,18 +1315,26 @@ pub async fn log(
                   to_char(n.finished_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS finished_at,
                   count(*) OVER () AS "total!"
            FROM notifications n LEFT JOIN problems p ON p.id = n.problem_id
+           CROSS JOIN LATERAL (SELECT CASE $7::TEXT
+                   WHEN 'at' THEN to_char(n.created_at AT TIME ZONE 'UTC', 'YYYYMMDDHH24MISSUS')
+                   WHEN 'problem' THEN lower(n.problem) WHEN 'action' THEN lower(nullif(n.action, ''))
+                   WHEN 'to' THEN lower(n.recipient) WHEN 'state' THEN n.state END AS key) o
            WHERE ($1::BIGINT[] IS NULL OR n.folder_id = ANY($1))
              AND ($2::TEXT IS NULL OR n.state = $2 OR ($2 = 'queued' AND n.state = 'sending'))
              AND ($3::BIGINT IS NULL OR n.problem_id = $3)
              AND ($4::TEXT IS NULL OR concat_ws(' ', n.host, n.problem, n.action, n.recipient, n.address, n.channel)
                                       ILIKE $4)
-           ORDER BY n.id DESC LIMIT $5 OFFSET $6"#,
+           ORDER BY CASE WHEN NOT $8 THEN o.key END NULLS LAST, CASE WHEN $8 THEN o.key END DESC NULLS LAST,
+                    n.id DESC
+           LIMIT $5 OFFSET $6"#,
         f.scope,
         f.state,
         f.problem_id,
         search,
         limit,
-        offset
+        offset,
+        f.sort,
+        f.desc
     )
     .fetch_all(&mut *conn)
     .await?;

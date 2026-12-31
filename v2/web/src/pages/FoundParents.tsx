@@ -7,7 +7,9 @@ import { can, useMe } from '../auth/session'
 import { EmptyState } from '../feedback/EmptyState'
 import { reason, useFoundParents, type FoundParent } from '../host/found-parents'
 import { DataTable, type DataColumn } from '../list/DataTable'
-import { PAGE_SIZE } from '../list/list-state'
+import { SiftBar } from '../list/SiftBar'
+import type { Facet } from '../list/sift'
+import { useSifted } from '../list/use-sifted'
 import { Time } from '../time/Time'
 import { Button, useToast } from '../ui'
 
@@ -18,11 +20,17 @@ const name = (h: { id: number; name: string }) => (
 )
 
 const COLUMNS: DataColumn<FoundParent>[] = [
-  { key: 'host', header: 'Host', fixed: true, phone: 'title', render: (p) => name(p.host) },
-  { key: 'parent', header: 'Reached through', render: (p) => name(p.parent) },
-  { key: 'why', header: 'Why it is not certain', render: reason },
-  { key: 'found', header: 'Found', render: (p) => <Time at={new Date(p.found_at * 1000).toISOString()} style="relative" /> },
+  { key: 'host', header: 'Host', fixed: true, phone: 'title', value: (p) => p.host.name, render: (p) => name(p.host) },
+  { key: 'parent', header: 'Reached through', value: (p) => p.parent.name, render: (p) => name(p.parent) },
+  { key: 'why', header: 'Why it is not certain', value: reason, render: reason },
+  { key: 'found', header: 'Found', value: (p) => p.found_at, render: (p) => <Time at={new Date(p.found_at * 1000).toISOString()} style="relative" /> },
 ]
+
+const FACETS: Facet<FoundParent>[] = [
+  { key: 'parent', label: 'Reached through', of: (p) => ({ key: String(p.parent.id), name: p.parent.name }) },
+  { key: 'why', label: 'Why', of: (p) => ({ key: p.basis ?? p.source, name: reason(p) }) },
+]
+const SEARCH = (p: FoundParent) => [p.host.name, p.parent.name]
 
 const NONE: ReadonlySet<number> = new Set()
 
@@ -33,15 +41,16 @@ export function FoundParents() {
   const maySet = can(useMe(), 'settings.manage')
   const found = useFoundParents()
   const [picked, setPicked] = useState(NONE)
-  const [page, setPage] = useState(1)
   const items = found.data?.items
-  const selected = items?.filter((p) => picked.has(p.id)) ?? []
+  const list = useSifted({ rows: items, columns: COLUMNS, facets: FACETS, search: SEARCH })
+  // Nothing happens to those that the filters hide.
+  const selected = list.matching.filter((p) => picked.has(p.id))
+  const all = list.matching
   const act = useMutation({
     mutationFn: ({ yes, pairs }: { yes: boolean; pairs: FoundParent[] }) => api('POST', `/parents/found/${yes ? 'accept' : 'decline'}`, { items: pairs.map((p) => ({ host_id: p.host.id, parent_id: p.parent.id })) }),
     // No message: they leave the list, and it would cover the buttons.
     onSuccess: () => {
       setPicked(NONE)
-      setPage(1)
     },
     onError: (e) => toast.push({ kind: 'error', title: 'Nothing was changed', detail: e.message }),
     onSettled: () => client.invalidateQueries(),
@@ -66,27 +75,22 @@ export function FoundParents() {
       <PageHeader
         title="Reached through?"
         actions={
-          items &&
-          items.length > 0 && (
-            <Button variant="primary" busy={act.isPending} onClick={() => act.mutate({ yes: true, pairs: items })}>
-              Accept all {items.length.toLocaleString('en-US')}
+          all.length > 0 && (
+            <Button variant="primary" busy={act.isPending} onClick={() => act.mutate({ yes: true, pairs: all })}>
+              Accept all {all.length.toLocaleString('en-US')}
             </Button>
           )
         }
       />
+      {!!items?.length && <SiftBar label="Filter the found parents" placeholder="Host or what it is reached through" bar={list.bar} columns={COLUMNS} />}
       <div className="flex-1 md:min-h-72">
         <DataTable
           label="Found parents"
           noun="hosts"
           columns={[...COLUMNS, buttons]}
           hidden={[]}
-          rows={items?.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)}
-          total={items?.length}
+          {...list.table}
           rowKey={(p) => p.id}
-          sort={null}
-          onSort={() => {}}
-          page={page}
-          onPage={setPage}
           error={found.error}
           onRetry={() => void found.refetch()}
           selection={{ selected: new Set(selected.map((p) => p.id)), onChange: setPicked, nameOf: (id) => items?.find((p) => p.id === id)?.host.name ?? '' }}
@@ -107,7 +111,9 @@ export function FoundParents() {
             )
           }
           empty={
-            found.data?.place_known === false ? (
+            list.on && items?.length ? (
+              <EmptyState title="Nothing matches" action={<Button onClick={list.clear}>Show all</Button>} />
+            ) : found.data?.place_known === false ? (
               <EmptyState title="Sentinel does not know where to begin">
                 Open the first device of a site, such as its firewall, and choose How it is connected.
                 {maySet && (

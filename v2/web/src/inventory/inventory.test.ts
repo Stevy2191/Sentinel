@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, test } from 'vitest'
+import { byPath } from './queries'
 import { parseLabels } from './labels'
 import { SETTINGS, duration, parseSetting, settingName, settingText } from './settings'
 
@@ -36,4 +37,10 @@ describe('labels', () => {
     expect(parseLabels('rack').error).toContain('“rack”')
     expect(parseLabels('rack:').error).toBeDefined()
   })
+})
+
+test('folders are in the order of the tree, with numbers as numbers', () => {
+  const at = (...path: string[]) => ({ path })
+  const all = [at('Site 10'), at('HQ', 'Floor 2'), at('annex'), at('Site 9'), at(), at('HQ Annex'), at('HQ')]
+  expect(all.sort(byPath).map((f) => f.path.join(' / '))).toEqual(['', 'annex', 'HQ', 'HQ / Floor 2', 'HQ Annex', 'Site 9', 'Site 10'])
 })

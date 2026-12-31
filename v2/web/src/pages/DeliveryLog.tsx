@@ -1,26 +1,26 @@
-import { useMemo } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import { KINDS, OUTCOMES, type Delivery, type DeliveryPage } from '../alerts/media'
 import { api } from '../api/client'
 import { PageHeader } from '../app/PageHeader'
 import { EmptyState } from '../feedback/EmptyState'
-import { DataTable, type DataColumn } from '../list/DataTable'
+import { DataTable, ListSort, type DataColumn } from '../list/DataTable'
 import { SearchFilter, SelectFilter } from '../list/Filters'
-import { listQuery, useListState } from '../list/list-state'
+import { listQuery, useListState, writeList } from '../list/list-state'
 import { LIVE } from '../live/live'
 import { Time } from '../time/Time'
 import { Button, buttonClass } from '../ui'
 import { Chip } from '../ui/Chip'
 
 const FILTERS = ['q', 'state', 'problem_id'] as const
-const NO_SORTS: string[] = []
+const SORTS = ['at', 'problem', 'action', 'to', 'state']
 const STATES = (['sent', 'failed', 'queued', 'canceled'] as const).map((value) => ({ value, label: OUTCOMES[value].word.toLowerCase() }))
 
 const COLUMNS: DataColumn<Delivery>[] = [
-  { key: 'at', header: 'Time', phone: 'small', fixed: true, className: 'w-36', render: (d) => <Time at={d.at} /> },
+  { key: 'at', sortable: true, header: 'Time', phone: 'small', fixed: true, className: 'w-36', render: (d) => <Time at={d.at} /> },
   {
     key: 'problem',
+    sortable: true,
     header: 'Problem',
     phone: 'title',
     fixed: true,
@@ -38,9 +38,10 @@ const COLUMNS: DataColumn<Delivery>[] = [
       </span>
     ),
   },
-  { key: 'action', header: 'Action, step', blank: (d) => !d.action && !d.step, className: 'w-1/6', render: (d) => <span className="break-words">{[d.action, d.step].filter(Boolean).join(', ') || <span className="text-muted">—</span>}</span> },
+  { key: 'action', sortable: true, header: 'Action, step', blank: (d) => !d.action && !d.step, className: 'w-1/6', render: (d) => <span className="break-words">{[d.action, d.step].filter(Boolean).join(', ') || <span className="text-muted">—</span>}</span> },
   {
     key: 'to',
+    sortable: true,
     header: 'To',
     className: 'w-1/4',
     render: (d) => (
@@ -54,6 +55,7 @@ const COLUMNS: DataColumn<Delivery>[] = [
   },
   {
     key: 'state',
+    sortable: true,
     header: 'Outcome',
     phone: 'line',
     className: 'w-1/4',
@@ -74,7 +76,7 @@ const COLUMNS: DataColumn<Delivery>[] = [
 
 /** Every message to people: to whom, by what, and what came of it. */
 export function DeliveryLog() {
-  const { state, setFilters, setSort, setPage, setAll } = useListState(FILTERS, NO_SORTS)
+  const { state, setFilters, setSort, sortBy, setPage, setAll } = useListState(FILTERS, SORTS)
   const f = state.filters
   const query = listQuery(state)
   const log = useQuery({
@@ -85,7 +87,7 @@ export function DeliveryLog() {
     refetchInterval: 15_000,
     meta: LIVE,
   })
-  const csv = useMemo(() => new URLSearchParams(Object.entries(f).filter(([, v]) => v)).toString(), [f])
+  const csv = writeList(state).toString()
   const filtered = Object.values(f).some(Boolean)
   return (
     <div className="flex flex-col gap-4 md:h-full">
@@ -105,6 +107,7 @@ export function DeliveryLog() {
             One problem <span aria-hidden>✕</span>
           </button>
         )}
+        <ListSort columns={COLUMNS} sort={state.sort} onSort={sortBy} />
       </div>
       <div className="flex-1 md:min-h-72">
         <DataTable
@@ -115,7 +118,7 @@ export function DeliveryLog() {
           rows={log.data?.items}
           total={log.data?.total}
           rowKey={(d) => d.id}
-          sort={null}
+          sort={state.sort}
           onSort={setSort}
           page={state.page}
           onPage={setPage}

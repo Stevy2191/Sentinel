@@ -4,13 +4,42 @@ import { Link } from 'react-router'
 import { api } from '../api/client'
 import { EmptyState } from '../feedback/EmptyState'
 import { DataTable, type DataColumn } from '../list/DataTable'
-import { PAGE_SIZE } from '../list/list-state'
+import { SiftBar } from '../list/SiftBar'
+import type { Facet } from '../list/sift'
+import { useSifted } from '../list/use-sifted'
 import { Time } from '../time/Time'
 import { Button, cx, useToast } from '../ui'
 import { count, inParts, useCertificates, type FoundCertificate } from './discovery'
 import { daysLeft, daysText } from './certificate-days'
 
 const NONE: ReadonlySet<number> = new Set()
+const issuer = (c: FoundCertificate) => (c.self_signed ? 'Itself' : c.issuer)
+
+const FACETS: Facet<FoundCertificate>[] = [
+  {
+    key: 'ends',
+    label: 'Ends',
+    of: (c) => {
+      const days = daysLeft(c.not_after, Date.now() / 1000)
+      return days < 0 ? { key: 'ended', name: 'Ended', order: 0 } : days < 30 ? { key: 'soon', name: 'Within 30 days', order: 1 } : { key: 'later', name: 'Later', order: 2 }
+    },
+  },
+  { key: 'check', label: 'Check', of: (c) => (c.watched ? { key: 'yes', name: 'Watched' } : { key: 'no', name: 'Not watched' }) },
+  { key: 'issuer', label: 'Issued by', none: 'Not known', of: (c) => (issuer(c) ? { key: issuer(c), name: issuer(c) } : null) },
+  { key: 'host', label: 'Host', of: (c) => (c.host ? { key: 'yes', name: 'In Sentinel' } : { key: 'no', name: 'Not in Sentinel' }) },
+]
+const SEARCH = (c: FoundCertificate) => [c.address, c.host?.name, c.subject, c.issuer, ...c.names]
+const VALUES = [
+  { key: 'at', value: (c: FoundCertificate) => `${c.address}:${c.port}` },
+  { key: 'host', value: (c: FoundCertificate) => c.host?.name },
+  { key: 'for', value: (c: FoundCertificate) => c.subject || c.names[0] || null },
+  { key: 'issuer', value: issuer },
+  { key: 'ends', value: (c: FoundCertificate) => c.not_after },
+  { key: 'key', value: (c: FoundCertificate) => c.key },
+  { key: 'watched', value: (c: FoundCertificate) => (c.watched ? 0 : 1) },
+  { key: 'seen', value: (c: FoundCertificate) => c.last_seen },
+]
+const FIRST_TO_END = { key: 'ends', dir: 'asc' } as const
 
 /** The certificates that scans found, the one that ends first on top. */
 export function CertificatesTab({ onScan }: { onScan: () => void }) {
@@ -19,7 +48,6 @@ export function CertificatesTab({ onScan }: { onScan: () => void }) {
   const [now] = useState(() => Date.now() / 1000)
   const found = useCertificates()
   const [picked, setPicked] = useState(NONE)
-  const [page, setPage] = useState(1)
   const [errors, setErrors] = useState<ReadonlyMap<number, string>>(new Map())
   const [added, setAdded] = useState(0)
   const watch = useMutation({
@@ -41,9 +69,10 @@ export function CertificatesTab({ onScan }: { onScan: () => void }) {
     onSettled: () => client.invalidateQueries(),
   })
   const all = found.data
-  const shown = Math.min(page, Math.max(1, Math.ceil((all?.length ?? 0) / PAGE_SIZE)))
-  const selected = all?.filter((c) => picked.has(c.id)) ?? []
-  const columns: DataColumn<FoundCertificate>[] = [
+  const list = useSifted({ rows: all, columns: VALUES, facets: FACETS, search: SEARCH, usual: FIRST_TO_END })
+  // Nothing happens to one that the filters hide.
+  const selected = list.matching.filter((c) => picked.has(c.id))
+  const looks: DataColumn<FoundCertificate>[] = [
     { key: 'at', header: 'Address', fixed: true, render: (c) => <span className="font-mono">{`${c.address}:${c.port}`}</span> },
     {
       key: 'host',
@@ -59,7 +88,7 @@ export function CertificatesTab({ onScan }: { onScan: () => void }) {
         ),
     },
     { key: 'for', header: 'For', render: (c) => <span title={c.names.join('\n') || undefined}>{c.subject || c.names[0] || <span className="text-muted">—</span>}</span> },
-    { key: 'issuer', header: 'Issued by', render: (c) => (c.self_signed ? 'Itself' : c.issuer) },
+    { key: 'issuer', header: 'Issued by', render: issuer },
     {
       key: 'ends',
       header: 'Ends',
@@ -96,19 +125,18 @@ export function CertificatesTab({ onScan }: { onScan: () => void }) {
     },
     { key: 'seen', header: 'Last seen', render: (c) => <Time at={c.last_seen} style="relative" /> },
   ]
+  const columns = looks.map((c) => ({ ...c, value: VALUES.find((v) => v.key === c.key)?.value }))
   return (
+    <div className="flex h-full min-h-0 flex-col gap-3">
+    {!!all?.length && <SiftBar label="Filter the certificates" placeholder="Address, host or name" bar={list.bar} columns={columns} />}
+    <div className="min-h-0 flex-1">
     <DataTable
       label="Certificates"
       noun="certificates"
       columns={columns}
       hidden={[]}
-      rows={all?.slice((shown - 1) * PAGE_SIZE, shown * PAGE_SIZE)}
-      total={all?.length}
+      {...list.table}
       rowKey={(c) => c.id}
-      sort={null}
-      onSort={() => {}}
-      page={shown}
-      onPage={setPage}
       error={found.error}
       onRetry={() => void found.refetch()}
       selection={{
@@ -135,10 +163,13 @@ export function CertificatesTab({ onScan }: { onScan: () => void }) {
         )
       }
       empty={
+        list.on && all?.length ? <EmptyState title="No certificate matches" action={<Button onClick={list.clear}>Show all certificates</Button>} /> :
         <EmptyState title="No certificates yet" action={<Button onClick={onScan}>Scan subnets</Button>}>
           Check “Also look for certificates” in a scan.
         </EmptyState>
       }
     />
+    </div>
+    </div>
   )
 }

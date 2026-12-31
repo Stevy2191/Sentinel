@@ -8,7 +8,8 @@ The tree is on the left; the number after each folder counts the hosts in
 it and below it. Choose a folder to see what it gives its hosts, and
 **See its hosts** to open them in the Hosts list. **+ Folder** and
 **+ Site** add one, inside the folder you are looking at unless you pick
-another.
+another. The tree and every menu with folders are in alphabetical order, so a
+new one goes to its place by itself.
 
 ## Sites
 

@@ -12,8 +12,9 @@ import { ErrorState } from '../feedback/ErrorState'
 import { FormError } from '../feedback/FormError'
 import { RuleDialog } from '../rules/RuleDialog'
 import { appliesTo, mayEditRules, moved, ruleMatches, setMatches, settingsText, useAllRules, useRuleSets, type Rule, type RuleSet } from '../rules/rules'
+import { nextSort } from '../list/list-state'
 import { Time } from '../time/Time'
-import { Button, cx } from '../ui'
+import { Button, Table, cx, sortRows, type Column, type SortState } from '../ui'
 
 /** Settings for many hosts at once: rule sets on the left, the picked one's
  * rules on the right. */
@@ -68,6 +69,8 @@ export function Rules() {
   )
 }
 
+/** The order in which they count. */
+const BY_ORDER: SortState = { key: 'order', dir: 'asc' }
 const ICONS: Record<string, MenuIcon> = { Checking: 'checking', Thresholds: 'thresholds', Access: 'access' }
 
 function SetList({ sets, picked, count }: { sets: RuleSet[]; picked?: string; count: (s: RuleSet) => number }) {
@@ -91,7 +94,67 @@ function SetRules({ set, rules, shown }: { set: RuleSet; rules: Rule[]; shown: R
   })
   // It opens the review, which says what it does to which hosts.
   const remove = useMutation({ mutationFn: (id: number) => api('DELETE', `/rules/${id}`, undefined, undefined, 'now') })
+  const [sort, setSort] = useState<SortState>(BY_ORDER)
   const ids = rules.map((r) => r.id)
+  // Up and down mean something only in the order that counts.
+  const movable = shown.length === rules.length && rules.length > 1 && sort.key === 'order' && sort.dir === 'asc'
+  const columns: Column<Rule>[] = [
+    { key: 'order', header: '#', width: 'w-10', phone: 'small', sortValue: (r) => r.position, render: (r) => <span className="tabular-nums">{r.position + 1}</span> },
+    {
+      key: 'applies',
+      header: 'Applies to',
+      phone: 'title',
+      sortValue: (r) => appliesTo(r).map((p) => `${p.thing} ${p.any.join(' ')}`).join(', '),
+      render: (r) => (
+        <div className="min-w-52">
+          <AppliesTo rule={r} />
+        </div>
+      ),
+    },
+    {
+      key: 'settings',
+      header: 'Settings',
+      sortValue: (r) => settingsText(r.settings, names).join(' · '),
+      render: (r) => (
+        <>
+          {settingsText(r.settings, names).join(' · ')} <RuleState rule={r} />
+        </>
+      ),
+    },
+    { key: 'matches', header: 'Matches', sortValue: (r) => r.matches, render: (r) => <span className="whitespace-nowrap">{r.matches === 1 ? '1 host' : `${r.matches.toLocaleString('en-US')} hosts`}</span> },
+    { key: 'note', header: 'Note', sortValue: (r) => r.note || null, render: (r) => <span className="block max-w-56 break-words text-muted">{r.note}</span> },
+    ...(mayEdit
+      ? [
+          {
+            key: 'edit',
+            header: '',
+            align: 'right' as const,
+            render: (r: Rule) => (
+              <span className="whitespace-nowrap">
+                {movable && (
+                  <>
+                    <Button size="sm" variant="ghost" aria-label={`Move rule ${r.position + 1} up`} disabled={ids[0] === r.id || order.isPending} onClick={() => order.mutate(moved(ids, r.id, -1))}>
+                      ↑
+                    </Button>
+                    <Button size="sm" variant="ghost" aria-label={`Move rule ${r.position + 1} down`} disabled={ids.at(-1) === r.id || order.isPending} onClick={() => order.mutate(moved(ids, r.id, 1))}>
+                      ↓
+                    </Button>
+                  </>
+                )}
+                <Button size="sm" className="ml-1" aria-label={`Edit rule ${r.position + 1}`} onClick={() => setDialog({ rule: r })}>
+                  Edit
+                </Button>
+                <Button size="sm" className="ml-2" aria-label={`Delete rule ${r.position + 1}`} busy={remove.isPending && remove.variables === r.id} onClick={() => remove.mutate(r.id)}>
+                  Delete
+                </Button>
+              </span>
+            ),
+          },
+        ]
+      : []),
+  ]
+  const by = columns.find((c) => c.key === sort.key)?.sortValue
+  const sorted = by ? sortRows(shown, by, sort.dir) : shown
   const defaults = set.settings.every((s) => s.default === null) ? ['As the device’s profile says'] : settingsText(Object.fromEntries(set.settings.map((s) => [s.key, s.default])))
   return (
     <section aria-labelledby="set-title" className="min-w-0 rounded-lg light-edge bg-surface">
@@ -114,58 +177,8 @@ function SetRules({ set, rules, shown }: { set: RuleSet; rules: Rule[]; shown: R
       {shown.length === 0 ? (
         <p className="border-t border-line px-5 py-4 text-sm">No rules yet. Hosts take these settings from their folder.</p>
       ) : (
-        <div className="overflow-x-auto border-t border-line">
-          <table className="w-full text-sm" aria-label={`Rules of ${set.title}`}>
-            <thead className="text-left text-xs text-muted">
-              <tr className="border-b border-line">
-                <th className="w-10 py-2 pl-5 pr-2 font-medium">#</th>
-                <th className="px-2 py-2 font-medium">Applies to</th>
-                <th className="px-2 py-2 font-medium">Settings</th>
-                <th className="px-2 py-2 font-medium">Matches</th>
-                <th className="px-2 py-2 font-medium">Note</th>
-                {mayEdit && (
-                  <th className="py-2 pr-5">
-                    <span className="sr-only">Change</span>
-                  </th>
-                )}
-              </tr>
-            </thead>
-            <tbody>
-              {shown.map((r) => (
-                <tr key={r.id} className="border-b border-line/60">
-                  <td className="py-2.5 pl-5 pr-2 tabular-nums">{r.position + 1}</td>
-                  <td className="min-w-52 px-2 py-2.5">
-                    <AppliesTo rule={r} />
-                  </td>
-                  <td className="px-2 py-2.5">
-                    {settingsText(r.settings, names).join(' · ')} <RuleState rule={r} />
-                  </td>
-                  <td className="whitespace-nowrap px-2 py-2.5">{r.matches === 1 ? '1 host' : `${r.matches.toLocaleString('en-US')} hosts`}</td>
-                  <td className="max-w-56 break-words px-2 py-2.5 text-muted">{r.note}</td>
-                  {mayEdit && (
-                    <td className="whitespace-nowrap py-1.5 pr-5 text-right">
-                      {shown.length === rules.length && rules.length > 1 && (
-                        <>
-                          <Button size="sm" variant="ghost" aria-label={`Move rule ${r.position + 1} up`} disabled={ids[0] === r.id || order.isPending} onClick={() => order.mutate(moved(ids, r.id, -1))}>
-                            ↑
-                          </Button>
-                          <Button size="sm" variant="ghost" aria-label={`Move rule ${r.position + 1} down`} disabled={ids.at(-1) === r.id || order.isPending} onClick={() => order.mutate(moved(ids, r.id, 1))}>
-                            ↓
-                          </Button>
-                        </>
-                      )}
-                      <Button size="sm" className="ml-1" aria-label={`Edit rule ${r.position + 1}`} onClick={() => setDialog({ rule: r })}>
-                        Edit
-                      </Button>
-                      <Button size="sm" className="ml-2" aria-label={`Delete rule ${r.position + 1}`} busy={remove.isPending && remove.variables === r.id} onClick={() => remove.mutate(r.id)}>
-                        Delete
-                      </Button>
-                    </td>
-                  )}
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div className="border-t border-line">
+          <Table label={`Rules of ${set.title}`} columns={columns} rows={sorted} rowKey={(r) => String(r.id)} order={{ sort, onSort: (to) => setSort(to ?? BY_ORDER), onHeader: (key) => setSort(nextSort(sort, key, BY_ORDER) ?? BY_ORDER) }} />
         </div>
       )}
       <p className="px-5 py-4 text-sm text-muted">Hosts that no rule matches use what their folder sets, or else the default: {defaults.join(' · ')}.</p>

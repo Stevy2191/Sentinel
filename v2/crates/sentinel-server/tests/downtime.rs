@@ -440,6 +440,53 @@ async fn planned_ended_and_canceled() -> Result<()> {
         .await?;
     assert_eq!(v["total"], 2, "{v}");
 
+    // By a heading, either way around.
+    let first = |v: &Value| id(&v["items"][0]);
+    let by_when = "/api/v2/downtimes?state=ended&sort=when";
+    let v = c.ok("GET", by_when, None).await?;
+    assert_eq!((&v["total"], first(&v)), (&json!(2), active), "{v}");
+    let v = c.ok("GET", &format!("{by_when}&dir=desc"), None).await?;
+    assert_eq!(first(&v), later, "{v}");
+    for wrong in ["sort=ends_at", "sort=for&dir=up"] {
+        let r = c.send("GET", &format!("/api/v2/downtimes?{wrong}"), None).await?;
+        assert_eq!(r.status, StatusCode::BAD_REQUEST, "{wrong}");
+    }
+    for key in ["reason", "for", "by"] {
+        let v = c
+            .ok("GET", &format!("/api/v2/downtimes?sort={key}"), None)
+            .await?;
+        assert_eq!(v["total"], 2, "{key}: {v}");
+    }
+
+    // The audit log too, page by page.
+    let seqs = |v: &Value| -> Vec<i64> {
+        v.as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|e| e["seq"].as_i64())
+            .collect()
+    };
+    let log = "/api/v2/audit?sort=at";
+    let all = seqs(&c.ok("GET", &format!("{log}&limit=500"), None).await?);
+    assert!(all.len() > 3 && all.is_sorted(), "{all:?}");
+    let v = c.ok("GET", &format!("{log}&limit=2&offset=1"), None).await?;
+    assert_eq!(seqs(&v), all[1..3]);
+    let v = c
+        .ok("GET", "/api/v2/audit?sort=action&dir=desc&limit=500", None)
+        .await?;
+    let actions: Vec<&str> = v
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|e| e["action"].as_str())
+        .collect();
+    assert!(actions.is_sorted_by(|a, b| a >= b), "{actions:?}");
+    for key in ["who", "object", "from"] {
+        c.ok("GET", &format!("/api/v2/audit?sort={key}"), None).await?;
+    }
+    let r = c.send("GET", "/api/v2/audit?sort=detail", None).await?;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST);
+
     let bad = json!({"ends_at": rfc3339(t0 - 60), "reason": " ", "targets": on});
     let r = c.send("POST", "/api/v2/downtimes", Some(bad)).await?;
     assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);

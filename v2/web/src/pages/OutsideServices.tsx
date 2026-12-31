@@ -6,13 +6,15 @@ import { PageHeader } from '../app/PageHeader'
 import { can, useMe } from '../auth/session'
 import { EmptyState } from '../feedback/EmptyState'
 import { ErrorState } from '../feedback/ErrorState'
+import { SiftedTable } from '../list/SiftedTable'
+import type { Facet } from '../list/sift'
 import { AddOutside } from '../outside/AddOutside'
 import { DayStrip } from '../outside/DayStrip'
 import { EditOutside } from '../outside/EditOutside'
 import { VERDICTS, badgeState, because, byVerdict, plain, timeText, useOutside, worstOf, type OutsideService, type OwnCheck } from '../outside/outside'
 import { StateBadge } from '../status/StateBadge'
 import { Time } from '../time/Time'
-import { Button, Table, buttonClass, type Column } from '../ui'
+import { Button, buttonClass, type Column } from '../ui'
 import { Chip } from '../ui/Chip'
 import { copyText } from '../ui/copy'
 import { ActionDialog } from '../problems/ActionDialog'
@@ -20,6 +22,7 @@ import { SeverityBadge } from '../status/SeverityBadge'
 import { Lasted } from '../time/Lasted'
 import { useToast } from '../ui/toast-context'
 
+const RANK = ['critical', 'warning', 'unknown', 'pending', 'ok']
 const LINK = 'text-brand hover:underline'
 const iso = (s: number) => new Date(s * 1000).toISOString()
 
@@ -98,6 +101,7 @@ function columns(edit?: (s: OutsideService) => void, acknowledge?: (ids: number[
     {
       key: 'theirs',
       header: 'What they say',
+      sortValue: (s) => (s.theirs ? RANK.indexOf(badgeState(s.theirs.state)) : null),
       render: (s) => (
         <div className="min-w-44 space-y-1">
           {s.theirs ? (
@@ -116,7 +120,7 @@ function columns(edit?: (s: OutsideService) => void, acknowledge?: (ids: number[
         </div>
       ),
     },
-    { key: 'ours', header: 'Our own checks', render: (s) => <Ours of={s} /> },
+    { key: 'ours', header: 'Our own checks', sortValue: (s) => { const w = worstOf(s.ours); return w ? RANK.indexOf(badgeState(w.state)) : null }, render: (s) => <Ours of={s} /> },
     {
       key: 'verdict',
       header: 'Them or us?',
@@ -140,7 +144,7 @@ function columns(edit?: (s: OutsideService) => void, acknowledge?: (ids: number[
         )
       },
     },
-    { key: 'open', header: 'Problem', render: (s) => <Open of={s} acknowledge={acknowledge} /> },
+    { key: 'open', header: 'Problem', sortValue: (s) => s.open[0]?.opened, render: (s) => <Open of={s} acknowledge={acknowledge} /> },
     { key: 'day', header: '24 h', width: 'w-32', render: (s) => <DayStrip name={s.host.name} day={s.day} /> },
     {
       key: 'actions',
@@ -161,6 +165,13 @@ function columns(edit?: (s: OutsideService) => void, acknowledge?: (ids: number[
     },
   ]
 }
+
+const FACETS: Facet<OutsideService>[] = [
+  { key: 'verdict', label: 'Them or us?', of: (s) => ({ key: s.verdict, name: VERDICTS[s.verdict].word }) },
+  { key: 'problem', label: 'Problem', of: (s) => (s.open.length === 0 ? { key: 'none', name: 'None' } : s.open.some((p) => p.by === null) ? { key: 'open', name: 'Not acknowledged' } : { key: 'taken', name: 'Acknowledged' }) },
+  { key: 'state', label: 'Checking', of: (s) => ({ key: s.state, name: { enabled: 'On', paused: 'Paused', disabled: 'Disabled' }[s.state] }) },
+]
+const SEARCH = (s: OutsideService) => [s.host.name, s.affects]
 
 function Them({ of: s }: { of: OutsideService }) {
   const toast = useToast()
@@ -272,7 +283,7 @@ export function OutsideServices() {
               <Them key={s.host.id} of={s} />
             ))}
           <div className="min-h-80 flex-1">
-            <Table label="Outside services" columns={columns(mayEdit ? setEditing : undefined, can(me, 'problems.act') ? setTaking : undefined)} rows={rows} rowKey={(s) => String(s.host.id)} loading={list.isPending} />
+            <SiftedTable label="Outside services" facets={FACETS} search={SEARCH} placeholder="Service" columns={columns(mayEdit ? setEditing : undefined, can(me, 'problems.act') ? setTaking : undefined)} rows={rows} rowKey={(s) => String(s.host.id)} loading={list.isPending} />
           </div>
         </>
       )}

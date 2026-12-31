@@ -26,8 +26,12 @@ export interface TableProps<T> {
   rowKey: (row: T) => string
   label: string
   initialSort?: SortState
+  /** The rows come sorted, by who also filters them (`SiftedTable`). */
+  order?: { sort: SortState | null; onSort: (sort: SortState | null) => void; onHeader: (key: string) => void }
+  /** The row that is open beside the list. */
+  current?: string
   /** Rows under headings, in this order; the sorting is within each. */
-  groups?: Array<{ title: string; has: (row: T) => boolean }>
+  groups?: Array<{ key?: string; title: string; has: (row: T) => boolean }>
   /** Lets people tick rows, by their keys. */
   selection?: { selected: ReadonlySet<string>; onChange: (selected: Set<string>) => void; nameOf: (row: T) => string; /** Which can be ticked; all of them without. */ can?: (row: T) => boolean }
   /** Less room between columns, for a table with many. */
@@ -45,17 +49,20 @@ export interface TableProps<T> {
  * On a phone each row is a card, headed by its first column, and the page
  * scrolls instead of the table.
  */
-export function Table<T>({ columns, rows, rowKey, label, initialSort, groups, selection, tight, onRowClick, loading, empty }: TableProps<T>) {
+export function Table<T>({ columns, rows, rowKey, label, initialSort, order, current, groups, selection, tight, onRowClick, loading, empty }: TableProps<T>) {
   const narrow = useNarrow()
   const pad = tight ? 'px-2' : 'px-4'
-  const [sort, setSort] = useState<SortState | undefined>(initialSort)
+  const [own, setOwn] = useState<SortState | undefined>(initialSort)
+  const sort = order ? (order.sort ?? undefined) : own
 
+  const given = order !== undefined
   const sorted = useMemo(() => {
+    if (given) return rows
     const col = sort && columns.find((c) => c.key === sort.key)
     return col?.sortValue && sort ? sortRows(rows, col.sortValue, sort.dir) : rows
-  }, [rows, columns, sort])
+  }, [rows, columns, sort, given])
 
-  const parts = groups?.map((g) => ({ title: g.title, rows: sorted.filter(g.has) })).filter((g) => g.rows.length > 0) ?? [{ title: '', rows: sorted }]
+  const parts = groups?.map((g) => ({ key: g.key ?? g.title, title: g.title, rows: sorted.filter(g.has) })).filter((g) => g.rows.length > 0) ?? [{ key: '', title: '', rows: sorted }]
 
   const keys = selection ? rows.filter((r) => selection.can?.(r) ?? true).map(rowKey) : []
   const ticked = keys.filter((k) => selection?.selected.has(k)).length
@@ -69,7 +76,7 @@ export function Table<T>({ columns, rows, rowKey, label, initialSort, groups, se
   }
 
   const toggle = (key: string) =>
-    setSort((s) => (s?.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: 'asc' }))
+    order ? order.onHeader(key) : setOwn((s) => (s?.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: 'asc' }))
 
   if (narrow) {
     const head = columns.find((c) => c.phone === 'title') ?? columns[0]
@@ -94,11 +101,11 @@ export function Table<T>({ columns, rows, rowKey, label, initialSort, groups, se
                     All
                   </label>
                 )}
-                {sortable.length > 0 && rows.length > 2 && <PhoneSort columns={sortable} sort={sort ?? null} onSort={(s) => setSort(s ?? undefined)} usual={!initialSort} />}
+                {sortable.length > 0 && rows.length > 2 && <PhoneSort columns={sortable} sort={sort ?? null} onSort={(s) => (order ? order.onSort(s) : setOwn(s ?? undefined))} usual={given || !initialSort} />}
               </div>
             )}
             {parts.map((part) => (
-              <Fragment key={part.title}>
+              <Fragment key={part.key}>
                 {part.title && (
                   <p className="mb-2 mt-4 px-1 text-sm font-semibold">
                     {part.title} <span className="ml-1 font-normal text-muted">{part.rows.length}</span>
@@ -113,7 +120,7 @@ export function Table<T>({ columns, rows, rowKey, label, initialSort, groups, se
                         tabIndex={onRowClick ? 0 : undefined}
                         onClick={onRowClick ? () => onRowClick(row) : undefined}
                         onKeyDown={onRowClick ? (e) => e.key === 'Enter' && e.target === e.currentTarget && onRowClick(row) : undefined}
-                        className={cx('rounded-lg border bg-surface px-4 py-3', selection?.selected.has(key) ? 'border-brand' : 'border-line', onRowClick && 'cursor-pointer')}
+                        className={cx('rounded-lg border bg-surface px-4 py-3', selection?.selected.has(key) || key === current ? 'border-brand' : 'border-line', onRowClick && 'cursor-pointer')}
                       >
                         <div className="flex items-start gap-3">
                           {selection && (selection.can?.(row) ?? true) && (
@@ -221,7 +228,7 @@ export function Table<T>({ columns, rows, rowKey, label, initialSort, groups, se
                 </tr>
               ))
             : parts.map((part) => (
-                <Fragment key={part.title}>
+                <Fragment key={part.key}>
                   {part.title && (
                     <tr className="border-b border-line bg-raised/40">
                       <th scope="rowgroup" colSpan={columns.length + (selection ? 1 : 0)} className="px-4 py-2 text-left font-semibold">
@@ -241,7 +248,7 @@ export function Table<T>({ columns, rows, rowKey, label, initialSort, groups, se
                             }
                           : undefined
                       }
-                      className={cx('border-b border-line/60 last:border-0', onRowClick && 'cursor-pointer hover:bg-raised/60', selection?.selected.has(rowKey(row)) && 'bg-nav-active/30')}
+                      className={cx('border-b border-line/60 last:border-0', onRowClick && 'cursor-pointer hover:bg-raised/60', selection?.selected.has(rowKey(row)) && 'bg-nav-active/30', rowKey(row) === current && 'bg-raised')}
                     >
                       {selection && (
                         <td className="pl-4" onClick={(e) => e.stopPropagation()}>

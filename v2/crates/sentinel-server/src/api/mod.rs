@@ -1377,3 +1377,23 @@ async fn not_found() -> ApiError {
 async fn method_not_allowed() -> ApiError {
     ApiError::MethodNotAllowed
 }
+/// The column a list is sorted by, when one is asked for, and whether from
+/// the end.
+fn sorting<'a>(
+    sort: Option<&'a str>,
+    dir: Option<&str>,
+    known: &[&str],
+) -> Result<(Option<&'a str>, bool), ApiError> {
+    let sort = sort.filter(|s| !s.is_empty());
+    if sort.is_some_and(|s| !known.contains(&s)) {
+        return Err(ApiError::BadRequest(format!(
+            "sort must be one of {}.",
+            known.join(", ")
+        )));
+    }
+    match dir {
+        None | Some("" | "asc") => Ok((sort, false)),
+        Some("desc") => Ok((sort, true)),
+        Some(_) => Err(ApiError::BadRequest("dir must be asc or desc.".to_owned())),
+    }
+}

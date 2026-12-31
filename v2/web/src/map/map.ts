@@ -1,5 +1,6 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { api } from '../api/client'
+import { byPath } from '../inventory/queries'
 import { LIVE } from '../live/live'
 import { bits } from '../status/graph'
 import { HOST_STATES, type HostState, type StateLook, type Tone } from '../status/states'
@@ -221,7 +222,7 @@ const EVERY = 60_000
 const OFTEN = 10_000
 
 export const useMapChoices = () =>
-  useQuery({ queryKey: ['maps'], queryFn: ({ signal }) => api<MapChoice[]>('GET', '/maps', undefined, signal), refetchInterval: EVERY, meta: LIVE })
+  useQuery({ queryKey: ['maps'], queryFn: async ({ signal }) => (await api<MapChoice[]>('GET', '/maps', undefined, signal)).sort((a, b) => byPath({ path: [...a.above, a.name] }, { path: [...b.above, b.name] })), refetchInterval: EVERY, meta: LIVE })
 
 /** `GET /maps/places`. */
 export interface Places {

@@ -122,11 +122,5 @@ export function grantLines(role: Role, permissions: Permission[], groups: HostGr
   return lines.length > 0 ? lines : ['See everything in their sites, change nothing']
 }
 
-export function personMatches(p: Person, query: string, role: number | null): boolean {
-  if (role !== null && !p.roles.some((r) => r.id === role)) return false
-  const q = query.trim().toLowerCase()
-  return [p.username, p.display_name, p.email ?? ''].some((t) => t.toLowerCase().includes(q))
-}
-
 /** Whether two sets of ids are the same. */
 export const sameIds = (a: number[], b: number[]) => a.length === b.length && a.every((id) => b.includes(id))

@@ -394,6 +394,19 @@ async fn copies_versions_and_secrets() -> Result<()> {
         (&json!(1), &json!("core-sw-01"))
     );
 
+    for (ask, found) in [
+        ("q=CORE&sort=host", 1),
+        ("q=nowhere", 0),
+        ("sort=delta&dir=desc", 1),
+    ] {
+        let list =
+            s.c.ok("GET", &format!("/api/v2/configs/changes?{ask}"), None)
+                .await?;
+        assert_eq!(list["total"], found, "{ask}");
+    }
+    let r = s.c.send("GET", "/api/v2/configs/changes?sort=text", None).await?;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST);
+
     // With its passwords too, and never unseen.
     let whole = format!("/api/v2/hosts/{core}/config/{v2}/original");
     let r = s.c.ok("POST", &whole, None).await?;

@@ -639,6 +639,12 @@ pub async fn original(
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct ChangeParams {
+    /// Text in the host's name or the parts that changed.
+    pub q: Option<String>,
+    /// Column to sort by: `at`, `host` or `delta` (lines). Without it the newest come first.
+    pub sort: Option<String>,
+    /// `asc` (default) or `desc`.
+    pub dir: Option<String>,
     /// 1 to 500 (50).
     pub limit: Option<i64>,
     /// How many to leave out (0).
@@ -661,13 +667,13 @@ pub struct ConfigChange {
 /// Changes of all devices.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct ConfigChanges {
-    /// The newest first.
+    /// The newest first, unless sorted otherwise.
     pub items: Vec<ConfigChange>,
     /// How many there are.
     pub total: i64,
 }
 
-/// What changed on any device, the newest first.
+/// What changed on any device, the newest first unless sorted otherwise.
 #[utoipa::path(get, path = "/api/v2/configs/changes", tag = "configurations", params(ChangeParams),
     responses((status = 200, body = ConfigChanges), (status = 422, body = super::ErrorBody)))]
 pub async fn changes(
@@ -686,8 +692,15 @@ pub async fn changes(
         crate::access::Scope::All => None,
         crate::access::Scope::Folders { visible, .. } => Some(visible.iter().copied().collect()),
     };
+    let (sort, desc) = super::sorting(page.sort.as_deref(), page.dir.as_deref(), store::CHANGE_SORTS)?;
+    let f = store::ChangeFilter {
+        scope: folders.as_deref(),
+        search: page.q.as_deref(),
+        sort,
+        desc,
+    };
     let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
-    let (items, total) = store::changes(&mut conn, folders.as_deref(), limit, offset)
+    let (items, total) = store::changes(&mut conn, &f, limit, offset)
         .await
         .map_err(ApiError::internal)?;
     let items = items.into_iter().map(|c| ConfigChange {

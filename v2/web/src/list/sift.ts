@@ -4,13 +4,21 @@ import { sortRows, type SortState } from '../ui'
 
 type Value = string | number | null | undefined
 
+export interface Named {
+  key: string
+  name: string
+  /** Where it comes among the others, when not by name. */
+  order?: number
+}
+
 /** Something that a list can be filtered and grouped by, such as the site. */
 export interface Facet<T> {
   key: string
   /** As in "Site". */
   label: string
-  /** What a row has of it; null when it has none. */
-  of: (row: T) => { key: string; name: string } | null
+  /** What a row has of it: null when it has none, or several, such as roles.
+   * With several, nobody can group by it. */
+  of: (row: T) => Named | Named[] | null
   /** What to call having none, as in "No site". */
   none?: string
 }
@@ -25,12 +33,23 @@ export interface FacetOption {
 /** The rows that have none of it. No id is this. */
 export const NONE = '-'
 
-const keyIn = <T,>(f: Facet<T>, row: T) => f.of(row)?.key ?? NONE
-const nameIn = <T,>(f: Facet<T>, row: T) => f.of(row)?.name ?? f.none ?? 'None'
+function allIn<T>(f: Facet<T>, row: T): Named[] {
+  const has = f.of(row)
+  if (Array.isArray(has) ? has.length > 0 : has) return [has].flat() as Named[]
+  return [{ key: NONE, name: f.none ?? 'None' }]
+}
+/** The one a row is grouped under. */
+export const groupIn = <T,>(f: Facet<T>, row: T) => allIn(f, row)[0] as Named
+const keyIn = <T,>(f: Facet<T>, row: T) => groupIn(f, row).key
+
+/** Whether a list can be grouped by it: no row has several. */
+export const canGroup = <T,>(f: Facet<T>, rows: T[]) => !rows.some((r) => Array.isArray(f.of(r)))
 
 export interface Sifting<T> {
   /** What the search looks at. */
-  search: (row: T) => Array<string | null | undefined>
+  search?: (row: T) => Array<string | null | undefined>
+  /** Instead of `search`, for a list that knows better what a text means. */
+  fits?: (row: T, q: string) => boolean
   facets: ReadonlyArray<Facet<T>>
   /** Each word must be somewhere in the row. */
   q: string
@@ -41,9 +60,10 @@ export interface Sifting<T> {
 const words = (q: string) => q.toLowerCase().split(/\s+/).filter(Boolean)
 
 function fits<T>(row: T, s: Sifting<T>, asked: string[], except?: string): boolean {
-  if (s.facets.some((f) => f.key !== except && s.chosen[f.key] && s.chosen[f.key] !== keyIn(f, row))) return false
+  if (s.facets.some((f) => f.key !== except && s.chosen[f.key] && !allIn(f, row).some((v) => v.key === s.chosen[f.key]))) return false
   if (asked.length === 0) return true
-  const text = s.search(row).filter(Boolean).join('\n').toLowerCase()
+  if (s.fits) return s.fits(row, s.q)
+  const text = (s.search?.(row) ?? []).filter(Boolean).join('\n').toLowerCase()
   return asked.every((w) => text.includes(w))
 }
 
@@ -56,21 +76,23 @@ export function sift<T>(rows: T[], s: Sifting<T>): T[] {
 /** What one facet can be set to, by name. The chosen one stays, even with no rows left. */
 export function optionsOf<T>(rows: T[], s: Sifting<T>, facet: Facet<T>): FacetOption[] {
   const asked = words(s.q)
-  const all = new Map<string, FacetOption>()
+  const all = new Map<string, FacetOption & Named>()
   for (const row of rows) {
-    const value = keyIn(facet, row)
     const counts = fits(row, s, asked, facet.key)
-    if (!counts && value !== s.chosen[facet.key]) continue
-    const o = all.get(value) ?? { value, name: nameIn(facet, row), rows: 0 }
-    if (counts) o.rows += 1
-    all.set(value, o)
+    for (const has of allIn(facet, row)) {
+      const value = has.key
+      if (!counts && value !== s.chosen[facet.key]) continue
+      const o = all.get(value) ?? { ...has, value, rows: 0 }
+      if (counts) o.rows += 1
+      all.set(value, o)
+    }
   }
-  return lastNone([...all.values()], (o) => o.value, (o) => o.name)
+  return lastNone([...all.values()], (o) => o).map(({ value, name, rows }) => ({ value, name, rows }))
 }
 
-/** By name, and what has none at the end. */
-function lastNone<T>(all: T[], key: (t: T) => string, name: (t: T) => string): T[] {
-  return sortRows(all, (t) => (key(t) === NONE ? null : name(t)), 'asc')
+/** By name or their own order, and what has none at the end. */
+function lastNone<T>(all: T[], of: (t: T) => Named): T[] {
+  return sortRows(all, (t) => (of(t).key === NONE ? null : (of(t).order ?? of(t).name)), 'asc')
 }
 
 /** Sorted, and with the rows of a group together, the groups by name. */
@@ -84,7 +106,13 @@ export function arrange<T>(rows: T[], value: ((row: T) => Value) | undefined, so
     if (part) part.push(r)
     else parts.set(k, [r])
   }
-  return lastNone([...parts], ([k]) => k, ([, p]) => nameIn(group, p[0] as T)).flatMap(([, p]) => p)
+  return lastNone([...parts], ([, p]) => groupIn(group, p[0] as T)).flatMap(([, p]) => p)
+}
+
+/** Whether the rows differ in it. */
+export function varies<T>(rows: T[], f: Facet<T>): boolean {
+  const same = (r: T) => allIn(f, r).map((v) => v.key).join()
+  return rows.some((r) => same(r) !== same(rows[0] as T))
 }
 
 /** Rows in each group, by its key. */
@@ -93,5 +121,3 @@ export function sizes<T>(rows: T[], group: Facet<T>): Map<string, number> {
   for (const r of rows) out.set(keyIn(group, r), (out.get(keyIn(group, r)) ?? 0) + 1)
   return out
 }
-
-export const groupIn = <T,>(f: Facet<T>, row: T) => ({ key: keyIn(f, row), name: nameIn(f, row) })

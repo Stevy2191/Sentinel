@@ -8,14 +8,25 @@ import { AddTarget } from '../latency/AddTarget'
 import { TargetActions } from '../latency/TargetActions'
 import { Key, Strip } from '../latency/Strip'
 import { LATENCY_SPANS, lossText, summary, useLatencyList, type LatencyList, type LatencyTarget } from '../latency/latency'
+import { SiftedTable } from '../list/SiftedTable'
+import { withParam } from '../list/address'
+import type { Facet } from '../list/sift'
 import { formatValue } from '../status/graph'
-import type { ServiceState } from '../status/states'
+import { SERVICE_STATES, type ServiceState } from '../status/states'
 import { StateBadge } from '../status/StateBadge'
 import { SpanPicker } from '../status/SpanPicker'
-import { Button, Table, type Column } from '../ui'
+import { Button, type Column } from '../ui'
 import { Chip } from '../ui/Chip'
 
 const time = (v: number | null | undefined) => (v === null || v === undefined ? '—' : formatValue(v, 'ms'))
+
+/** As its badge says. */
+const stateOf = (t: LatencyTarget): ServiceState => (t.state === 'enabled' ? ((t.status ?? 'PENDING').toLowerCase() as ServiceState) : t.state)
+const FACETS: Facet<LatencyTarget>[] = [
+  { key: 'state', label: 'State', of: (t) => ({ key: stateOf(t), name: SERVICE_STATES[stateOf(t)].word }) },
+  { key: 'host', label: 'Host', of: (t) => ({ key: String(t.host_id), name: t.host }) },
+]
+const SEARCH = (t: LatencyTarget) => [t.name, t.address, t.circuit, t.host]
 
 function columns(list: LatencyList | undefined, hours: number, mayEdit: boolean): Column<LatencyTarget>[] {
   const span = LATENCY_SPANS.find((s) => s.hours === hours)
@@ -44,7 +55,7 @@ function columns(list: LatencyList | undefined, hours: number, mayEdit: boolean)
         </>
       ),
     },
-    { key: 'address', header: 'Address', render: (t) => <span className="block min-w-36 break-all font-mono text-[13px]">{t.address ?? '—'}</span> },
+    { key: 'address', header: 'Address', sortValue: (t) => t.address, render: (t) => <span className="block min-w-36 break-all font-mono text-[13px]">{t.address ?? '—'}</span> },
     { key: 'now', header: 'Now', sortValue: (t) => t.now?.typical ?? -1, render: (t) => <span className="whitespace-nowrap tabular-nums">{t.now && t.now.typical === null ? <span className="text-crit">✕ No answer</span> : time(t.now?.typical)}</span> },
     {
       key: 'lost',
@@ -84,7 +95,7 @@ export function Latency() {
         detail="20 pings a minute to each"
         actions={
           <>
-            <SpanPicker hours={hours} spans={LATENCY_SPANS} onChange={(h) => setParams(h === 24 ? {} : { hours: String(h) }, { replace: true })} />
+            <SpanPicker hours={hours} spans={LATENCY_SPANS} onChange={(h) => setParams(withParam('hours', h === 24 ? null : String(h)), { replace: true })} />
             {!none && add}
           </>
         }
@@ -96,7 +107,7 @@ export function Latency() {
       ) : (
         <>
           <div className="min-h-80 flex-1">
-            <Table label="Latency targets" columns={columns(list.data, hours, mayEdit)} rows={list.data?.targets ?? []} rowKey={(t) => String(t.id)} loading={list.isPending} />
+            <SiftedTable label="Latency targets" facets={FACETS} search={SEARCH} placeholder="Target, address or host" columns={columns(list.data, hours, mayEdit)} rows={list.data?.targets ?? []} rowKey={(t) => String(t.id)} loading={list.isPending} />
           </div>
           <Key lost />
         </>

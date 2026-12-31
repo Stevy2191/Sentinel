@@ -158,6 +158,8 @@ export function fitting(all: Subnet[], text: string): Subnet[] {
   return all.filter((s) => (vlan !== undefined && s.vlan === Number(vlan)) || [s.network, s.name, s.folder ?? '', ...s.routers.map((r) => r.host.name)].some((t) => t.toLowerCase().includes(words)))
 }
 
+export const fitsSubnet = (s: Subnet, text: string) => fitting([s], text).length > 0
+
 export const percent = (part: number, of: number) => (of > 0 ? (part > 0 && part * 100 < of ? '<1%' : `${Math.round((part / of) * 100)}%`) : '—')
 
 export const looks = (s: Subnet) => (s.twice > 0 ? 1 : 0) + (s.dns > 0 ? 1 : 0) + (s.dhcp?.nearly_full ? 1 : 0)

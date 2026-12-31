@@ -6,12 +6,17 @@ import { Confirm } from '../feedback/Confirm'
 import { EmptyState } from '../feedback/EmptyState'
 import { ErrorState } from '../feedback/ErrorState'
 import { FormError } from '../feedback/FormError'
+import { SiftedTable } from '../list/SiftedTable'
+import type { Facet } from '../list/sift'
 import { PickList } from '../list/Picker'
-import { Button, Modal, TextInput } from '../ui'
+import { Button, Modal, TextInput, type Column } from '../ui'
 import { usePeople } from './access'
 import { useUserGroups, type UserGroup } from './user-groups'
 
 const MOST = 1000
+
+const FACETS: Facet<UserGroup>[] = [{ key: 'person', label: 'Person', none: 'Nobody', of: (g) => g.members.map((m) => ({ key: String(m.id), name: m.name })) }]
+const SEARCH = (g: UserGroup) => [g.name, g.description, ...g.members.map((m) => m.name)]
 
 /** Who alerts go to together. */
 export function UserGroupsTab({ onEdit }: { onEdit: (group: UserGroup) => void }) {
@@ -24,37 +29,31 @@ export function UserGroupsTab({ onEdit }: { onEdit: (group: UserGroup) => void }
         <EmptyState title="No user groups yet">A group is who alerts go to together, such as the network team. It gives no permissions.</EmptyState>
       </div>
     )
-  return (
-    <div className="overflow-x-auto rounded-lg light-edge bg-surface">
-      <table className="w-full text-sm" aria-label="User groups">
-        <thead className="text-left text-xs text-muted">
-          <tr className="border-b border-line">
-            <th className="py-2 pl-5 pr-3 font-medium">Group</th>
-            <th className="px-3 py-2 font-medium">People</th>
-            <th className="py-2 pr-5">
-              <span className="sr-only">Change</span>
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {groups.data.map((g) => (
-            <tr key={g.id} className="border-b border-line/60 last:border-0">
-              <td className="break-words py-2.5 pl-5 pr-3">
-                <span className="font-semibold">{g.name}</span>
-                {g.description && <span className="block text-muted">{g.description}</span>}
-              </td>
-              <td className="break-words px-3 py-2.5">{g.members.map((m) => (m.disabled ? `${m.name} (turned off)` : m.name)).join(', ') || <span className="text-muted">Nobody</span>}</td>
-              <td className="py-2 pr-5 text-right">
-                <Button size="sm" aria-label={`Edit ${g.name}`} onClick={() => onEdit(g)}>
-                  Edit
-                </Button>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  )
+  const columns: Column<UserGroup>[] = [
+    {
+      key: 'name',
+      header: 'Group',
+      sortValue: (g) => g.name,
+      render: (g) => (
+        <span className="break-words">
+          <span className="font-semibold">{g.name}</span>
+          {g.description && <span className="block text-muted">{g.description}</span>}
+        </span>
+      ),
+    },
+    { key: 'people', header: 'People', sortValue: (g) => g.members.length, render: (g) => <span className="break-words">{g.members.map((m) => (m.disabled ? `${m.name} (turned off)` : m.name)).join(', ') || <span className="text-muted">Nobody</span>}</span> },
+    {
+      key: 'edit',
+      header: '',
+      align: 'right',
+      render: (g) => (
+        <Button size="sm" aria-label={`Edit ${g.name}`} onClick={() => onEdit(g)}>
+          Edit
+        </Button>
+      ),
+    },
+  ]
+  return <SiftedTable label="User groups" columns={columns} rows={groups.data} rowKey={(g) => String(g.id)} facets={FACETS} search={SEARCH} placeholder="Group or person" />
 }
 
 /** A new group, or changes to one. */

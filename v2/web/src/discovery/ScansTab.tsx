@@ -5,11 +5,22 @@ import { api } from '../api/client'
 import { Confirm } from '../feedback/Confirm'
 import { EmptyState } from '../feedback/EmptyState'
 import { ErrorState } from '../feedback/ErrorState'
+import { SiftedTable } from '../list/SiftedTable'
+import type { Facet } from '../list/sift'
 import { Time } from '../time/Time'
-import { Button, Table, useToast, type Column } from '../ui'
+import { Button, useToast, type Column } from '../ui'
 import { count, going, runText, useFound, useScans, whenText, type Scan } from './discovery'
 
+const RUN = { waiting: 'Waiting', running: 'Running', done: 'Done', failed: 'Failed', stopped: 'Stopped' }
 const lines = (all: string[]) => (all.length <= 2 ? all.join(', ') : `${all.slice(0, 2).join(', ')} and ${all.length - 2} more`)
+
+const FACETS: Facet<Scan>[] = [
+  { key: 'policy', label: 'Looks for', of: (s) => ({ key: String(s.policy.id), name: s.policy.name }) },
+  { key: 'when', label: 'When', of: (s) => (s.repeat ? { key: 'repeats', name: 'By itself' } : { key: 'once', name: 'By hand' }) },
+  { key: 'last', label: 'Last run', none: 'Never', of: (s) => s.last_run && { key: s.last_run.state, name: RUN[s.last_run.state] } },
+]
+const SEARCH = (s: Scan) => [s.name, ...s.ranges, s.folder?.name]
+const BY_NAME = { key: 'name', dir: 'asc' } as const
 
 /** Every scan: where it looks, when, and how the last run went. */
 export function ScansTab({ onEdit, onNew }: { onEdit: (s: Scan) => void; onNew: () => void }) {
@@ -37,6 +48,7 @@ export function ScansTab({ onEdit, onNew }: { onEdit: (s: Scan) => void; onNew: 
     {
       key: 'ranges',
       header: 'Ranges',
+      sortValue: (s) => s.ranges[0],
       render: (s) => (
         <span title={[...s.ranges, ...s.exclusions.map((x) => `not ${x}`)].join('\n')}>
           <span className="font-mono">{lines(s.ranges)}</span>
@@ -97,13 +109,16 @@ export function ScansTab({ onEdit, onNew }: { onEdit: (s: Scan) => void; onNew: 
   ]
   return (
     <>
-      <Table
+      <SiftedTable
+        facets={FACETS}
+        search={SEARCH}
+        placeholder="Scan or range"
         label="Scans"
         columns={columns}
         rows={scans.data ?? []}
         rowKey={(s) => String(s.id)}
         loading={scans.isPending}
-        initialSort={{ key: 'name', dir: 'asc' }}
+        usual={BY_NAME}
         empty={
           <EmptyState title="No scans yet" action={<Button onClick={onNew}>Scan subnets</Button>}>
             A scan looks only at the ranges you give it.

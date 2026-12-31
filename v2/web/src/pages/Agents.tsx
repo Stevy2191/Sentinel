@@ -4,15 +4,16 @@ import { Link } from 'react-router'
 import { HostsTabs } from '../agents/HostsTabs'
 import { RemoveAgentDialog } from '../agents/RemoveAgentDialog'
 import { WaitingAgents } from '../agents/WaitingAgents'
-import { byName, canUpdate, lookOf, matches, reasonOf, useAgents, type Agent, type AgentLook } from '../agents/agents'
+import { canUpdate, lookOf, reasonOf, useAgents, type Agent, type AgentLook } from '../agents/agents'
 import { api } from '../api/client'
 import { can, useMe } from '../auth/session'
 import { Confirm } from '../feedback/Confirm'
 import { EmptyState } from '../feedback/EmptyState'
 import { helpPath } from '../help/data'
 import { DataTable, type DataColumn } from '../list/DataTable'
-import { FilterBar, SearchFilter, SelectFilter } from '../list/Filters'
-import { PAGE_SIZE, useListState } from '../list/list-state'
+import { SiftBar } from '../list/SiftBar'
+import type { Facet } from '../list/sift'
+import { useSifted } from '../list/use-sifted'
 import { formatValue } from '../status/graph'
 import { Time } from '../time/Time'
 import { Button, Popover, buttonClass, useToast } from '../ui'
@@ -25,8 +26,21 @@ const LOOKS: Record<Exclude<AgentLook, 'waiting'>, { kind: 'ok' | 'warn' | 'crit
   revoked: { kind: 'warn', icon: '✕', word: 'Removed' },
 }
 
-const FILTERS = ['q', 'state'] as const
-const SORTS: string[] = []
+const LOOK_ORDER = ['silent', 'renew', 'reports', 'revoked']
+const FACETS: Facet<Agent>[] = [
+  {
+    key: 'state',
+    label: 'State',
+    of: (a) => {
+      const look = lookOf(a)
+      return look === 'waiting' ? null : { key: look, name: LOOKS[look].word }
+    },
+  },
+  { key: 'os', label: 'System', none: 'Not known', of: (a) => (a.os_name ? { key: a.os_name, name: a.os_name } : null) },
+  { key: 'version', label: 'Version', of: (a) => ({ key: a.version, name: a.version }) },
+]
+const SEARCH = (a: Agent) => [a.host?.name, a.hostname, a.own_address, a.address, a.os_name, a.version]
+const BY_NAME = { key: 'host', dir: 'asc' } as const
 
 function State({ agent }: { agent: Agent }) {
   const look = lookOf(agent)
@@ -68,6 +82,7 @@ const COLUMNS: DataColumn<Agent>[] = [
     header: 'Host',
     fixed: true,
     phone: 'title',
+    value: (a) => a.host?.name ?? a.hostname,
     render: (a) =>
       a.host ? (
         <Link to={`/hosts/${a.host.id}`} className="font-medium text-brand hover:underline">
@@ -77,13 +92,13 @@ const COLUMNS: DataColumn<Agent>[] = [
         a.hostname || '—'
       ),
   },
-  { key: 'state', header: 'State', phone: 'mark', render: (a) => <State agent={a} /> },
-  { key: 'os', header: 'System', render: (a) => a.os_name || '—' },
-  { key: 'address', header: 'Address', render: (a) => <span className="font-mono text-xs" title={a.address ? `Connects from ${a.address}` : undefined}>{a.own_address ?? a.address ?? '—'}</span> },
-  { key: 'version', header: 'Version', phone: 'small', render: (a) => <Version agent={a} /> },
-  { key: 'seen', header: 'Last report', phone: 'small', render: (a) => <Time at={a.last_seen_at} style="relative" /> },
-  { key: 'cpu', header: 'Own CPU', phone: 'small', render: (a) => (a.cpu_percent === null ? '—' : formatValue(a.cpu_percent, '%')) },
-  { key: 'memory', header: 'Own memory', phone: 'small', render: (a) => (a.memory_bytes === null ? '—' : formatValue(a.memory_bytes, 'B')) },
+  { key: 'state', header: 'State', phone: 'mark', value: (a) => LOOK_ORDER.indexOf(lookOf(a)), render: (a) => <State agent={a} /> },
+  { key: 'os', header: 'System', value: (a) => a.os_name || null, render: (a) => a.os_name || '—' },
+  { key: 'address', header: 'Address', value: (a) => a.own_address ?? a.address, render: (a) => <span className="font-mono text-xs" title={a.address ? `Connects from ${a.address}` : undefined}>{a.own_address ?? a.address ?? '—'}</span> },
+  { key: 'version', header: 'Version', phone: 'small', value: (a) => a.version, render: (a) => <Version agent={a} /> },
+  { key: 'seen', header: 'Last report', phone: 'small', value: (a) => Date.parse(a.last_seen_at), render: (a) => <Time at={a.last_seen_at} style="relative" /> },
+  { key: 'cpu', header: 'Own CPU', phone: 'small', value: (a) => a.cpu_percent, render: (a) => (a.cpu_percent === null ? '—' : formatValue(a.cpu_percent, '%')) },
+  { key: 'memory', header: 'Own memory', phone: 'small', value: (a) => a.memory_bytes, render: (a) => (a.memory_bytes === null ? '—' : formatValue(a.memory_bytes, 'B')) },
 ]
 
 /** The agents on servers: who waits to be let in, and how the others are. */
@@ -91,13 +106,12 @@ export function Agents() {
   const client = useQueryClient()
   const toast = useToast()
   const mayEdit = can(useMe(), 'inventory.edit')
-  const { state, setFilters, setPage, setAll } = useListState(FILTERS, SORTS)
   const agents = useAgents(30_000)
   const [asking, setAsking] = useState<{ agent: Agent; what: 'remove' | 'new-key' }>()
   const [updating, setUpdating] = useState<Agent[]>()
   const waiting = agents.data?.filter((a) => a.state === 'waiting') ?? []
   const known = agents.data?.filter((a) => a.state !== 'waiting')
-  const rows = known?.filter((a) => matches(a, state.filters.q) && (!state.filters.state || lookOf(a) === state.filters.state)).sort(byName)
+  const list = useSifted({ rows: known, columns: COLUMNS, facets: FACETS, search: SEARCH, usual: BY_NAME })
   const trusted = known?.filter((a) => a.state !== 'revoked').length ?? 0
   const reporting = known?.filter((a) => lookOf(a) === 'reports').length ?? 0
   const act = useMutation({
@@ -201,27 +215,20 @@ export function Agents() {
         </div>
       </HostsTabs>
       {waiting.length > 0 && <WaitingAgents agents={waiting} mayEdit={mayEdit} />}
-      <FilterBar label="Filter the agents" on={state.filters.state ? 1 : 0} search={<SearchFilter value={state.filters.q} onChange={(q) => setFilters({ q })} placeholder="Host, address, system or version" />}>
-        <SelectFilter label="State" value={state.filters.state} onChange={(v) => setFilters({ state: v })} options={Object.entries(LOOKS).map(([value, l]) => ({ value, label: l.word }))} />
-      </FilterBar>
+      {!!known?.length && <SiftBar label="Filter the agents" placeholder="Host, address, system or version" bar={list.bar} columns={COLUMNS} />}
       <div className="flex-1 md:min-h-72">
         <DataTable
           label="Agents"
           noun="agents"
           columns={mayEdit ? [...COLUMNS, buttons] : COLUMNS}
           hidden={[]}
-          rows={rows?.slice((state.page - 1) * PAGE_SIZE, state.page * PAGE_SIZE)}
-          total={rows?.length}
+          {...list.table}
           rowKey={(a) => a.id}
-          sort={null}
-          onSort={() => {}}
-          page={state.page}
-          onPage={setPage}
           error={agents.error}
           onRetry={() => void agents.refetch()}
           empty={
             known && known.length > 0 ? (
-              <EmptyState title="No agent matches" joke="Too good at hiding. As agents should be." action={<Button onClick={() => setAll('')}>Show all agents</Button>} />
+              <EmptyState title="No agent matches" joke="Too good at hiding. As agents should be." action={<Button onClick={list.clear}>Show all agents</Button>} />
             ) : (
               <EmptyState title="No agent reports yet" joke="Your mission, should you choose to accept it: install one." action={mayEdit && waiting.length === 0 && add}>
                 An agent is a small program on a server. It tells Sentinel about its CPU, memory, disks and more.

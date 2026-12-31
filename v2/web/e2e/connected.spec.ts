@@ -24,12 +24,13 @@ test('everything on the ports of a switch, also what does not say who it is', as
   await expect(page.getByRole('dialog')).toBeHidden()
 
   // A MAC address in any way of writing it.
-  await page.getByRole('searchbox', { name: 'Search' }).fill('0009.dc10.2006')
+  await page.getByRole('searchbox', { name: 'Name, address, MAC, maker or port' }).fill('0009.dc10.2006')
   await expect(rows).toHaveCount(1)
   await page.getByRole('link', { name: 'Add host 10.20.30.36' }).click()
   await expect(page.getByLabel('Address or DNS name')).toHaveValue('10.20.30.36')
+  // Back finds what was searched for.
   await page.goBack()
-  await expect(rows).toHaveCount(24)
+  await expect(rows).toHaveCount(1)
   await page.getByRole('button', { name: /^Neighbors/ }).click()
   await expect(page.getByRole('table', { name: 'Neighbors' })).toBeVisible()
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/neighbors.png` })

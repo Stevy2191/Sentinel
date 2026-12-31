@@ -22,9 +22,20 @@ export interface Site {
   networks: string[]
 }
 
-/** Every folder the person can see, "All hosts" first. */
+/** By name, as a tree reads from top to bottom: "All hosts", "Annex", "Annex / Floor 2", "HQ". */
+export function byPath(a: Pick<Folder, 'path'>, b: Pick<Folder, 'path'>): number {
+  for (const [i, name] of a.path.entries()) {
+    const other = b.path[i]
+    if (other === undefined) return 1
+    const c = name.localeCompare(other, undefined, { numeric: true, sensitivity: 'base' })
+    if (c !== 0) return c
+  }
+  return a.path.length - b.path.length
+}
+
+/** Every folder the person can see, by name, "All hosts" first. */
 export function useFolders() {
-  return useQuery({ queryKey: ['folders'], queryFn: ({ signal }) => api<Folder[]>('GET', '/folders', undefined, signal), staleTime: 60_000 })
+  return useQuery({ queryKey: ['folders'], queryFn: async ({ signal }) => (await api<Folder[]>('GET', '/folders', undefined, signal)).sort(byPath), staleTime: 60_000 })
 }
 
 /** "HQ / Floor 2"; the top folder by its own name. */

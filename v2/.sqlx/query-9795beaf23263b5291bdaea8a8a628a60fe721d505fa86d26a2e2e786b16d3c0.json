@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT c.id, c.host_id, h.name, extract(epoch FROM c.at)::BIGINT AS \"at!\",\n                  extract(epoch FROM c.seen_at)::BIGINT AS \"seen_at!\", c.system, c.lines, c.added, c.removed,\n                  c.sections\n           FROM device_configs c JOIN hosts h ON h.id = c.host_id\n           WHERE c.added IS NOT NULL AND ($1::BIGINT[] IS NULL OR h.folder_id = ANY($1))\n           ORDER BY c.id DESC LIMIT $2 OFFSET $3",
+  "query": "SELECT c.id, c.host_id, h.name, extract(epoch FROM c.at)::BIGINT AS \"at!\",\n                  extract(epoch FROM c.seen_at)::BIGINT AS \"seen_at!\", c.system, c.lines, c.added, c.removed,\n                  c.sections\n           FROM device_configs c JOIN hosts h ON h.id = c.host_id\n           CROSS JOIN LATERAL (SELECT CASE $5::TEXT\n                   WHEN 'at' THEN to_char(c.at AT TIME ZONE 'UTC', 'YYYYMMDDHH24MISS')\n                   WHEN 'host' THEN lower(h.name)\n                   WHEN 'delta' THEN lpad((c.added + coalesce(c.removed, 0))::TEXT, 12, '0') END AS key) o\n           WHERE c.added IS NOT NULL AND ($1::BIGINT[] IS NULL OR h.folder_id = ANY($1))\n             AND ($2::TEXT IS NULL OR h.name ILIKE $2 OR array_to_string(c.sections, ' ') ILIKE $2)\n           ORDER BY CASE WHEN NOT $6 THEN o.key END NULLS LAST, CASE WHEN $6 THEN o.key END DESC NULLS LAST,\n                    c.id DESC\n           LIMIT $3 OFFSET $4",
   "describe": {
     "columns": [
       {
@@ -107,8 +107,11 @@
     "parameters": {
       "Left": [
         "Int8Array",
+        "Text",
         "Int8",
-        "Int8"
+        "Int8",
+        "Text",
+        "Bool"
       ]
     },
     "nullable": [
@@ -124,5 +127,5 @@
       false
     ]
   },
-  "hash": "3b8189832efa70b97285904b6e13ccc5aa5e28b2524ee0d3cba5109d58d0f10d"
+  "hash": "9795beaf23263b5291bdaea8a8a628a60fe721d505fa86d26a2e2e786b16d3c0"
 }

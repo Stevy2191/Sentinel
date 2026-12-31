@@ -9,7 +9,9 @@ import { EmptyState } from '../feedback/EmptyState'
 import { roughly, useRetired, type RetiredHost } from '../host/retired'
 import { RetiredDaysDialog } from '../host/RetiredDaysDialog'
 import { DataTable, type DataColumn } from '../list/DataTable'
-import { PAGE_SIZE } from '../list/list-state'
+import { SiftBar } from '../list/SiftBar'
+import type { Facet } from '../list/sift'
+import { useSifted } from '../list/use-sifted'
 import { Time } from '../time/Time'
 import { Button, useToast } from '../ui'
 
@@ -19,18 +21,26 @@ const COLUMNS: DataColumn<RetiredHost>[] = [
     header: 'Host',
     phone: 'title',
     fixed: true,
+    value: (h) => h.name,
     render: (h) => (
       <Link to={`/hosts/${h.id}`} className="font-medium text-brand hover:underline">
         {h.name}
       </Link>
     ),
   },
-  { key: 'address', header: 'Address', render: (h) => <span className="font-mono text-xs">{h.address ?? h.dns_name ?? '—'}</span> },
-  { key: 'site', header: 'Site', render: (h) => h.site ?? '—' },
-  { key: 'since', header: 'Down since', render: (h) => <><Time at={h.since} style="day" /> <span className="text-muted">(<Time at={h.since} style="relative" />)</span></> },
-  { key: 'up', header: 'Was up for', render: (h) => (h.up_seconds === null ? 'Never up' : roughly(h.up_seconds)) },
-  { key: 'services', header: 'Services', render: (h) => <span className="tabular-nums">{h.services}</span> },
+  { key: 'address', header: 'Address', value: (h) => h.address ?? h.dns_name, render: (h) => <span className="font-mono text-xs">{h.address ?? h.dns_name ?? '—'}</span> },
+  { key: 'site', header: 'Site', value: (h) => h.site, render: (h) => h.site ?? '—' },
+  { key: 'since', header: 'Down since', value: (h) => Date.parse(h.since), render: (h) => <><Time at={h.since} style="day" /> <span className="text-muted">(<Time at={h.since} style="relative" />)</span></> },
+  { key: 'up', header: 'Was up for', value: (h) => h.up_seconds ?? 0, render: (h) => (h.up_seconds === null ? 'Never up' : roughly(h.up_seconds)) },
+  { key: 'services', header: 'Services', value: (h) => h.services, render: (h) => <span className="tabular-nums">{h.services}</span> },
 ]
+
+const FACETS: Facet<RetiredHost>[] = [
+  { key: 'site', label: 'Site', of: (h) => (h.site ? { key: h.site, name: h.site } : null) },
+  { key: 'up', label: 'Was up', of: (h) => (h.up_seconds === null ? { key: 'never', name: 'Never' } : { key: 'once', name: 'Before' }) },
+]
+const SEARCH = (h: RetiredHost) => [h.name, h.address, h.dns_name, h.site]
+const LONGEST = { key: 'since', dir: 'asc' } as const
 
 const NONE: ReadonlySet<number> = new Set()
 
@@ -42,19 +52,18 @@ export function RetiredHosts() {
   const maySet = can(useMe(), 'settings.manage')
   const retired = useRetired()
   const [picked, setPicked] = useState(NONE)
-  const [page, setPage] = useState(1)
   const [removing, setRemoving] = useState<RetiredHost[]>()
   const [setting, setSetting] = useState(false)
   const items = retired.data?.items
-  // Those that came back are no longer picked.
-  const selected = items?.filter((h) => picked.has(h.id)) ?? []
+  const list = useSifted({ rows: items, columns: COLUMNS, facets: FACETS, search: SEARCH, usual: LONGEST })
+  // Not those that came back, or that the filters hide.
+  const selected = list.matching.filter((h) => picked.has(h.id))
   const many = (n: number) => (n === 1 ? '1 host' : `${n.toLocaleString('en-US')} hosts`)
   const act = useMutation({
     mutationFn: ({ what, hosts }: { what: 'keep' | 'remove'; hosts: RetiredHost[] }) => api('POST', `/hosts/retired/${what}`, { host_ids: hosts.map((h) => h.id) }),
     // No message: the hosts leave the list, and it would cover the buttons.
     onSuccess: () => {
       setPicked(NONE)
-      setPage(1)
       setRemoving(undefined)
     },
     onError: (e, { what }) => {
@@ -85,19 +94,15 @@ export function RetiredHosts() {
   return (
     <div className="flex flex-col gap-4 md:h-full">
       <PageHeader title="Retired hosts?" detail={days && `Down for ${days} days or longer`} actions={maySet && days && <Button onClick={() => setSetting(true)}>Change the {days} days</Button>} />
+      {!!items?.length && <SiftBar label="Filter the retired hosts" placeholder="Host, address or site" bar={list.bar} columns={COLUMNS} />}
       <div className="flex-1 md:min-h-72">
         <DataTable
           label="Retired hosts"
           noun="hosts"
           columns={[...COLUMNS, buttons]}
           hidden={[]}
-          rows={items?.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)}
-          total={items?.length}
+          {...list.table}
           rowKey={(h) => h.id}
-          sort={null}
-          onSort={() => {}}
-          page={page}
-          onPage={setPage}
           error={retired.error}
           onRetry={() => void retired.refetch()}
           selection={{ selected: new Set(selected.map((h) => h.id)), onChange: setPicked, nameOf: (id) => items?.find((h) => h.id === id)?.name ?? '' }}
@@ -117,7 +122,7 @@ export function RetiredHosts() {
               </>
             )
           }
-          empty={<EmptyState title="No host has been down that long" joke="Nobody is ready for the rocking chair yet." />}
+          empty={list.on && items?.length ? <EmptyState title="No host matches" action={<Button onClick={list.clear}>Show all hosts</Button>} /> : <EmptyState title="No host has been down that long" joke="Nobody is ready for the rocking chair yet." />}
         />
       </div>
       {removing && (

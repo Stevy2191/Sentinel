@@ -7,24 +7,43 @@ import { ErrorState } from '../feedback/ErrorState'
 import { fileName, save as saveFile } from '../graphs/export'
 import { csvTable } from '../graphs/csv'
 import type { Host } from '../host/host'
+import { SiftedView } from '../list/SiftedTable'
+import type { Facet } from '../list/sift'
+import { useSifted } from '../list/use-sifted'
 import { Time } from '../time/Time'
-import { Button, Table, TextInput, buttonClass, type Column } from '../ui'
+import { Button, buttonClass, type Column } from '../ui'
 import { addStationLink, finds, nameOf, onEachPort, useConnected, wayTo, type Station } from './connected'
 import { portPath } from './ports'
 
 const LINK = 'font-medium text-brand hover:underline'
+
+const FACETS: Facet<Station>[] = [
+  { key: 'port', label: 'Port', none: 'No port', of: (s) => s.port && { key: String(s.port.id), name: s.port.name } },
+  { key: 'vlan', label: 'VLAN', none: 'Not known', of: (s) => (s.vlan === null ? null : { key: String(s.vlan), name: String(s.vlan), order: s.vlan }) },
+  { key: 'maker', label: 'Maker', none: 'Not known', of: (s) => (s.maker ? { key: s.maker, name: s.maker } : null) },
+  { key: 'here', label: 'Device', of: (s) => (s.in_sentinel ? { key: 'known', name: 'In Sentinel' } : { key: 'new', name: 'Not in Sentinel' }) },
+]
+const VALUES = [
+  { key: 'port', value: (s: Station) => s.port?.name },
+  { key: 'name', value: nameOf },
+  { key: 'address', value: (s: Station) => s.addresses[0]?.address },
+  { key: 'maker', value: (s: Station) => s.maker },
+  { key: 'mac', value: (s: Station) => s.mac },
+  { key: 'vlan', value: (s: Station) => s.vlan },
+  { key: 'seen', value: (s: Station) => s.seen },
+]
 
 /** Everything in the tables of a device, by port, also what does not say who
  * it is. `picker` chooses between this list and the neighbors. */
 export function ConnectedList({ host, picker }: { host: Host; picker: ReactNode }) {
   const all = useConnected(host.id)
   const mayAdd = can(useMe(), 'inventory.edit')
-  const [typed, setTyped] = useState('')
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set())
   const [adding, setAdding] = useState(false)
   const stations = useMemo(() => all.data?.stations ?? [], [all.data])
   const onPort = useMemo(() => onEachPort(stations), [stations])
-  const rows = useMemo(() => stations.filter((s) => finds(s, typed)), [stations, typed])
+  const list = useSifted({ rows: stations, columns: VALUES, facets: FACETS, fits: finds })
+  const rows = list.matching
   if (!all.data && all.isError) return <ErrorState error={all.error} what="what is connected" onRetry={() => void all.refetch()} />
   const way = (s: Station) => wayTo(s, (s.port && onPort.get(s.port.id)) || 1)
   const add = (s: Station) => (mayAdd ? addStationLink(s, host.folder_id, host.id) : null)
@@ -51,7 +70,6 @@ export function ConnectedList({ host, picker }: { host: Host; picker: ReactNode 
     {
       key: 'name',
       header: 'Name',
-      sortValue: nameOf,
       render: (s) =>
         s.host ? (
           <span className="break-words">
@@ -71,15 +89,14 @@ export function ConnectedList({ host, picker }: { host: Host; picker: ReactNode 
     {
       key: 'address',
       header: 'Address',
-      sortValue: (s) => s.addresses[0]?.address,
       render: (s) => <span title={s.addresses.map((a) => a.address).join('\n') || undefined}>{s.addresses[0]?.address ?? '—'}{s.addresses.length > 1 && <span className="text-muted"> and {s.addresses.length - 1} more</span>}</span>,
     },
-    { key: 'maker', header: 'Maker', sortValue: (s) => s.maker, render: (s) => s.maker ?? <span className="text-muted">{s.made_up ? 'Hidden by the device' : '—'}</span> },
-    { key: 'mac', header: 'MAC address', sortValue: (s) => s.mac, render: (s) => <span className="whitespace-nowrap font-mono text-xs">{s.mac}</span> },
-    { key: 'vlan', header: 'VLAN', sortValue: (s) => s.vlan, render: (s) => s.vlan ?? '—' },
-    { key: 'seen', header: 'Last seen', sortValue: (s) => s.seen, render: (s) => <Time at={s.seen} style="relative" /> },
+    { key: 'maker', header: 'Maker', render: (s) => s.maker ?? <span className="text-muted">{s.made_up ? 'Hidden by the device' : '—'}</span> },
+    { key: 'mac', header: 'MAC address', render: (s) => <span className="whitespace-nowrap font-mono text-xs">{s.mac}</span> },
+    { key: 'vlan', header: 'VLAN', render: (s) => s.vlan ?? '—' },
+    { key: 'seen', header: 'Last seen', render: (s) => <Time at={s.seen} style="relative" /> },
   ]
-  const columns = known.filter((c) => c.key !== 'vlan' || stations.some((s) => s.vlan !== null))
+  const columns: Column<Station>[] = known.filter((c) => c.key !== 'vlan' || stations.some((s) => s.vlan !== null)).map((c) => ({ ...c, sortValue: VALUES.find((v) => v.key === c.key)?.value }))
   if (rows.some(canAdd))
     columns.push({
       key: 'add',
@@ -106,21 +123,19 @@ export function ConnectedList({ host, picker }: { host: Host; picker: ReactNode 
   }
   return (
     <div className="flex md:h-[calc(100dvh-14.5rem)] md:min-h-[32rem] flex-col gap-4">
-      <div className="flex flex-wrap items-end gap-3">
-        {picker}
-        <div className="w-full sm:w-72">
-          <TextInput label="Search" type="search" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Name, address, MAC, maker or port" />
-        </div>
-      </div>
+      {picker}
       <div className="min-h-0 flex-1">
-        <Table
+        <SiftedView
+          list={list}
+          facets={FACETS}
+          placeholder="Name, address, MAC, maker or port"
           label="All devices"
           columns={columns}
-          rows={rows}
+          rows={stations}
           rowKey={(s) => s.mac}
           selection={rows.some(canAdd) ? { selected: picked, onChange: setPicked, nameOf: (s) => nameOf(s) ?? s.mac, can: canAdd } : undefined}
           loading={all.isPending}
-          empty={stations.length > 0 ? <EmptyState title="Nothing matches">Clear the search to see all of them.</EmptyState> : <EmptyState title="No devices yet">They show once Sentinel has read the MAC or ARP table of this device, which it does every five minutes.</EmptyState>}
+          empty={<EmptyState title="No devices yet">They show once Sentinel has read the MAC or ARP table of this device, which it does every five minutes.</EmptyState>}
         />
       </div>
       {stations.length > 0 && (

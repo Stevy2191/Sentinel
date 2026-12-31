@@ -12,13 +12,17 @@ test('subnets and how full they are', async ({ page }) => {
   await expect(row('10.20.90.0/24')).toContainText('Annex office')
   await shot(page, 'address-use')
 
-  const find = page.getByRole('searchbox', { name: 'Find a subnet' })
+  const find = page.getByRole('searchbox', { name: 'Address, name or VLAN' })
   await find.fill('10.20.53.9')
   await expect(table.getByRole('row')).toHaveCount(2)
   await expect(row('Phones')).toContainText('10.20.52.0/23')
   await find.fill('vlan 12')
   await expect(row('Printers')).toBeVisible()
   await find.fill('')
+  // By a heading, and by what the list can be narrowed to.
+  await table.getByRole('button', { name: 'VLAN' }).click()
+  await expect(page).toHaveURL(/sort=vlan/)
+  await expect(table.getByRole('columnheader', { name: 'VLAN' })).toHaveAttribute('aria-sort', 'ascending')
   const file = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Export' }).click()
   expect((await file).suggestedFilename()).toBe('subnets.csv')

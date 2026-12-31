@@ -18,6 +18,17 @@ test('the audit log is searched, opened, checked and exported', async ({ page })
   await page.getByRole('button', { name: 'Clear the filters' }).click()
   await expect(table.getByRole('row').nth(1)).toBeVisible()
 
+  // Sorted by a heading, the oldest first, then the usual order again.
+  const when = table.getByRole('columnheader', { name: 'When' })
+  await when.getByRole('button').click()
+  await expect(when).toHaveAttribute('aria-sort', 'ascending')
+  await expect(page).toHaveURL(/sort=at/)
+  await expect(table.getByRole('row').nth(1)).toBeVisible()
+  await when.getByRole('button').click()
+  await expect(when).toHaveAttribute('aria-sort', 'descending')
+  await when.getByRole('button').click()
+  await expect(page).not.toHaveURL(/sort=/)
+
   // No raw keys, ids or codes in the table.
   await page.getByLabel('About').selectOption({ label: 'About: Folders, rules and tags' })
   await expect(table.getByRole('row', { name: /Added folder setting Time zone on All hosts America\/Chicago/ }).first()).toBeVisible()

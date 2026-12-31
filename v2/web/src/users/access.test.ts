@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Folder } from '../inventory/queries'
-import { accessBody, accessProblem, foldersInside, grantLines, personMatches, type Person, type Role } from './access'
+import { accessBody, accessProblem, foldersInside, grantLines, type Role } from './access'
 
 const folder = (id: number, parent_id: number | null, name: string) => ({ id, parent_id, name }) as Folder
 const FOLDERS = [folder(1, null, 'All hosts'), folder(2, 1, 'HQ'), folder(3, 2, 'Floor 2'), folder(4, 3, 'Closet'), folder(5, 1, 'Annex')]
@@ -37,11 +37,5 @@ describe('access', () => {
     expect(grantLines(both, permissions, [{ id: 7, name: 'Servers' }])).toEqual(['Work on problems, Use tools everywhere', 'Use tools on Servers'])
     expect(grantLines(role(3), permissions, [])).toEqual(['See everything in their sites, change nothing'])
     expect(grantLines(role(1, { admin: true }), permissions, [])).toEqual(['Everything, everywhere'])
-  })
-  it('finds people by any name, and by role', () => {
-    const p = { username: 'srivera', display_name: 'Sam Rivera', email: 'sam@example.org', roles: [{ id: 3, name: 'Viewer' }] } as Person
-    expect(personMatches(p, ' RIVERA ', null)).toBe(true)
-    expect(personMatches(p, 'example', 3)).toBe(true)
-    expect(personMatches(p, '', 1)).toBe(false)
   })
 })

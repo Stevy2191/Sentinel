@@ -136,6 +136,12 @@ pub struct AuditParams {
     pub hours: Option<i64>,
     /// Only entries before this one (`seq`), for the next page.
     pub before: Option<i64>,
+    /// Column to sort by: `at`, `who`, `action`, `object` or `from`. Without it the newest come first.
+    pub sort: Option<String>,
+    /// `asc` (default) or `desc`.
+    pub dir: Option<String>,
+    /// Entries to skip, for the next page of a sorted log.
+    pub offset: Option<i64>,
     /// Entries, 1 to 200 (default 100).
     pub limit: Option<i64>,
 }
@@ -158,7 +164,11 @@ impl AuditParams {
                 .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(0));
             crate::ingest::rfc3339(now - h.clamp(1, 24 * 3650) * 3600)
         });
+        let (sort, desc) = super::sorting(self.sort.as_deref(), self.dir.as_deref(), audit::SORTS)?;
         Ok(AuditFilter {
+            sort: sort.map(str::to_owned),
+            desc,
+            offset: self.offset.unwrap_or(0).max(0),
             search: self.search.clone(),
             kinds,
             refused: self.refused.unwrap_or(false),
@@ -246,7 +256,7 @@ fn given(params: Params) -> Result<AuditParams, ApiError> {
         .map_err(|e| ApiError::BadRequest(e.body_text()))
 }
 
-/// The audit log, newest first.
+/// The audit log, newest first unless sorted otherwise.
 #[utoipa::path(get, path = "/api/v2/audit", tag = "audit", params(AuditParams),
     responses((status = 200, body = [AuditView]), (status = 400, body = super::ErrorBody),
               (status = 403, body = super::ErrorBody)))]

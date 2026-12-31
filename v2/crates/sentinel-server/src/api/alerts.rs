@@ -669,6 +669,10 @@ pub struct LogParams {
     /// Text to find in the host, problem, action, person, address and
     /// channel.
     pub q: Option<String>,
+    /// Column to sort by: `at`, `problem`, `action`, `to` or `state`. Without it the newest come first.
+    pub sort: Option<String>,
+    /// `asc` (default) or `desc`.
+    pub dir: Option<String>,
     /// Rows to return, 1 to 500 (default 50).
     pub limit: Option<i64>,
     /// Rows to skip.
@@ -744,7 +748,7 @@ impl From<Logged> for LogEntry {
 /// One page of the delivery log.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct LogPage {
-    /// Newest first.
+    /// Newest first, unless sorted otherwise.
     pub items: Vec<LogEntry>,
     /// How many match in all.
     pub total: i64,
@@ -775,7 +779,10 @@ async fn read_log(
         Scope::All => None,
         Scope::Folders { visible, .. } => Some(visible.iter().copied().collect()),
     };
+    let (sort, desc) = super::sorting(p.sort.as_deref(), p.dir.as_deref(), store::LOG_SORTS)?;
     let f = LogFilter {
+        sort,
+        desc,
         scope: scope.as_deref(),
         state: wanted,
         problem_id: p.problem_id,

@@ -10,9 +10,11 @@ import { useFolders, type Folder } from '../inventory/queries'
 import { GeoMap, type Place } from '../map/GeoMap'
 import { Legend } from '../map/Legend'
 import { count, useMapChoices, usePlaces, type MapChoice } from '../map/map'
+import { SiftedTable } from '../list/SiftedTable'
+import type { Facet } from '../list/sift'
 import { TONES } from '../status/states'
 import { look, useSurveillance, worst } from '../surveillance/surveillance'
-import { Card, Popover, Table, cx, type Column } from '../ui'
+import { Card, Popover, cx, type Column } from '../ui'
 
 const COLUMNS: Column<MapChoice>[] = [
   {
@@ -38,6 +40,12 @@ const COLUMNS: Column<MapChoice>[] = [
   },
 ]
 
+const FACETS: Facet<MapChoice>[] = [
+  { key: 'kind', label: 'Kind', of: (m) => (m.is_site ? { key: 'site', name: 'Site' } : { key: 'folder', name: 'Folder' }) },
+  { key: 'state', label: 'State', of: (m) => (m.down > 0 ? { key: 'down', name: 'With devices down' } : { key: 'up', name: 'Up' }) },
+]
+const SEARCH = (m: MapChoice) => [m.name, ...m.above]
+
 /** Where the sites are, and every map that Sentinel draws by itself. */
 export function Maps() {
   const choices = useMapChoices()
@@ -50,8 +58,11 @@ export function Maps() {
           {choices.isError && !choices.data ? (
             <ErrorState error={choices.error} what="the maps" onRetry={() => void choices.refetch()} />
           ) : (
-            <Table
+            <SiftedTable
               label="Maps"
+              facets={FACETS}
+              search={SEARCH}
+              placeholder="Site or folder"
               columns={COLUMNS}
               rows={choices.data ?? []}
               rowKey={(m) => String(m.id)}

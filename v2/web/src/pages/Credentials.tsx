@@ -1,11 +1,20 @@
 import { useSearchParams } from 'react-router'
 import { PageHeader } from '../app/PageHeader'
 import { CredentialEditor } from '../credentials/CredentialEditor'
-import { detailsText, failing, kindLabel, usedByText, useCredentials } from '../credentials/credentials'
+import { detailsText, failing, kindLabel, usedByText, useCredentials, type Credential } from '../credentials/credentials'
 import { EmptyState } from '../feedback/EmptyState'
 import { ErrorState } from '../feedback/ErrorState'
+import { withParam } from '../list/address'
+import { SiftedTable } from '../list/SiftedTable'
+import type { Facet } from '../list/sift'
 import { Time } from '../time/Time'
-import { Button, STICKY_HEAD, cx } from '../ui'
+import { Button, type Column } from '../ui'
+
+const FACETS: Facet<Credential>[] = [
+  { key: 'kind', label: 'Kind', of: (c) => ({ key: c.kind, name: kindLabel(c.kind) }) },
+  { key: 'works', label: 'Last try', of: (c) => (failing(c) ? { key: 'failed', name: 'Failed' } : c.last_worked ? { key: 'worked', name: 'Worked' } : { key: 'never', name: 'Never used' }) },
+]
+const SEARCH = (c: Credential) => [c.name, detailsText(c), ...c.used_by, ...c.folders.map((f) => f.name)]
 
 /** The sign-ins Sentinel uses on devices. */
 export function Credentials() {
@@ -14,8 +23,38 @@ export function Credentials() {
   const asked = params.get('credential')
   const adding = asked === 'new'
   const shown = adding ? undefined : credentials.data?.find((c) => String(c.id) === asked)
-  const open = (credential: string) => void setParams({ credential }, { flushSync: true })
+  const open = (credential: string) => void setParams(withParam('credential', credential), { flushSync: true })
   const editing = adding || shown !== undefined
+  const columns: Column<Credential>[] = [
+    {
+      key: 'name',
+      header: 'Name',
+      sortValue: (c) => c.name,
+      render: (c) => (
+        <button type="button" aria-current={c.id === shown?.id || undefined} onClick={() => open(String(c.id))} className="text-left font-semibold [overflow-wrap:anywhere] hover:underline">
+          {c.name}
+        </button>
+      ),
+    },
+    { key: 'kind', header: 'Kind', sortValue: (c) => kindLabel(c.kind), render: (c) => <span className="whitespace-nowrap">{kindLabel(c.kind)}</span> },
+    { key: 'details', header: 'Details', sortValue: detailsText, render: (c) => <span className="break-words">{detailsText(c)}</span> },
+    { key: 'used', header: 'Used by', sortValue: (c) => c.hosts, render: (c) => <span className="break-words">{usedByText(c)}</span> },
+    {
+      key: 'worked',
+      header: 'Last success',
+      sortValue: (c) => c.last_worked && Date.parse(c.last_worked.at),
+      render: (c) => (
+        <>
+          {c.last_worked ? <Time at={c.last_worked.at} style="relative" /> : <span className="text-muted">Never</span>}
+          {failing(c) && (
+            <span className="ml-2 whitespace-nowrap text-warn">
+              <span aria-hidden>▲</span> Last try failed
+            </span>
+          )}
+        </>
+      ),
+    },
+  ]
   return (
     <div className="flex min-h-full flex-col gap-4 lg:h-full">
       <PageHeader
@@ -34,49 +73,23 @@ export function Credentials() {
       ) : (
         <>
           {(credentials.data.length > 0 || !editing) && (
-            <div className={cx('overflow-auto rounded-lg light-edge bg-surface', editing ? 'md:max-h-72 shrink-0' : 'min-h-0 flex-1')}>
-              {credentials.data.length === 0 ? (
-                <EmptyState title="No credentials yet">Sentinel needs one to read switches, UPSes and printers over SNMP.</EmptyState>
-              ) : (
-                <table className="w-full text-sm" aria-label="Credentials">
-                  <thead className={STICKY_HEAD}>
-                    <tr>
-                      <th className="py-2 pl-5 pr-3 font-medium">Name</th>
-                      <th className="px-3 py-2 font-medium">Kind</th>
-                      <th className="px-3 py-2 font-medium">Details</th>
-                      <th className="px-3 py-2 font-medium">Used by</th>
-                      <th className="px-3 py-2 font-medium">Last success</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {credentials.data.map((c) => (
-                      <tr key={c.id} className={cx('border-b border-line/60', c.id === shown?.id && 'bg-raised')}>
-                        <td className="py-2.5 pl-5 pr-3">
-                          <button type="button" aria-current={c.id === shown?.id || undefined} onClick={() => open(String(c.id))} className="text-left font-semibold [overflow-wrap:anywhere] hover:underline">
-                            {c.name}
-                          </button>
-                        </td>
-                        <td className="whitespace-nowrap px-3 py-2.5">{kindLabel(c.kind)}</td>
-                        <td className="break-words px-3 py-2.5">{detailsText(c)}</td>
-                        <td className="break-words px-3 py-2.5">{usedByText(c)}</td>
-                        <td className="px-3 py-2.5">
-                          {c.last_worked ? <Time at={c.last_worked.at} style="relative" /> : <span className="text-muted">Never</span>}
-                          {failing(c) && (
-                            <span className="ml-2 whitespace-nowrap text-warn">
-                              <span aria-hidden>▲</span> Last try failed
-                            </span>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              )}
+            <div className={editing ? 'shrink-0 md:h-72' : 'min-h-0 flex-1'}>
+              <SiftedTable
+                label="Credentials"
+                columns={columns}
+                rows={credentials.data}
+                rowKey={(c) => String(c.id)}
+                current={shown && String(shown.id)}
+                facets={FACETS}
+                search={SEARCH}
+                placeholder="Name, user or folder"
+                empty={<EmptyState title="No credentials yet">Sentinel needs one to read switches, UPSes and printers over SNMP.</EmptyState>}
+              />
             </div>
           )}
           {editing && (
             <div className="min-h-0 flex-1 overflow-y-auto">
-              <CredentialEditor key={shown?.id ?? 'new'} credential={shown} onSaved={(id) => open(String(id))} onGone={() => setParams({}, { flushSync: true })} />
+              <CredentialEditor key={shown?.id ?? 'new'} credential={shown} onSaved={(id) => open(String(id))} onGone={() => setParams(withParam('credential', null), { flushSync: true })} />
             </div>
           )}
         </>

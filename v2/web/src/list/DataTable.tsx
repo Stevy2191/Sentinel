@@ -26,6 +26,9 @@ export interface DataColumn<T> {
   blank?: (row: T) => boolean
 }
 
+/** What `ListSort` needs of a column. */
+export type SortableColumn<T> = Pick<DataColumn<T>, 'key' | 'header' | 'sortable' | 'value'>
+
 export interface RowGroup {
   key: number | string
   name: ReactNode
@@ -370,7 +373,7 @@ function Tick({ selection, row }: { selection: Selection; row: number }) {
 }
 
 /** Among the filters on a phone; a wide list is sorted by its headings. */
-export function ListSort<T>({ columns, sort, onSort }: { columns: DataColumn<T>[]; sort: SortState | null; onSort: (sort: SortState | null) => void }) {
+export function ListSort<T>({ columns, sort, onSort }: { columns: SortableColumn<T>[]; sort: SortState | null; onSort: (sort: SortState | null) => void }) {
   if (!useNarrow()) return null
   return <PhoneSort columns={columns.filter((c) => c.sortable || c.value)} sort={sort} onSort={onSort} usual />
 }

@@ -6,6 +6,17 @@ import type { PageOf } from '../status/types'
 /** How the nightly copy of a device is doing. */
 export type CopyState = 'ok' | 'running' | 'waiting' | 'first_by_hand' | 'failing' | 'key_changed' | 'no_sign_in' | 'off'
 
+export const COPY_WORDS: Record<CopyState, string> = {
+  ok: 'Backed up',
+  running: 'Running',
+  waiting: 'Waiting',
+  first_by_hand: 'Start by hand',
+  failing: 'Failed',
+  key_changed: 'Identity changed',
+  no_sign_in: 'No sign-in',
+  off: 'Off',
+}
+
 export interface DeviceCopy {
   host: { id: number; name: string }
   folder: string
@@ -134,8 +145,8 @@ export const useText = (host: number, version: number | undefined) =>
     placeholderData: keepPreviousData,
   })
 
-export const useChanges = (offset: number) =>
-  useQuery({ queryKey: ['configs', 'changes', offset], queryFn: ({ signal }) => api<PageOf<Change>>('GET', `/configs/changes?limit=50&offset=${offset}`, undefined, signal), placeholderData: keepPreviousData })
+export const useChanges = (query: string) =>
+  useQuery({ queryKey: ['configs', 'changes', query], queryFn: ({ signal }) => api<PageOf<Change>>('GET', `/configs/changes?${query}`, undefined, signal), placeholderData: keepPreviousData })
 
 export const useRules = () => useQuery({ queryKey: ['configs', 'rules'], queryFn: ({ signal }) => api<Rule[]>('GET', '/configs/rules', undefined, signal) })
 

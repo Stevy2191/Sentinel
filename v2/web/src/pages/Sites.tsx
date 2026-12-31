@@ -4,41 +4,50 @@ import { canEverywhere, useMe } from '../auth/session'
 import { EmptyState } from '../feedback/EmptyState'
 import { ErrorState } from '../feedback/ErrorState'
 import { useFolders } from '../inventory/queries'
-import { TONES } from '../status/states'
+import { SiftedTable } from '../list/SiftedTable'
+import type { Facet } from '../list/sift'
+import { TONES, type StateLook } from '../status/states'
 import { CellChip } from '../surveillance/CellChip'
 import { look, useSurveillance, worst } from '../surveillance/surveillance'
-import { Table, buttonClass, cx, type Column } from '../ui'
+import { buttonClass, cx, type Column } from '../ui'
 
 interface Row {
   id: number
   name: string
   address: string
   hosts: number
+  /** The worst of its hosts; null without any. */
+  state: StateLook | null
 }
+
+const SEVERITY = ['crit', 'warn', 'unkn', 'muted', 'ok']
+const FACETS: Facet<Row>[] = [{ key: 'state', label: 'State', none: 'No hosts', of: (r) => r.state && { key: r.state.word.toLowerCase(), name: r.state.word } }]
+const SEARCH = (r: Row) => [r.name, r.address]
+const BY_NAME = { key: 'name', dir: 'asc' } as const
 
 /** Every site and how it is. */
 export function Sites() {
   const folders = useFolders()
   const board = useSurveillance()
   const mayEdit = canEverywhere(useMe(), 'inventory.edit')
-  const rows: Row[] = (folders.data ?? []).filter((f) => f.site).map((f) => ({ id: f.id, name: f.name, address: f.site?.address ?? '', hosts: f.hosts }))
   const cells = (id: number) => board.data?.sites.find((s) => s.id === id)?.cells ?? []
+  const rows: Row[] = (folders.data ?? [])
+    .filter((f) => f.site)
+    .map((f) => ({ id: f.id, name: f.name, address: f.site?.address ?? '', hosts: f.hosts, state: cells(f.id).length > 0 ? look(worst(cells(f.id))) : null }))
   const columns: Column<Row>[] = [
     {
       key: 'state',
       phone: 'mark',
       header: 'State',
-      render: (r) => {
-        const all = cells(r.id)
-        const state = look(worst(all))
-        return all.length === 0 ? (
-          '—'
-        ) : (
+      sortValue: (r) => r.state && SEVERITY.indexOf(r.state.tone),
+      render: ({ state }) =>
+        state ? (
           <span title={state.name} className={cx('whitespace-nowrap rounded px-2 py-0.5 text-[13px] font-medium', TONES[state.tone])}>
             <span aria-hidden>{state.icon}</span> {state.word}
           </span>
-        )
-      },
+        ) : (
+          '—'
+        ),
     },
     {
       key: 'name',
@@ -51,7 +60,7 @@ export function Sites() {
         </Link>
       ),
     },
-    { key: 'address', header: 'Address', sortValue: (r) => r.address, render: (r) => r.address || '—' },
+    { key: 'address', header: 'Address', sortValue: (r) => r.address || null, render: (r) => r.address || '—' },
     { key: 'hosts', header: 'Hosts', align: 'right', sortValue: (r) => r.hosts, render: (r) => r.hosts },
     {
       key: 'roles',
@@ -86,8 +95,12 @@ export function Sites() {
         <ErrorState error={folders.error} what="the sites" onRetry={() => void folders.refetch()} />
       ) : (
         <div className="min-h-0 flex-1">
-          <Table
+          <SiftedTable
             label="Sites"
+            facets={FACETS}
+            search={SEARCH}
+            placeholder="Site or address"
+            usual={BY_NAME}
             columns={columns}
             rows={rows}
             rowKey={(r) => String(r.id)}

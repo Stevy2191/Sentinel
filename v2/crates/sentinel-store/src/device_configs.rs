@@ -299,18 +299,36 @@ pub struct Changed {
     pub host: String,
 }
 
-/// The changes of these hosts, the newest first, and how many there are.
-/// None: of every host.
+/// Which changes, and in what order.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ChangeFilter<'a> {
+    /// Only of hosts in these folders (the user's scope).
+    pub scope: Option<&'a [i64]>,
+    /// Text in the host's name or the parts that changed.
+    pub search: Option<&'a str>,
+    /// The column to sort by, one of `CHANGE_SORTS`; without it the newest come first.
+    pub sort: Option<&'a str>,
+    /// From the end.
+    pub desc: bool,
+}
+
+/// What changes can be sorted by.
+pub const CHANGE_SORTS: &[&str] = &["at", "host", "delta"];
+
+/// One page of the changes, and how many match.
 pub async fn changes(
     conn: &mut PgConnection,
-    folders: Option<&[i64]>,
+    f: &ChangeFilter<'_>,
     limit: i64,
     offset: i64,
 ) -> Result<(Vec<Changed>, i64), StoreError> {
+    let search = crate::status::like(f.search);
     let total = sqlx::query_scalar!(
         r#"SELECT count(*) AS "n!" FROM device_configs c JOIN hosts h ON h.id = c.host_id
-           WHERE c.added IS NOT NULL AND ($1::BIGINT[] IS NULL OR h.folder_id = ANY($1))"#,
-        folders
+           WHERE c.added IS NOT NULL AND ($1::BIGINT[] IS NULL OR h.folder_id = ANY($1))
+             AND ($2::TEXT IS NULL OR h.name ILIKE $2 OR array_to_string(c.sections, ' ') ILIKE $2)"#,
+        f.scope,
+        search
     )
     .fetch_one(&mut *conn)
     .await?;
@@ -319,11 +337,21 @@ pub async fn changes(
                   extract(epoch FROM c.seen_at)::BIGINT AS "seen_at!", c.system, c.lines, c.added, c.removed,
                   c.sections
            FROM device_configs c JOIN hosts h ON h.id = c.host_id
+           CROSS JOIN LATERAL (SELECT CASE $5::TEXT
+                   WHEN 'at' THEN to_char(c.at AT TIME ZONE 'UTC', 'YYYYMMDDHH24MISS')
+                   WHEN 'host' THEN lower(h.name)
+                   WHEN 'delta' THEN lpad((c.added + coalesce(c.removed, 0))::TEXT, 12, '0') END AS key) o
            WHERE c.added IS NOT NULL AND ($1::BIGINT[] IS NULL OR h.folder_id = ANY($1))
-           ORDER BY c.id DESC LIMIT $2 OFFSET $3"#,
-        folders,
+             AND ($2::TEXT IS NULL OR h.name ILIKE $2 OR array_to_string(c.sections, ' ') ILIKE $2)
+           ORDER BY CASE WHEN NOT $6 THEN o.key END NULLS LAST, CASE WHEN $6 THEN o.key END DESC NULLS LAST,
+                    c.id DESC
+           LIMIT $3 OFFSET $4"#,
+        f.scope,
+        search,
         limit,
-        offset
+        offset,
+        f.sort,
+        f.desc
     )
     .fetch_all(&mut *conn)
     .await?;

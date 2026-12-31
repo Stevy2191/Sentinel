@@ -4,11 +4,19 @@ import { PageHeader } from '../app/PageHeader'
 import { EmptyState } from '../feedback/EmptyState'
 import { ErrorState } from '../feedback/ErrorState'
 import { ShownOnce } from '../feedback/ShownOnce'
-import { Button, cx } from '../ui'
+import { withParam } from '../list/address'
+import { SiftedTable } from '../list/SiftedTable'
+import type { Facet } from '../list/sift'
+import { Button, cx, type Column } from '../ui'
 import { WebhookChip } from '../webhooks/WebhookChip'
 import { WebhookEditor } from '../webhooks/WebhookEditor'
 import { WebhookLog } from '../webhooks/WebhookLog'
-import { useWebhooks, type WebhookKey } from '../webhooks/webhooks'
+import { useWebhooks, webhookState, type Webhook, type WebhookKey } from '../webhooks/webhooks'
+
+const FACETS: Facet<Webhook>[] = [
+  { key: 'state', label: 'State', of: (x) => (x.enabled ? (['ok'].includes(webhookState(x).kind) ? { key: 'ok', name: 'OK' } : { key: 'trouble', name: 'Needs a look' }) : { key: 'off', name: 'Off' }) },
+]
+const SEARCH = (x: Webhook) => [x.name, x.server]
 
 /** Other systems that get events as JSON. */
 export function Webhooks() {
@@ -22,9 +30,22 @@ export function Webhooks() {
   // not take its place under someone's hands.
   const id = shown?.id
   useEffect(() => {
-    if (asked === null && id !== undefined) setParams({ webhook: String(id) }, { replace: true })
+    if (asked === null && id !== undefined) setParams(withParam('webhook', String(id)), { replace: true })
   }, [asked, id, setParams])
-  const open = (webhook: string) => void setParams({ webhook }, { flushSync: true })
+  const columns: Column<Webhook>[] = [
+    {
+      key: 'name',
+      header: 'Webhook',
+      sortValue: (x) => x.name,
+      render: (x) => (
+        <button type="button" aria-current={x.id === id || undefined} onClick={() => open(String(x.id))} className={cx('text-left [overflow-wrap:anywhere] hover:underline', x.id === id && 'font-semibold')}>
+          {x.name}
+        </button>
+      ),
+    },
+    { key: 'state', header: 'State', phone: 'mark', sortValue: (x) => webhookState(x).word, render: (x) => <WebhookChip webhook={x} /> },
+  ]
+  const open = (webhook: string) => void setParams(withParam('webhook', webhook), { flushSync: true })
   const add = (
     <Button variant="primary" onClick={() => open('new')}>
       + Webhook
@@ -39,39 +60,14 @@ export function Webhooks() {
         <EmptyState title="No webhooks yet" joke="Nothing on the hook." />
       ) : (
         <div className="grid min-h-0 flex-1 gap-5 lg:grid-cols-[minmax(15rem,1fr)_minmax(0,3fr)]">
-          <div className="min-h-0 overflow-y-auto rounded-lg light-edge bg-surface">
-            <table className="w-full text-sm" aria-label="Webhooks">
-              <thead className="text-left text-xs text-muted">
-                <tr className="border-b border-line">
-                  <th className="px-4 py-2.5 font-medium">Webhook</th>
-                  <th className="px-4 py-2.5 font-medium">State</th>
-                </tr>
-              </thead>
-              <tbody>
-                {adding && (
-                  <tr className="border-b border-line/60 bg-raised font-semibold">
-                    <td colSpan={2} className="px-4 py-2.5">
-                      New webhook
-                    </td>
-                  </tr>
-                )}
-                {webhooks.data?.map((w) => (
-                  <tr key={w.id} className={cx('border-b border-line/60', w.id === id && 'bg-raised font-semibold')}>
-                    <td className="px-4 py-2.5">
-                      <button type="button" aria-current={w.id === id || undefined} onClick={() => open(String(w.id))} className="text-left [overflow-wrap:anywhere] hover:underline">
-                        {w.name}
-                      </button>
-                    </td>
-                    <td className="px-4 py-2.5">
-                      <WebhookChip webhook={w} />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div className="flex min-h-0 flex-col gap-3">
+            {adding && <p className="rounded-lg light-edge bg-raised px-4 py-2.5 text-sm font-semibold">New webhook</p>}
+            <div className="min-h-0 flex-1">
+              <SiftedTable label="Webhooks" columns={columns} rows={webhooks.data ?? []} rowKey={(x) => String(x.id)} current={shown && String(shown.id)} facets={FACETS} search={SEARCH} placeholder="Webhook" loading={webhooks.isPending} />
+            </div>
           </div>
           <div className="min-h-0 space-y-5 overflow-y-auto">
-            {(adding || shown) && <WebhookEditor key={id ?? 'new'} webhook={shown} onKey={setMade} onGone={() => setParams({}, { flushSync: true })} />}
+            {(adding || shown) && <WebhookEditor key={id ?? 'new'} webhook={shown} onKey={setMade} onGone={() => setParams(withParam('webhook', null), { flushSync: true })} />}
             {shown && <WebhookLog key={shown.id} webhook={shown} />}
           </div>
         </div>

@@ -7,11 +7,13 @@ import type { CustomField } from '../fields/custom-fields'
 import { FieldDialog } from '../fields/FieldDialog'
 import { FieldsTab } from '../fields/FieldsTab'
 import { useEveryTagGroup, type TagGroup } from '../inventory/queries'
+import { SiftedTable } from '../list/SiftedTable'
+import type { Facet } from '../list/sift'
 import { groupMatches } from '../tags/choices'
 import { DeleteGroupDialog, GroupDialog, ResetDialog } from '../tags/GroupDialogs'
 import { LabelsCard } from '../tags/LabelsCard'
 import { NeedsALook } from '../tags/NeedsALook'
-import { Button, Tabs } from '../ui'
+import { Button, Tabs, type Column } from '../ui'
 
 const TABS = ['tags', 'fields'] as const
 
@@ -104,73 +106,65 @@ function TagsTab({ onEdit }: { onEdit?: (group: TagGroup) => void }) {
   )
 }
 
+const FACETS: Facet<TagGroup>[] = [
+  { key: 'made', label: 'Made by', of: (g) => (g.built_in ? { key: 'sentinel', name: 'Built-in' } : { key: 'you', name: 'Yours' }) },
+  { key: 'state', label: 'State', of: (g) => (g.hidden ? { key: 'hidden', name: 'Hidden' } : g.to_check > 0 ? { key: 'check', name: 'To check' } : g.unset > 0 ? { key: 'unset', name: 'Some hosts unset' } : { key: 'done', name: 'Filled in' }) },
+]
+
 function Groups({ groups, onEdit }: { groups: TagGroup[]; onEdit?: (group: TagGroup) => void }) {
-  const [query, setQuery] = useState('')
   const own = groups.filter((g) => !g.built_in).length
-  const shown = groups.filter((g) => query.trim() === '' || groupMatches(g, query))
+  const columns: Column<TagGroup>[] = [
+    {
+      key: 'name',
+      header: 'Group',
+      sortValue: (g) => g.name,
+      render: (g) => (
+        <span className="whitespace-nowrap">
+          <span className="font-semibold">{g.name}</span>
+          <br />
+          <Chip kind={g.built_in ? 'plain' : 'own'}>{g.built_in ? 'Built-in' : 'Yours'}</Chip> {g.hidden && <Chip kind="plain">Hidden</Chip>}
+        </span>
+      ),
+    },
+    { key: 'choices', header: 'Choices', sortValue: (g) => g.choices.length, render: (g) => <div className="md:min-w-48">{g.choices.map((c) => c.name).join(' · ') || <span className="text-muted">None yet</span>}</div> },
+    { key: 'filled', header: 'Filled in by', sortValue: (g) => g.filled_by || 'You pick', render: (g) => <div className="md:min-w-40">{g.filled_by || 'You pick'}</div> },
+    { key: 'about', header: 'What it is for', sortValue: (g) => g.description || null, render: (g) => <div className="md:min-w-40">{g.description || <span className="text-muted">—</span>}</div> },
+    {
+      key: 'hosts',
+      header: 'Hosts',
+      sortValue: (g) => g.hosts,
+      render: (g) => (
+        <span className="whitespace-nowrap tabular-nums">
+          {g.hosts.toLocaleString('en-US')} {g.to_check > 0 ? <Chip kind="warn">{g.to_check} to check</Chip> : g.unset > 0 && <Chip kind="plain">{g.unset} unset</Chip>}
+        </span>
+      ),
+    },
+    ...(onEdit
+      ? [
+          {
+            key: 'edit',
+            header: '',
+            align: 'right' as const,
+            render: (g: TagGroup) => (
+              <Button size="sm" aria-label={`Edit ${g.name}`} onClick={() => onEdit(g)}>
+                Edit
+              </Button>
+            ),
+          },
+        ]
+      : []),
+  ]
   return (
-    <section aria-labelledby="tag-groups" className="min-w-0 rounded-lg light-edge bg-surface">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 p-5 pb-3">
+    <section aria-labelledby="tag-groups" className="min-w-0 space-y-3">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <h2 id="tag-groups" className="font-semibold">
           Tag groups
         </h2>
         <p className="text-sm text-muted">
           {groups.length - own} built-in{own > 0 && ` · ${own} yours`}
         </p>
-        <input
-          type="search"
-          aria-label="Search groups or choices"
-          placeholder="Search groups or choices"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          className="ml-auto h-10 w-64 max-md:w-full rounded-md border border-line bg-bg px-3 text-sm placeholder:text-muted/70"
-        />
       </div>
-      <div className="overflow-x-auto border-t border-line">
-        <table className="stack w-full text-sm" aria-label="Tag groups">
-          <thead className="text-left text-xs text-muted">
-            <tr className="border-b border-line">
-              <th className="py-2 pl-5 pr-3 font-medium">Group</th>
-              <th className="px-3 py-2 font-medium">Choices</th>
-              <th className="px-3 py-2 font-medium">Filled in by</th>
-              <th className="px-3 py-2 font-medium">What it is for</th>
-              <th className="px-3 py-2 font-medium">Hosts</th>
-              {onEdit && (
-                <th className="py-2 pr-5">
-                  <span className="sr-only">Change</span>
-                </th>
-              )}
-            </tr>
-          </thead>
-          <tbody>
-            {shown.map((g) => (
-              <tr key={g.id} className="border-b border-line/60 last:border-0">
-                <td className="whitespace-nowrap py-2.5 pl-5 pr-3">
-                  <span className="font-semibold">{g.name}</span>
-                  <br />
-                  <Chip kind={g.built_in ? 'plain' : 'own'}>{g.built_in ? 'Built-in' : 'Yours'}</Chip> {g.hidden && <Chip kind="plain">Hidden</Chip>}
-                </td>
-                <td data-h="Choices" className="min-w-48 px-3 py-2.5">{g.choices.map((c) => c.name).join(' · ') || <span className="text-muted">None yet</span>}</td>
-                <td data-h="Filled in by" className="min-w-40 px-3 py-2.5">{g.filled_by || 'You pick'}</td>
-                <td data-h="What it is for" className="min-w-40 px-3 py-2.5">{g.description || <span className="text-muted">—</span>}</td>
-                <td data-h="Hosts" className="whitespace-nowrap px-3 py-2.5 tabular-nums">
-                  <span>
-                    {g.hosts.toLocaleString('en-US')} {g.to_check > 0 ? <Chip kind="warn">{g.to_check} to check</Chip> : g.unset > 0 && <Chip kind="plain">{g.unset} unset</Chip>}
-                  </span>
-                </td>
-                {onEdit && (
-                  <td className="py-2 pr-5 text-right">
-                    <Button size="sm" aria-label={`Edit ${g.name}`} onClick={() => onEdit(g)}>
-                      Edit
-                    </Button>
-                  </td>
-                )}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {shown.length === 0 && <p className="px-5 py-4 text-sm text-muted">No group or choice matches “{query.trim()}”.</p>}
-      </div>
+      <SiftedTable label="Tag groups" columns={columns} rows={groups} rowKey={(g) => String(g.id)} facets={FACETS} fits={groupMatches} placeholder="Search groups or choices" />
     </section>
   )
 }

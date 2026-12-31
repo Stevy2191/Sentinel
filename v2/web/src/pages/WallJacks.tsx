@@ -9,14 +9,17 @@ import { csvTable } from '../graphs/csv'
 import { save as saveFile } from '../graphs/export'
 import { ImportDialog } from '../jacks/ImportDialog'
 import { JackDialog } from '../jacks/JackDialog'
-import { fitting, useJacks, type Jack } from '../jacks/jacks'
-import { Button, Table, type Column } from '../ui'
+import { useJacks, type Jack } from '../jacks/jacks'
+import { SiftedView } from '../list/SiftedTable'
+import type { Facet } from '../list/sift'
+import { useSifted } from '../list/use-sifted'
+import { Button, type Column } from '../ui'
 
 const LINK = 'font-medium text-brand hover:underline'
 
 const COLUMNS: Column<Jack>[] = [
-  { key: 'room', header: 'Room', sortValue: (j) => j.room.toLowerCase(), render: (j) => <span className="break-words">{j.room || '—'}</span> },
-  { key: 'jack', header: 'Jack', sortValue: (j) => j.jack.toLowerCase(), render: (j) => <span className="break-words">{j.jack || '—'}</span> },
+  { key: 'room', header: 'Room', sortValue: (j) => j.room || null, render: (j) => <span className="break-words">{j.room || '—'}</span> },
+  { key: 'jack', header: 'Jack', sortValue: (j) => j.jack || null, render: (j) => <span className="break-words">{j.jack || '—'}</span> },
   {
     key: 'host',
     header: 'Switch',
@@ -30,6 +33,7 @@ const COLUMNS: Column<Jack>[] = [
   {
     key: 'port',
     header: 'Port',
+    sortValue: (j) => j.port.name,
     render: (j) => (
       <Link to={portPath(j.host.id, j.port.id)} className={LINK}>
         {j.port.name}
@@ -38,21 +42,27 @@ const COLUMNS: Column<Jack>[] = [
   },
 ]
 
+const FACETS: Facet<Jack>[] = [
+  { key: 'switch', label: 'Switch', of: (j) => ({ key: String(j.host.id), name: j.host.name }) },
+  { key: 'room', label: 'Room', none: 'No room', of: (j) => (j.room ? { key: j.room, name: j.room } : null) },
+]
+const SEARCH = (j: Jack) => [j.host.name, j.port.name, j.room, j.jack]
+const NO_JACKS: Jack[] = []
+
 /** Which wall jack is patched to which switch port. */
 export function WallJacks() {
   const me = useMe()
   const all = useJacks()
-  const [text, setText] = useState('')
+  const list = useSifted({ rows: all.data, columns: COLUMNS, facets: FACETS, search: SEARCH })
   const [importing, setImporting] = useState(false)
   const [editing, setEditing] = useState<Jack | null>(null)
   if (all.isError && !all.data) return <ErrorState error={all.error} what="the wall jacks" onRetry={() => void all.refetch()} full />
-  const rows = fitting(all.data ?? [], text)
   const add = canEverywhere(me, 'inventory.edit') && (
     <Button variant="primary" onClick={() => setImporting(true)}>
       Import
     </Button>
   )
-  const csv = () => csvTable([['Switch', 'Port', 'Room', 'Jack'], ...rows.map((j) => [j.host.name, j.port.name, j.room, j.jack])])
+  const csv = () => csvTable([['Switch', 'Port', 'Room', 'Jack'], ...list.matching.map((j) => [j.host.name, j.port.name, j.room, j.jack])])
   const edit: Column<Jack> = {
     key: 'edit',
     header: '',
@@ -70,7 +80,6 @@ export function WallJacks() {
         actions={
           all.data?.length ? (
             <>
-              <input type="search" aria-label="Find a wall jack" placeholder="Room, jack or switch" value={text} onChange={(e) => setText(e.target.value)} className="h-9 w-56 max-md:w-full rounded-md border border-line bg-bg px-3 text-sm" />
               <Button onClick={() => saveFile('wall-jacks.csv', new Blob([csv()], { type: 'text/csv;charset=utf-8' }))}>Export</Button>
               {add}
             </>
@@ -83,7 +92,7 @@ export function WallJacks() {
         </EmptyState>
       ) : (
         <div className="min-h-80 flex-1">
-          <Table label="Wall jacks" columns={can(me, 'inventory.edit') ? [...COLUMNS, edit] : COLUMNS} rows={rows} rowKey={(j) => String(j.port.id)} loading={all.isPending} empty="No wall jack fits." />
+          <SiftedView list={list} facets={FACETS} placeholder="Room, jack or switch" label="Wall jacks" columns={can(me, 'inventory.edit') ? [...COLUMNS, edit] : COLUMNS} rows={all.data ?? NO_JACKS} rowKey={(j) => String(j.port.id)} loading={all.isPending} empty="No wall jack fits." />
         </div>
       )}
       {importing && <ImportDialog onClose={() => setImporting(false)} />}
