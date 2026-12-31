@@ -46,6 +46,11 @@ jobs:
       SENTINEL_TEST_DATABASE_URL: postgres://sentinel:test@127.0.0.1:5432/sentinel?sslmode=disable
       # Database tests fail instead of skipping when the database is missing.
       SENTINEL_TEST_REQUIRE_DB: "1"
+      # Without these the build is so big (14 GB, packed, on 2026-12-31) that saving
+      # or restoring it as a cache fills the runner's disk, and the job dies before
+      # its first test. Panics still name file and line.
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
       - uses: actions/checkout@v4
       - name: Toolchain
@@ -81,7 +86,8 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             v2/target
-          key: v2-${{ runner.os }}-${{ hashFiles('v2/Cargo.lock') }}
+          # "small": the caches from before that change must not be restored.
+          key: v2-small-${{ runner.os }}-${{ hashFiles('v2/Cargo.lock') }}
       # As the packages and Docker do it: the tests of the tools send pings.
       - run: sudo sysctl -w net.ipv4.ping_group_range="0 2147483647"
       - run: cargo fmt --all --check
@@ -98,6 +104,8 @@ jobs:
       - name: A share and S3 storage, for the copies of backups
         run: ./scripts/offsite-servers.sh >> "$GITHUB_ENV"
       - run: cargo test --locked
+      - name: How big the build is
+        run: du -sh target && df -h /
 
   sqlx:
     # The .sqlx/ query cache must match the queries and the migrations.
