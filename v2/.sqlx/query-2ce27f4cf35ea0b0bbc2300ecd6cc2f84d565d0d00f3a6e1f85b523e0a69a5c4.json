@@ -1,0 +1,109 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, host_id, site_id, switch_id, port_id, extract(epoch FROM since)::BIGINT AS \"since!\",\n                  extract(epoch FROM seen)::BIGINT AS \"seen!\", extract(epoch FROM until)::BIGINT AS until, away\n           FROM host_stays WHERE CASE WHEN $1::BIGINT IS NULL THEN until IS NULL ELSE host_id = $1 END\n           ORDER BY host_id, since DESC, id DESC LIMIT CASE WHEN $1::BIGINT IS NULL THEN NULL ELSE 100 END",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "host_stays",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "host_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "host_stays",
+            "name": "host_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "site_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "host_stays",
+            "name": "site_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "switch_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "host_stays",
+            "name": "switch_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "port_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "host_stays",
+            "name": "port_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "since!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "seen!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "until",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "away",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "host_stays",
+            "name": "away"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      true,
+      null,
+      null,
+      null,
+      false
+    ]
+  },
+  "hash": "2ce27f4cf35ea0b0bbc2300ecd6cc2f84d565d0d00f3a6e1f85b523e0a69a5c4"
+}

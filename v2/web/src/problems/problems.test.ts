@@ -27,6 +27,18 @@ describe('problems', () => {
     expect(query('state=closed&sort=severity')).toBe('sort=severity&limit=50&state=closed')
   })
 
+  it('names servers that run at another site by what they do', () => {
+    const p = { service: 'Running at Annex', trigger: '', output: '3 servers of HQ are running at Annex.' }
+    expect(problemTitle(p)).toBe('3 servers of HQ are running at Annex')
+    expect(fullTitle(p, 'app-01')).toBe('3 servers of HQ are running at Annex')
+    expect(fullTitle({ ...p, output: 'app-01 is running at Annex. It belongs to HQ.' }, 'app-01')).toBe('app-01 is running at Annex')
+    // A check that a person called so.
+    expect(fullTitle({ ...p, output: 'HTTP 500' }, 'app-01')).toBe('app-01: Running at Annex')
+    const event = { id: 1, at: '', by: null, text: '', detail: { host: 'db-01', host_id: 2 } }
+    expect(eventTitle({ ...event, kind: 'moved' })).toBe('db-01 moved there too')
+    expect(eventTitle({ ...event, kind: 'moved_back' })).toBe('db-01 is back')
+  })
+
   it('names a problem', () => {
     expect(problemTitle({ service: '', trigger: '' })).toBe('Host is down')
     expect(problemTitle({ service: 'Ping', trigger: '' })).toBe('Ping')

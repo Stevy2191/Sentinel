@@ -71,8 +71,21 @@ type Titled = Pick<Problem, 'service' | 'trigger'> & Partial<Pick<Problem, 'outp
  * words are those of `silence.rs`. */
 export const agentStopped = (p: Titled) => !p.service && !p.trigger && !!p.output?.startsWith('Someone stopped the agent on the host.')
 
+/** "3 servers of HQ are running at Annex": servers that run at another site,
+ * which says more than the names of the host and check that carry it. Null for
+ * any other problem. The rule is that of `moved.rs`. */
+export function movedTitle(p: Titled): string | null {
+  const site = /^Running at (.+)$/s.exec(p.service)?.[1]
+  if (!site || p.trigger) return null
+  const says = ` running at ${site}`
+  const at = p.output?.indexOf(says) ?? -1
+  return at < 0 ? null : (p.output ?? '').slice(0, at + says.length)
+}
+
 /** What is wrong, in a few words; the host is named beside it. */
 export function problemTitle(p: Titled): string {
+  const moved = movedTitle(p)
+  if (moved) return moved
   if (p.trigger) return p.service ? `${p.service}: ${p.trigger}` : p.trigger
   return p.service || (agentStopped(p) ? 'The agent was stopped' : 'Host is down')
 }
@@ -87,6 +100,8 @@ export const usualSort = (f: Record<ProblemFilter, string>): SortState | null =>
 
 /** The same with the host in it, for a page of its own. */
 export function fullTitle(p: Titled, host: string): string {
+  const moved = movedTitle(p)
+  if (moved) return moved
   if (agentStopped(p)) return `The agent on ${host} was stopped`
   return p.trigger || p.service ? `${host}: ${problemTitle(p)}` : `${host} is down`
 }
@@ -211,6 +226,10 @@ export function eventTitle(e: ProblemEvent): string {
       return typeof e.detail.host === 'string' ? `Caused by a problem on ${e.detail.host}` : 'Caused by another problem'
     case 'cause_over':
       return 'What caused it is over'
+    case 'moved':
+      return `${String(e.detail.host)} moved there too`
+    case 'moved_back':
+      return `${String(e.detail.host)} is back`
     case 'ticket':
       if (e.detail.failed && e.detail.again) return e.detail.ticket ? `Ticket ${String(e.detail.ticket)} is not up to date yet` : 'A ticket could not be opened yet'
       if (e.detail.failed) return e.detail.ticket ? `Ticket ${String(e.detail.ticket)} could not be kept up to date` : 'A ticket could not be opened'

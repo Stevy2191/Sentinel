@@ -180,6 +180,15 @@ impl World {
         user: i64,
         p: &Problem,
     ) -> Result<Vec<String>, StoreError> {
+        if p.closed_at.is_none() && crate::moved::headline(&p.service, &p.output).is_some() {
+            let mut names = Vec::new();
+            for m in sentinel_store::moved::members(conn, p.id).await? {
+                if m.until.is_none() && self.sees(conn, user, m.folder_id).await? {
+                    names.push(m.name);
+                }
+            }
+            return Ok(names);
+        }
         if p.closed_at.is_some() || !p.service.is_empty() || !p.trigger.is_empty() {
             return Ok(Vec::new());
         }
@@ -569,6 +578,11 @@ async fn open_ticket(conn: &mut PgConnection, p: &Problem, a: &Ready, step: i32)
 
 /// The hosts a problem cuts off, whoever may see them.
 pub(crate) async fn cut_off_by(conn: &mut PgConnection, p: &Problem) -> Result<Vec<String>, StoreError> {
+    if p.closed_at.is_none() && crate::moved::headline(&p.service, &p.output).is_some() {
+        let all = sentinel_store::moved::members(conn, p.id).await?;
+        let away = all.into_iter().filter(|m| m.until.is_none());
+        return Ok(away.map(|m| m.name).collect());
+    }
     if p.closed_at.is_some() || !p.service.is_empty() || !p.trigger.is_empty() {
         return Ok(Vec::new());
     }

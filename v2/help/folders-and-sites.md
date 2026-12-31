@@ -55,6 +55,7 @@ inherited value** in the same place to let it inherit again.
 | Old SSH encryption | `ssh.old_encryption` | Not allowed; see [old switches](ssh-sign-in.md) |
 | Configuration backup | `config.backup` | On; see [Config backup](config-backup.md) |
 | Configuration system | `config.system` | Found over SNMP |
+| Tell when it runs at another site | `site.tell_moved` | Servers only; see [When a server runs at another site](running-at-another-site.md) |
 
 ### Tags
 

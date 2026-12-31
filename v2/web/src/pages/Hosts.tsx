@@ -12,6 +12,7 @@ import { BulkEditDialog } from '../inventory/BulkEditDialog'
 import { useHiddenColumns } from '../list/columns'
 import { Chips } from '../list/Chips'
 import { ColumnBoxes, DataTable, ListSort, type DataColumn } from '../list/DataTable'
+import { AWAY } from '../host/whereabouts'
 import { FilterBar, SearchFilter, SelectFilter, SiteFilter } from '../list/Filters'
 import { HostFilterPanel } from '../list/HostTools'
 import { listQuery, useListState, writeList } from '../list/list-state'
@@ -27,10 +28,11 @@ import type { HostStatus, PageOf } from '../status/types'
 import { sourceOf } from '../tags/host-tags'
 import { Time } from '../time/Time'
 import { Button, Popover, buttonClass, useNarrow, useToast } from '../ui'
+import { Chip } from '../ui/Chip'
 
 /** The most hosts one bulk edit takes. */
 const MAX_BULK = 1_000
-const FILTERS = ['q', 'state', 'kind', 'folder_id', 'tag', 'group'] as const
+const FILTERS = ['q', 'state', 'kind', 'folder_id', 'tag', 'away', 'group'] as const
 const SORTS = ['state', 'name', 'kind', 'address', 'site', 'since']
 const GROUPS = [
   { value: 'kind', label: 'kind' },
@@ -78,6 +80,11 @@ const COLUMNS: DataColumn<HostStatus>[] = [
             {h.name}
           </Link>
         </HoverGraph>
+        {h.runs_at && (
+          <span className="ml-2">
+            <Chip kind="warn">Running at {h.runs_at.name}</Chip>
+          </span>
+        )}
         {h.is_sentinel && (
           <span className="ml-2 text-xs text-muted" title="Sentinel watches its own health here">
             This Sentinel server
@@ -241,10 +248,11 @@ export function Hosts() {
         )}
       </HostsTabs>
       {narrow && (
-        <FilterBar label="Filter the hosts" on={[state.filters.state, state.filters.kind, state.filters.folder_id, state.filters.tag].filter(Boolean).length} search={search}>
+        <FilterBar label="Filter the hosts" on={[state.filters.state, state.filters.kind, state.filters.folder_id, state.filters.tag, state.filters.away].filter(Boolean).length} search={search}>
           <SelectFilter label="State" value={state.filters.state} onChange={(v) => setFilters({ state: v })} options={STATES} />
           <SelectFilter label="Kind" value={state.filters.kind} onChange={(v) => setFilters({ kind: v })} options={kinds.map((k) => ({ value: k.name, label: k.name }))} />
           <SiteFilter value={state.filters.folder_id} onChange={(v) => setFilters({ folder_id: v })} />
+          <SelectFilter label="Running at" none="any site" value={state.filters.away} onChange={(v) => setFilters({ away: v })} options={AWAY} />
           <TagFilter value={state.filters.tag} onChange={(v) => setFilters({ tag: v })} />
           {groupBy}
           {view}

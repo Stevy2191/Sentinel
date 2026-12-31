@@ -29,6 +29,9 @@ pub struct Page<'a> {
     /// `Some(false)` leaves out outside services (services: their checks),
     /// `Some(true)` everything else.
     pub outside: Option<bool>,
+    /// Only hosts that run at another site than their own, or none of those
+    /// (hosts).
+    pub away: Option<bool>,
     /// Keep rows that belong together next to each other.
     pub group: Option<Group>,
     /// Descending.
@@ -183,6 +186,10 @@ pub struct HostStatus {
     pub unknown: i64,
     /// Not checked yet.
     pub pending: i64,
+    /// The site it runs at, when that is not its own.
+    pub runs_at_id: Option<i64>,
+    /// That site's name.
+    pub runs_at: Option<String>,
     /// It is the Sentinel server itself.
     pub is_sentinel: bool,
     /// It is an outside service.
@@ -302,7 +309,7 @@ pub async fn hosts(
     let sql = format!(
         "WITH {PLACES}, rows AS (
             SELECT h.id, h.name, h.check_mode = 'self' AS is_sentinel, {OUTSIDE} AS outside, h.alerts, h.address AS inet, host(h.address) AS address, h.dns_name, h.folder_id,
-                   p.site_id, p.site, coalesce(k.kind, '') AS kind,
+                   p.site_id, p.site, af.id AS runs_at_id, af.name AS runs_at, coalesce(k.kind, '') AS kind,
                    CASE WHEN h.state <> 'enabled' THEN h.state
                         WHEN h.check_mode = 'none' THEN 'none'
                         ELSE lower(coalesce(cs.state, 'PENDING')) END AS state,
@@ -312,6 +319,7 @@ pub async fn hosts(
                    cs.last_check, coalesce(cs.output, h.state_note) AS output
             FROM hosts h
             JOIN places p ON p.id = h.folder_id
+            LEFT JOIN hosts_away aw ON aw.host_id = h.id LEFT JOIN folders af ON af.id = aw.site_id
             LEFT JOIN unnest($10::bigint[], $11::text[]) k(id, kind) ON k.id = h.id
             LEFT JOIN check_status cs ON cs.host_id = h.id AND cs.service = ''
             WHERE ($1::bigint[] IS NULL OR h.folder_id = ANY($1))
@@ -327,6 +335,7 @@ pub async fn hosts(
               AND ($8::bigint IS NULL OR h.id = $8)
               AND ($9::boolean IS NULL OR {OUTSIDE} = $9)
               AND ($12::text IS NULL OR lower(k.kind) = lower($12))
+              AND ($13::boolean IS NULL OR (aw.host_id IS NOT NULL) = $13)
         ), counted AS (
             SELECT rows.*, c.*,
                    CASE state WHEN 'down' THEN 0 WHEN 'unreachable' THEN 1 WHEN 'paused' THEN 8
@@ -349,7 +358,7 @@ pub async fn hosts(
         SELECT id, name, address, dns_name, folder_id, site_id, site, kind, state, soft,
                to_char(to_timestamp(since_s) AT TIME ZONE 'UTC', {TIME}) AS since,
                to_char(last_check AT TIME ZONE 'UTC', {TIME}) AS last_check, output,
-               services, critical, warning, unknown, pending, is_sentinel, outside,
+               services, critical, warning, unknown, pending, runs_at_id, runs_at, is_sentinel, outside,
                downtime_at(id, '', now()) IS NOT NULL AS in_downtime, alerts,
                ARRAY(SELECT l.key || ':' || l.value FROM host_labels l
                      WHERE l.host_id = counted.id ORDER BY l.key) AS labels,
@@ -369,6 +378,7 @@ pub async fn hosts(
         .bind(page.kinds.map(|k| &k.hosts))
         .bind(page.kinds.map(|k| &k.names))
         .bind(page.kind)
+        .bind(page.away)
         .fetch_all(&mut *conn)
         .await?;
     let total = rows.first().map_or(0, |r| r.total);

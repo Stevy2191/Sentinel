@@ -39,6 +39,7 @@ pub mod markdown;
 pub mod media;
 pub mod mibs;
 pub mod microsoft;
+pub mod moved;
 pub mod nagios;
 pub mod near;
 pub mod on_call;

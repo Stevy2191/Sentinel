@@ -104,6 +104,8 @@ export interface MapDevice {
   access_points: number
   servers: number
   hypervisors: number
+  /** The site it runs at, when that is another than its own. */
+  runs_at: string | null
 }
 
 export interface MapEnd {

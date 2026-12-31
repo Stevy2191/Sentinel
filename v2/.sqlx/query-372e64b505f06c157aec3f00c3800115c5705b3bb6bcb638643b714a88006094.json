@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO moved_groups (home_id, site_id, service_id) VALUES ($1, $2, $3)\n         ON CONFLICT (home_id, site_id) DO UPDATE SET service_id = EXCLUDED.service_id",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "372e64b505f06c157aec3f00c3800115c5705b3bb6bcb638643b714a88006094"
+}

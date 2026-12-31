@@ -1,0 +1,95 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT h.id AS host_id, h.name, h.folder_id, s.site_id AS \"site_id!\", s.switch_id, s.port_id,\n                  extract(epoch FROM s.since)::BIGINT AS \"since!\"\n           FROM hosts h CROSS JOIN LATERAL (\n               SELECT a.* FROM host_stays a WHERE a.host_id = h.id AND a.away\n                 AND (a.until IS NULL\n                      OR (EXISTS (SELECT 1 FROM host_stays n WHERE n.host_id = h.id AND n.until IS NULL AND NOT n.away\n                                    AND n.since > to_timestamp($1::BIGINT) - INTERVAL '1 hour')\n                          AND (SELECT count(*) FROM host_stays n WHERE n.host_id = h.id\n                                 AND n.until > to_timestamp($1::BIGINT) - INTERVAL '1 day') > 4))\n               ORDER BY a.since DESC LIMIT 1) s\n           WHERE h.state = 'enabled' AND h.alerts\n           ORDER BY s.since, lower(h.name), h.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "host_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "hosts",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "hosts",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "folder_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "hosts",
+            "name": "folder_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "site_id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "host_stays",
+            "name": "site_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "switch_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "host_stays",
+            "name": "switch_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "port_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "host_stays",
+            "name": "port_id"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "since!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      null
+    ]
+  },
+  "hash": "e5ea6564a08d9396ef7d90388f563ebba5631a98d2b6c7c33f9f4363d8bc9ff9"
+}

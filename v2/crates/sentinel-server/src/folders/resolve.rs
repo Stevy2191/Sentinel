@@ -212,6 +212,11 @@ pub static INHERITED: &[InheritedDef] = &[
         kind: ValueKind::PortRoles,
         default: || json!(["uplink", "network_link", "wan"]),
     },
+    InheritedDef {
+        key: crate::moved::TELL,
+        kind: ValueKind::Choice(&crate::moved::WHOM),
+        default: || json!("servers"),
+    },
 ];
 
 impl InheritedDef {

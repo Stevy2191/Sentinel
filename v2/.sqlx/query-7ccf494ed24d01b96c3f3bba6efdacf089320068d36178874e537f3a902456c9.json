@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT h.folder_id FROM table_reads r JOIN hosts h ON h.id = r.host_id\n         WHERE r.kind = 'mac' AND r.at >= to_timestamp($1::BIGINT)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "folder_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "hosts",
+            "name": "folder_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "7ccf494ed24d01b96c3f3bba6efdacf089320068d36178874e537f3a902456c9"
+}

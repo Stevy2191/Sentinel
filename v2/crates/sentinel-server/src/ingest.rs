@@ -28,10 +28,12 @@ use sentinel_state::state::Kind as StateKind;
 use sentinel_state::{Config, Event, HostState, Input, ServiceState, Severity, StateType, Status, step};
 use sentinel_store::device_values::DEVICE;
 use sentinel_store::metrics::{self, Kind, SeriesKey};
+use sentinel_store::moved::{self, Away};
 use sentinel_store::problems::{self, ProblemKey, StatusRow};
 use sentinel_store::{Store, StoreError, hosts, redundancy, services, telling};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+use serde_json::json;
 use sqlx::PgConnection;
 use tokio::sync::{mpsc, oneshot};
 use utoipa::ToSchema;
@@ -355,6 +357,27 @@ pub struct GroupResult<'a> {
     pub members: &'a [(redundancy::Thing, &'a str)],
 }
 
+/// Which servers of one site run at another ([`crate::moved`]).
+#[derive(Debug)]
+pub struct MovedResult<'a> {
+    /// The host of the check.
+    pub host_id: i64,
+    /// Its name.
+    pub service: &'a str,
+    /// The site they belong to.
+    pub home: i64,
+    /// The site they run at.
+    pub site: i64,
+    /// What that is called.
+    pub site_name: &'a str,
+    /// In words.
+    pub output: String,
+    /// Those that are away; none when all are back.
+    pub members: &'a [Away],
+    /// Now (seconds).
+    pub at: i64,
+}
+
 /// Why a result was not judged.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Skipped {
@@ -543,6 +566,68 @@ impl Judge {
             _ => return Ok(Err(Skipped::Mismatch)),
         };
         Ok(Ok(events))
+    }
+
+    /// An inherited setting of a host that is a word.
+    pub(crate) async fn word(
+        &mut self,
+        conn: &mut PgConnection,
+        host: i64,
+        key: &str,
+    ) -> Result<Option<String>, StoreError> {
+        let value = self.evaluator(conn).await?.value(host, key);
+        Ok(value.and_then(|v| v.as_str().map(str::to_owned)))
+    }
+
+    /// Judges which servers run at another site, and keeps them with the
+    /// problem. They were looked at twice already, so it opens at once.
+    pub async fn moved(&mut self, store: &Store, r: &MovedResult<'_>) -> Result<(), StoreError> {
+        let mut tx = store.pool().begin().await?;
+        let key = ProblemKey {
+            host_id: r.host_id,
+            service: r.service,
+            trigger: "",
+        };
+        let before = problems::open_for(&mut tx, &key).await?;
+        if let Some(p) = &before {
+            let away: Vec<i64> = r.members.iter().map(|m| m.host_id).collect();
+            for (id, name, back) in moved::leave(&mut tx, p.id, &away, r.at).await? {
+                if back {
+                    let detail = json!({"host_id": id, "host": name});
+                    problems::add_event(&mut tx, p.id, "moved_back", None, "", &detail).await?;
+                }
+            }
+        }
+        if services::enabled(&mut tx, r.host_id, r.service).await? {
+            let mut cfg = self
+                .config(&mut tx, r.host_id, r.service, Some(crate::moved::KIND))
+                .await?;
+            cfg.max_attempts = 1;
+            cfg.severity.critical = Severity::High;
+            let state = if r.members.is_empty() {
+                ServiceState::Ok
+            } else {
+                ServiceState::Critical
+            };
+            let input = Input::new(ts(r.at), state, r.output.clone());
+            judge(&mut tx, &cfg, r.host_id, r.service, input).await?;
+        }
+        if let Some(p) = problems::open_for(&mut tx, &key).await? {
+            if !r.members.is_empty() && p.output != r.output {
+                problems::update(&mut tx, &key, &p.severity, &r.output, r.at, p.announced, p.held).await?;
+            }
+            let new = moved::begin(&mut tx, p.id, r.home, r.site).await?;
+            for a in r.members {
+                // Those of the first look are what the problem is about.
+                if moved::join(&mut tx, p.id, a).await? && !new {
+                    let detail = json!({"host_id": a.host_id, "host": a.name, "site": r.site_name});
+                    problems::add_event(&mut tx, p.id, "moved", None, "", &detail).await?;
+                }
+            }
+        }
+        telling::settle(&mut tx, Some(r.host_id), r.at).await?;
+        tx.commit().await?;
+        Ok(())
     }
 
     /// Judges a redundancy group, and keeps its state with it.

@@ -3,7 +3,7 @@ import { around, boxLook, cut, cutName, find, inOrder, lineLook, odd, openWhich,
 import { atLeast, fitted, pinched, zoomed } from './use-zoom'
 
 const NOW = 1_800_000_000
-const device = (id: number, more: Partial<MapDevice> = {}): MapDevice => ({ id, name: `sw-${id}`, label: null, kind: 'switch', site_id: 1, vlan: null, address: `10.20.0.${id}`, state: 'up', since: NOW - 840, health: 'ok', stations: 0, access_points: 0, servers: 0, hypervisors: 0, ...more })
+const device = (id: number, more: Partial<MapDevice> = {}): MapDevice => ({ id, name: `sw-${id}`, label: null, kind: 'switch', site_id: 1, vlan: null, address: `10.20.0.${id}`, state: 'up', since: NOW - 840, health: 'ok', stations: 0, access_points: 0, servers: 0, hypervisors: 0, runs_at: null, ...more })
 const link = (id: number, a: number | null, b: number | null, more: Partial<MapLink> = {}): MapLink => ({
   id,
   a: { host_id: a, port_id: null, port: null, description: null, up: null },

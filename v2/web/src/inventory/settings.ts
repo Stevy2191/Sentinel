@@ -75,6 +75,7 @@ export const SETTINGS: SettingDef[] = [
   { key: 'levels.port_used', name: 'Port traffic', about: '', kind: 'levels', unit: '%', side: 'high', moves: true },
   { key: 'levels.port_errors', name: 'Port errors', about: '', kind: 'levels', unit: 'per second', side: 'high' },
   { key: 'levels.port_discards', name: 'Port discards', about: '', kind: 'levels', unit: 'per second', side: 'high' },
+  { key: 'site.tell_moved', name: 'Tell when it runs at another site', about: 'Whether somebody is told when a host is seen at another site than its own.', kind: 'choice', options: { servers: 'Servers only', all: 'Every host', none: 'No' } },
   { key: 'ports.watch', name: 'Ports that are watched', about: 'Ports for one of these get a check by themselves.', kind: 'port_roles' },
 ]
 

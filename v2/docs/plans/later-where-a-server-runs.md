@@ -1,6 +1,7 @@
 # Later: where a server runs
 
-**A plan, nothing is built.** Written 2026-12-31. Page designs, not approved yet:
+**W2 to W6 are built** (see [the developer notes](../dev/where-a-host-runs.md)); W1 and W7 are open. Written and
+approved 2026-12-31, with these page designs:
 [a server's page](../mockups/later/runs-at-host.png), [the problem](../mockups/later/runs-at-problem.png),
 [the Hosts list](../mockups/later/runs-at-list.png).
 
@@ -13,8 +14,8 @@ site carries the load, or that a server never went back.
 
 ## What people see
 
-- **A mark, "Running at Recovery site"**, beside the name of the host, in the Hosts list, in
-  Find a device and on the map. Always the name of the site, in no case "DR": which site is the
+- **A mark, "Running at Recovery site"**, beside the name of the host, in the Hosts list and
+  in the details on the map. (Find a device shows the switch it is on anyway.) Always the name of the site, in no case "DR": which site is the
   spare one is nobody's business but theirs.
 - **A card, "Where it runs"**, on the host's page: where now and since when, where usually, on which
   switch and port it is seen, and the moves before.
@@ -38,8 +39,8 @@ There is nothing to set up.
 | The same, but the switches of one site cannot be read | See "When Sentinel cannot tell" |
 | Servers that move between sites every day | **Tell when it runs at another site** is turned off for the folder or the host. The mark stays |
 
-The setting is one of the inherited ones (Thresholds and settings), on for hosts whose category is
-Servers and off for all others. Laptops, phones and printers move all the time.
+The setting is one of the inherited ones (Thresholds and settings). It is **Servers only** at first (hosts whose category
+is Servers), or **Every host**, or **No**. Laptops, phones and printers move all the time.
 
 ## How Sentinel knows
 
@@ -90,7 +91,8 @@ certain that it changed. The same care here. A server has moved only when **all*
 - **It was seen at its own site before.** A host in the wrong folder never moved. It is shown
   once, quietly: "Always seen at Annex. Move it to that folder?"
 - **Two full readings in a row**, at least five minutes apart, have it at the same other site.
-- **It is on a port there**, not only on one that leads on to more switches.
+- **It is on a port there**, not only on one that leads on to more switches. A port with many stations counts when no
+  switch is known on it: that is how the port of a hypervisor looks.
 - **Its own site no longer has it** on a port in tables read after the move, or the switches there do not answer.
   A test failover makes a second copy in a closed network while the real server runs on: that is no move.
 - **It answers.** A server that is down is not running anywhere; it is just down.
@@ -138,16 +140,16 @@ the site that fails, it has to fail over too, and `sentinel_place` follows it.
 
 ## Tasks
 
-One pull request each. Migrations 0270 to 0279.
+W2 to W6 are one pull request, as the mark must not come without W3. Migrations 0270 to 0279; 0270 is used.
 
 | ID | Task | Needs | Size | Status |
 | --- | --- | --- | --- | --- |
 | W1 | Try it on real switches: record the tables of both sites before, during and after one real move (scrubbed), and note whether the MAC address stays. Without a chance for that, simulated devices only, and Help says that it was not tried | none | S | todo |
-| W2 | Where a host runs: the rules above as a module without a database, a table of stays that outlives the 30 days of `mac_stays`, looked at after each reading. Tests: a move and back, a new MAC address, a test copy, an unreadable switch, a wrong folder, a table that points elsewhere for one reading, one site only | none | M | todo |
-| W3 | Away and cut off: `host_cut_off`, `site_cut_off` and `root_problem` follow the server | W2 | M | todo |
-| W4 | Pages: mark, card, filter, the quiet hint about a wrong folder; "Where it runs" in the API and for AI assistants | W2 | M | todo |
-| W5 | The problem for each pair of sites, its page, the setting, message texts | W2, W3 | M | todo |
-| W6 | Help article "When a server runs at another site", developer notes, demo data, browser tests | W4, W5 | S | todo |
+| W2 | Where a host runs: the rules above as a module without a database, a table of stays that outlives the 30 days of `mac_stays`, looked at after each reading. Tests: a move and back, a new MAC address, a test copy, an unreadable switch, a wrong folder, a table that points elsewhere for one reading, one site only | none | M | done |
+| W3 | Away and cut off: `host_cut_off`, `site_cut_off` and `root_problem` follow the server | W2 | M | done |
+| W4 | Pages: mark, card, filter, the quiet hint about a wrong folder; "Where it runs" in the API and for AI assistants | W2 | M | done |
+| W5 | The problem for each pair of sites, its page, the setting, message texts | W2, W3 | M | done |
+| W6 | Help article "When a server runs at another site", developer notes, demo data, browser tests | W4, W5 | S | done |
 | W7 | The hypervisor as the better source | phase 5 G4, W2 | S | todo |
 
 W2 to W6 need nothing from phase 5. **Done when** three simulated servers move from one site to another and back: one

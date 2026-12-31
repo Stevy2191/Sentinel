@@ -2,7 +2,7 @@
 // shows them. Keep in step with crates/sentinel-server/src/probes.rs and
 // push.rs, which decide what is valid; defaults here are only shown.
 
-export type Kind = 'icmp' | 'tcp' | 'http' | 'tls' | 'dns' | 'domain' | 'push' | 'snmp' | 'date' | 'group' | 'latency' | 'vendor' | 'config' | 'agent' | 'media' | 'self'
+export type Kind = 'icmp' | 'tcp' | 'http' | 'tls' | 'dns' | 'domain' | 'push' | 'snmp' | 'date' | 'group' | 'moved' | 'latency' | 'vendor' | 'config' | 'agent' | 'media' | 'self'
 
 export interface FieldDef {
   key: string
@@ -237,6 +237,9 @@ const DATE: KindDef = { kind: 'date', name: 'Reminder', about: 'How long until a
 /** How a redundancy group is; it is changed on the page of its site. */
 const GROUP: KindDef = { kind: 'group', name: 'Redundancy', about: 'Is everything that backs each other up still there?', article: 'redundancy', fields: [] }
 
+/** That servers of one site run at another. */
+const MOVED: KindDef = { kind: 'moved', name: 'Runs elsewhere', about: 'Do servers of this site run at another one?', article: 'running-at-another-site', fields: [] }
+
 /** About the copies of a device's configuration. */
 const CONFIG: KindDef = { kind: 'config', name: 'Configuration', about: 'Sentinel looks at this each time it copies the configuration.', article: 'config-backup', fields: [] }
 
@@ -274,15 +277,15 @@ export const isLog = (s: Kinded) => s.kind === 'agent' && s.params.part === 'log
 export const isJob = (s: Kinded) => s.kind === 'agent' && s.params.part === 'job'
 
 /** Sentinel adds these itself, so nobody edits or deletes them. */
-export const isAutomatic = (s: Kinded) => ['date', 'group', 'config'].includes(s.kind) || reports(s)
+export const isAutomatic = (s: Kinded) => ['date', 'group', 'moved', 'config'].includes(s.kind) || reports(s)
 
 /** What it usually is, for a check that says which way traffic goes. */
 export const usualOf = (s: Kinded) => (s.kind === 'snmp' && typeof s.params.usual === 'string' ? s.params.usual : null)
 
 /** Whether it has numbers to draw. */
-export const isMeasured = (s: Kinded) => !['self', 'group', 'config', 'vendor'].includes(s.kind) && !reports(s) && !isJob(s) && usualOf(s) === null
+export const isMeasured = (s: Kinded) => !['self', 'group', 'moved', 'config', 'vendor'].includes(s.kind) && !reports(s) && !isJob(s) && usualOf(s) === null
 
-export const kindDef = (kind: string, params: Record<string, unknown> = {}) => (isValue(kind, params) ? SNMP_VALUE : kind === 'self' ? SELF : kind === 'snmp' ? SNMP : kind === 'date' ? DATE : kind === 'group' ? GROUP : kind === 'config' ? CONFIG : kind === 'agent' ? (reports({ kind, params }) ? REPORTS : isFile({ kind, params }) ? FILE : isJob({ kind, params }) ? JOB : isProgram({ kind, params }) ? PROGRAM : isLog({ kind, params }) ? LOG : AGENT) : kind === 'media' ? (params.part === 'answers' ? MEDIA_ANSWERS : MEDIA) : KINDS.find((k) => k.kind === kind))
+export const kindDef = (kind: string, params: Record<string, unknown> = {}) => (isValue(kind, params) ? SNMP_VALUE : kind === 'self' ? SELF : kind === 'snmp' ? SNMP : kind === 'date' ? DATE : kind === 'group' ? GROUP : kind === 'moved' ? MOVED : kind === 'config' ? CONFIG : kind === 'agent' ? (reports({ kind, params }) ? REPORTS : isFile({ kind, params }) ? FILE : isJob({ kind, params }) ? JOB : isProgram({ kind, params }) ? PROGRAM : isLog({ kind, params }) ? LOG : AGENT) : kind === 'media' ? (params.part === 'answers' ? MEDIA_ANSWERS : MEDIA) : KINDS.find((k) => k.kind === kind))
 
 /** Typed values; switches are "true" or "false". Empty takes the default. */
 export type ParamDraft = Record<string, string>

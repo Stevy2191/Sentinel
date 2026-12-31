@@ -347,6 +347,8 @@ pub struct MapDevice {
     pub kind: String,
     /// Its site.
     pub site_id: Option<i64>,
+    /// The site it runs at, when that is not its own.
+    pub runs_at: Option<String>,
     /// The VLAN that its address is in, when the map is grouped by VLAN.
     pub vlan: Option<i64>,
     /// Its address.
@@ -1235,6 +1237,7 @@ fn devices(
                 }
                 .to_owned(),
                 site_id: h.site_id,
+                runs_at: h.runs_at.clone(),
                 vlan: world.vlans.get(&d.id).copied(),
                 address: h.address.clone(),
                 state: h.state.clone(),

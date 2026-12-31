@@ -52,6 +52,9 @@ pub enum ServiceKind {
     /// How a redundancy group is ([`crate::redundancy`]), which adds and
     /// removes it; cannot be added by hand.
     Group,
+    /// Which servers of one site run at another ([`crate::moved`]), which
+    /// adds and removes it; cannot be added by hand.
+    Moved,
     /// Pings all through the minute, for the Latency page
     /// ([`crate::probes::LatencyParams`]).
     Latency,
@@ -87,6 +90,7 @@ impl ServiceKind {
             Self::Snmp => "snmp",
             Self::Date => "date",
             Self::Group => "group",
+            Self::Moved => "moved",
             Self::Latency => "latency",
             Self::Vendor => "vendor",
             Self::Config => "config",
@@ -249,6 +253,11 @@ pub enum ServiceError {
     /// It is that of a redundancy group.
     #[error("This check belongs to a redundancy group. Change or delete the group on the page of its site.")]
     FromGroup,
+    /// It tells of servers that run at another site.
+    #[error(
+        "Sentinel adds this check while servers run at another site. To hear nothing of it, change \"Tell when it runs at another site\" under Thresholds and settings."
+    )]
+    FromMoved,
     /// It is about the copies of a configuration.
     #[error("Sentinel adds this check by itself. Pause it, or turn configuration backup off for this host.")]
     FromConfig,
@@ -334,7 +343,7 @@ fn check_name(name: &str, errors: &mut ParamErrors) -> String {
 fn check_settings(kind: ServiceKind, params: &Value, errors: &mut ParamErrors) {
     if matches!(
         kind,
-        ServiceKind::SelfCheck | ServiceKind::Group | ServiceKind::Config
+        ServiceKind::SelfCheck | ServiceKind::Group | ServiceKind::Moved | ServiceKind::Config
     ) || silence::is(kind.as_str(), params)
     {
         // Only which part or group it is: `update` refuses to change it.
@@ -713,6 +722,7 @@ impl Services {
         let by_itself = match input.kind {
             ServiceKind::SelfCheck => Some("Sentinel adds these checks to its own host by itself."),
             ServiceKind::Group => Some("Add a redundancy group to the site; Sentinel adds the check."),
+            ServiceKind::Moved => Some("Sentinel adds this check while servers run at another site."),
             ServiceKind::Config => {
                 Some("Sentinel adds these checks to devices whose configuration it copies.")
             }
@@ -954,6 +964,7 @@ impl Services {
                 ServiceKind::SelfCheck
                     | ServiceKind::Date
                     | ServiceKind::Group
+                    | ServiceKind::Moved
                     | ServiceKind::Config
                     | ServiceKind::Agent
                     | ServiceKind::Media
@@ -1045,6 +1056,9 @@ impl Services {
         }
         if kind == ServiceKind::Group {
             return Err(ServiceError::FromGroup);
+        }
+        if kind == ServiceKind::Moved {
+            return Err(ServiceError::FromMoved);
         }
         let mut errors = ParamErrors::new();
         let name = check_name(&input.name, &mut errors);
@@ -1233,6 +1247,9 @@ impl Services {
         }
         if s.kind == ServiceKind::Group.as_str() {
             return Err(ServiceError::FromGroup);
+        }
+        if s.kind == ServiceKind::Moved.as_str() {
+            return Err(ServiceError::FromMoved);
         }
         if s.kind == ServiceKind::Config.as_str() {
             return Err(ServiceError::FromConfig);

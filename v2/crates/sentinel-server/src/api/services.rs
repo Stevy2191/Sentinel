@@ -38,6 +38,7 @@ pub(super) fn service_error(e: ServiceError) -> ApiError {
         ServiceError::NameTaken
         | ServiceError::FromField
         | ServiceError::FromGroup
+        | ServiceError::FromMoved
         | ServiceError::FromConfig
         | ServiceError::FromAgent
         | ServiceError::Needed => ApiError::Conflict(e.to_string()),

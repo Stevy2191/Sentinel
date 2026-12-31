@@ -46,6 +46,8 @@ pub const HISTORY: &[&str] = &[
     "breached_passwords",
     "check_status",
     "delivery_attempts",
+    "moved_hosts",
+    "moved_problems",
     "notifications",
     "problem_events",
     "problems",

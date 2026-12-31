@@ -1,5 +1,5 @@
 import { Link } from 'react-router'
-import { agentStopped, problemTitle } from '../problems/problems'
+import { agentStopped, movedTitle, problemTitle } from '../problems/problems'
 import { Lasted } from '../time/Lasted'
 import { Time } from '../time/Time'
 import { latestEvents, type PastProblem } from './host'
@@ -47,4 +47,4 @@ export function LatestEvents({ problems }: { problems: PastProblem[] | undefined
   )
 }
 
-const over = (p: PastProblem) => (p.service || p.trigger ? `${problemTitle(p)} is fine again` : agentStopped(p) ? 'The agent reports again' : 'Host is up again')
+const over = (p: PastProblem) => (movedTitle(p) ? 'The servers that moved are back' : p.service || p.trigger ? `${problemTitle(p)} is fine again` : agentStopped(p) ? 'The agent reports again' : 'Host is up again')

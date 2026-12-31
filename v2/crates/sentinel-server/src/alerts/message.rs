@@ -12,6 +12,7 @@ use serde::Serialize;
 use utoipa::ToSchema;
 
 use crate::agents::silence::STOPPED;
+use crate::moved;
 
 /// Why a message is sent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -130,7 +131,10 @@ pub const MACROS: &[Macro] = &[
     m("EVENT.SEVERITY", "Its severity"),
     m("EVENT.STARTED", "When it began, in the reader's time zone"),
     m("EVENT.DURATION", "How long it has lasted"),
-    m("EVENT.AFFECTED", "The other hosts it cuts off; empty when none"),
+    m(
+        "EVENT.AFFECTED",
+        "The other hosts it cuts off, or the servers that moved; empty when none",
+    ),
     m(
         "EVENT.CLOSE.NOTE",
         "Why it closed, when someone or something closed it",
@@ -227,7 +231,9 @@ pub fn title(p: &Problem) -> String {
     } else {
         &p.trigger
     };
-    if what.is_empty() && p.output.starts_with(STOPPED) {
+    if let Some(says) = moved::headline(&p.service, &p.output) {
+        line(says, 200)
+    } else if what.is_empty() && p.output.starts_with(STOPPED) {
         // The server itself may well run.
         format!("The agent on {} was stopped", line(&p.host, 100))
     } else if what.is_empty() {
@@ -246,9 +252,11 @@ pub fn page(p: &Problem, url: Option<&str>) -> Option<String> {
 }
 
 /// `3 other hosts cannot be reached because of it: ap-01, ap-02 and ap-03.`
-fn affected(hosts: &[String]) -> String {
+/// Of servers that moved it is which ones.
+fn affected(hosts: &[String], moved: bool) -> String {
     let mut out = match hosts.len() {
         0 => return String::new(),
+        _ if moved => "Running there: ".to_owned(),
         1 => "1 other host cannot be reached because of it: ".to_owned(),
         n => format!("{n} other hosts cannot be reached because of it: "),
     };
@@ -271,7 +279,8 @@ pub fn values(p: &Problem, event: Event<'_>, f: &Frame<'_>) -> BTreeMap<&'static
         Event::StillOpen(s) | Event::Resolved(s) => ("", s),
         Event::Opened | Event::Worse => ("", f.now - p.opened_at),
     };
-    let affected = affected(f.cut_off);
+    let moved = moved::headline(&p.service, &p.output).is_some();
+    let affected = affected(f.cut_off, moved);
     let mut why = format!(
         "Sent by {} because of the alert action \"{}\".",
         line(f.server, 64),
@@ -511,14 +520,15 @@ mod tests {
     fn names_the_hosts_cut_off() {
         let names = |n: usize| (1..=n).map(|n| format!("sw-{n}")).collect::<Vec<_>>();
         let says = "other hosts cannot be reached because of it: sw-1";
-        assert_eq!(affected(&[]), "");
+        assert_eq!(affected(&[], false), "");
         assert_eq!(
-            affected(&names(1)),
+            affected(&names(1), false),
             "1 other host cannot be reached because of it: sw-1."
         );
-        assert_eq!(affected(&names(2)), format!("2 {says} and sw-2."));
-        assert_eq!(affected(&names(3)), format!("3 {says}, sw-2 and sw-3."));
-        assert!(affected(&names(12)).ends_with(", sw-10 and 2 more."));
+        assert_eq!(affected(&names(2), false), format!("2 {says} and sw-2."));
+        assert_eq!(affected(&names(3), false), format!("3 {says}, sw-2 and sw-3."));
+        assert!(affected(&names(12), false).ends_with(", sw-10 and 2 more."));
+        assert_eq!(affected(&names(2), true), "Running there: sw-1 and sw-2.");
     }
 
     #[test]

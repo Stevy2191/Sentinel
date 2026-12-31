@@ -142,6 +142,14 @@ pub static RULE_SETS: &[RuleSetDef] = &[
         settings: &["ports.watch"],
     },
     RuleSetDef {
+        key: "checking.sites",
+        title: "Servers that run at another site",
+        topic: "Checking",
+        mode: Mode::Merge,
+        checks: false,
+        settings: &[crate::moved::TELL],
+    },
+    RuleSetDef {
         key: "checking.agent",
         title: "Agent reporting",
         topic: "Checking",

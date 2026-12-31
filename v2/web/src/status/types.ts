@@ -28,6 +28,8 @@ export interface HostStatus {
   dns_name: string | null
   folder_id: number
   site: SiteRef | null
+  /** The site it runs at, when that is another than its own. */
+  runs_at: SiteRef | null
   /** What it is, in a word or two: "Server". */
   kind: string
   state: HostState
