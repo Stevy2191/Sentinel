@@ -4,8 +4,10 @@
 //! its own way; a value that cannot be tied to one port for sure is left out.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
+use regex::Regex;
 use sentinel_snmp::{Device, Oid, SnmpError, Value};
 use sentinel_state::threshold::number;
 
@@ -56,6 +58,50 @@ const CISCO_POE: [u32; 12] = [1, 3, 6, 1, 4, 1, 9, 9, 402, 1, 2, 1];
 
 /// Less light than any optic can see: the device means none.
 const DARK: f64 = -40.0;
+
+/// The least light that kinds of optics are made for (dBm, average), by a
+/// part of their name or description. The first that fits counts. From
+/// Cisco's data sheets c78-366584 (1G), c78-455693 (10G) and c78-736950 (25G);
+/// those of other makers follow the same standards. Kinds with several lanes
+/// are not here, nor those whose name can mean several things.
+const KINDS: [(&str, &str, f64); 15] = [
+    (r"25g(base)?-?sr", "25GBASE-SR", -10.3),
+    // For both speeds. At 25G it needs a bit more (-13.3).
+    (r"10/25g-lr", "10GBASE-LR", -14.4),
+    (r"25g(base)?-?lr", "25GBASE-LR", -13.3),
+    (r"10g(base)?-?lrm", "10GBASE-LRM", -8.4),
+    (r"10g(base)?-?sr", "10GBASE-SR", -9.9),
+    (r"10g(base)?-?lr", "10GBASE-LR", -14.4),
+    (r"10g(base)?-?er", "10GBASE-ER", -15.8),
+    (r"10g(base)?-?zr", "10GBASE-ZR", -24.0),
+    (r"1000base-?sx|glc-sx|sfp-ge-s\b", "1000BASE-SX", -17.0),
+    (
+        r"1000base-?(lx|lh)|glc-lh|glc-lx|sfp-ge-l\b",
+        "1000BASE-LX",
+        -20.0,
+    ),
+    (r"1000base-?ex|glc-ex", "1000BASE-EX", -22.0),
+    (r"1000base-?zx|glc-zx|sfp-ge-z\b", "1000BASE-ZX", -23.0),
+    (r"1000base-?bx-?10|glc-bx-[ud]", "1000BASE-BX10", -19.5),
+    (r"glc-bx40", "1000BASE-BX40", -25.0),
+    (r"glc-bx80", "1000BASE-BX80", -27.0),
+];
+
+static KNOWN_KINDS: LazyLock<Vec<(Regex, Needs)>> = LazyLock::new(|| {
+    let one = |(pattern, kind, dbm): &(&str, &'static str, f64)| {
+        let regex = Regex::new(&format!(r"(?i)(^|[^0-9a-z])({pattern})")).ok()?;
+        Some((regex, Needs { kind, dbm: *dbm }))
+    };
+    KINDS.iter().filter_map(one).collect()
+});
+
+/// How much light an optic needs, by what it is called.
+fn needs(name: &str) -> Option<Needs> {
+    KNOWN_KINDS
+        .iter()
+        .find(|(r, _)| r.is_match(name))
+        .map(|(_, n)| *n)
+}
 
 type Index = Vec<u32>;
 type Column = BTreeMap<Index, Value>;
@@ -123,6 +169,15 @@ impl Range {
 struct Measured {
     value: f64,
     range: Range,
+    /// How much light an optic of its kind needs, when it does not say.
+    needs: Option<Needs>,
+}
+
+/// The least light a kind of optic is made for.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Needs {
+    kind: &'static str,
+    dbm: f64,
 }
 
 /// By port number. An optic with several lanes has its worst one here.
@@ -152,6 +207,7 @@ struct Sensor {
     watts: bool,
     factor: f64,
     range: Range,
+    needs: Option<Needs>,
 }
 
 /// How a device tells of its optics.
@@ -357,6 +413,7 @@ async fn sensors(
                 watts,
                 factor: factor(int(&scale), int(&digits)),
                 range: Range::default(),
+                needs: None,
             },
         );
     }
@@ -370,7 +427,47 @@ async fn sensors(
     if !out.is_empty() && table == CISCO_SENSORS {
         cisco_limits(device, &mut out).await?;
     }
+    if out
+        .values()
+        .any(|s| s.what == What::LightIn && s.range.low.is_none())
+    {
+        let models = column(device, &at(&ENTITY, 13)).await?;
+        let found = kinds_of(&[&models, &described, &named], &parts, places);
+        for s in out
+            .values_mut()
+            .filter(|s| s.what == What::LightIn && s.range.low.is_none())
+        {
+            s.needs = found.get(&s.port).copied();
+        }
+    }
     Ok(out)
+}
+
+/// The kind of the optic in each port. Its model says it best, then its
+/// description. Two that say different things say nothing.
+fn kinds_of(texts: &[&Column], parts: &BTreeMap<u32, u32>, places: &Places) -> BTreeMap<u32, Needs> {
+    let mut out: BTreeMap<u32, Option<Needs>> = BTreeMap::new();
+    let rows: BTreeSet<&Index> = texts.iter().flat_map(|c| c.keys()).collect();
+    for row in rows {
+        let of = |c: &&Column| c.get(row).and_then(Value::text);
+        let Some(found) = texts.iter().filter_map(of).find_map(|t| needs(&t)) else {
+            continue;
+        };
+        let texts: Vec<String> = texts.iter().filter_map(of).collect();
+        let named = places.iter().find(|(_, p)| {
+            let is = |t: &String| p.names.iter().any(|port| mentions(t, port));
+            texts.iter().any(is)
+        });
+        let port = named
+            .map(|(n, _)| *n)
+            .or_else(|| parts.get(row.first()?).copied());
+        if let Some(port) = port {
+            out.entry(port)
+                .and_modify(|k| *k = k.filter(|k| *k == found))
+                .or_insert(Some(found));
+        }
+    }
+    out.into_iter().filter_map(|(port, k)| Some((port, k?))).collect()
 }
 
 /// The limits at which Cisco calls it an alarm. Those of its warnings are
@@ -458,7 +555,8 @@ async fn hp(
             };
             let value = tidy(v / 1000.0);
             let range = limits.get(&(*port, what)).copied().unwrap_or_default();
-            worst(&mut out, *port, what, Measured { value, range });
+            let needs = None;
+            worst(&mut out, *port, what, Measured { value, range, needs });
         }
     }
     // An optic that does not measure says zero for all.
@@ -483,7 +581,8 @@ async fn fastpath(device: &mut Device, places: &Places) -> Result<Optics, SnmpEr
             };
             let value = tidy(v / by);
             let range = Range::default();
-            worst(&mut out, *port, what, Measured { value, range });
+            let needs = None;
+            worst(&mut out, *port, what, Measured { value, range, needs });
         }
     }
     let measures = |p: u32| out.iter().any(|((n, _), m)| *n == p && m.value != 0.0);
@@ -542,6 +641,7 @@ impl Extras {
             out.push(gauge(metric, m.value.max(DARK)).graphed());
             out.extend(m.range.low.map(|v| gauge(low, v)));
             out.extend(m.range.high.map(|v| gauge(high, v)));
+            out.extend(m.needs.map(|n| gauge("port.light_in_needs", n.dbm)));
             trouble.entry(p.id).or_default().extend(beyond(*what, m));
         }
         for (port, status) in gives {
@@ -608,6 +708,7 @@ impl Extras {
                     Measured {
                         value,
                         range: s.range,
+                        needs: s.needs,
                     },
                 );
             }
@@ -728,6 +829,13 @@ fn numbered(rows: &[Index], places: &Places) -> BTreeMap<Index, u32> {
 
 /// What to say about a value that is beyond the limits of the optic.
 fn beyond(what: What, m: &Measured) -> Option<String> {
+    if let Some(n) = m.needs.filter(|n| m.value < n.dbm) {
+        let (value, needs) = (number(m.value.max(DARK)), number(n.dbm));
+        let kind = n.kind;
+        return Some(format!(
+            "its optic gets too little light ({value} dBm; {kind} needs {needs} dBm, the optic gives no limit)"
+        ));
+    }
     let high = m.range.high.filter(|h| m.value > *h);
     let low = m.range.low.filter(|l| m.value < *l);
     let limit = high.or(low)?;
@@ -800,6 +908,7 @@ mod tests {
             watts: true,
             factor: factor(Some(7), Some(1)),
             range: Range::default(),
+            needs: None,
         };
         // 501.2 microwatts.
         assert_eq!(s.value(5012.0), Some(-3.0));
@@ -812,7 +921,16 @@ mod tests {
             low: Some(-14.4),
             high: Some(0.5),
         };
-        let at = |value: f64| beyond(What::LightIn, &Measured { value, range });
+        let at = |value: f64| {
+            beyond(
+                What::LightIn,
+                &Measured {
+                    value,
+                    range,
+                    needs: None,
+                },
+            )
+        };
         assert_eq!(at(-6.2), None);
         assert_eq!(
             at(-17.3).as_deref(),
@@ -827,11 +945,63 @@ mod tests {
     }
 
     #[test]
+    fn an_optic_without_limits_goes_by_its_kind() {
+        let kind = |name: &str| needs(name).map(|n| (n.kind, n.dbm));
+        for (name, is) in [
+            ("SFP-10G-LR-S", Some(("10GBASE-LR", -14.4))),
+            ("SFP-10GBase-LR", Some(("10GBASE-LR", -14.4))),
+            ("SFP-10G-LRM", Some(("10GBASE-LRM", -8.4))),
+            ("SFP-10/25G-LR-S", Some(("10GBASE-LR", -14.4))),
+            ("SFP-25G-SR-S", Some(("25GBASE-SR", -10.3))),
+            ("GLC-SX-MMD", Some(("1000BASE-SX", -17.0))),
+            ("1000BaseSX SFP", Some(("1000BASE-SX", -17.0))),
+            ("GLC-LH-SMD", Some(("1000BASE-LX", -20.0))),
+            ("GLC-BX-U", Some(("1000BASE-BX10", -19.5))),
+            // Four lanes, copper, and no optic at all.
+            ("QSFP-40G-LR4", None),
+            ("QSFP-100G-SR4-S", None),
+            ("SFP-H10GB-CU3M", None),
+            ("1000BaseT SFP", None),
+            ("4500X-16 10GE (SFP+)", None),
+        ] {
+            assert_eq!(kind(name), is, "{name}");
+        }
+        let at = |value: f64| {
+            let (range, needs) = (Range::default(), needs("SFP-10G-LR-S"));
+            beyond(What::LightIn, &Measured { value, range, needs })
+        };
+        assert_eq!(at(-14.4), None);
+        assert_eq!(
+            at(-18.7).as_deref(),
+            Some(
+                "its optic gets too little light (-18.7 dBm; 10GBASE-LR needs -14.4 dBm, the optic gives no limit)"
+            )
+        );
+    }
+
+    #[test]
+    fn two_kinds_in_one_port_are_none() {
+        let all = places(&[(1, "Te1/1/1", true), (2, "Te1/1/2", true)]);
+        let text = |rows: &[(u32, &str)]| -> Column {
+            let one = |(n, t): &(u32, &str)| (vec![*n], Value::Bytes(t.as_bytes().to_vec()));
+            rows.iter().map(one).collect()
+        };
+        let models = text(&[(10, "SFP-10G-LR-S"), (20, "GLC-SX-MMD"), (21, "GLC-LH-SMD")]);
+        let names = text(&[(10, "Te1/1/1"), (20, "Te1/1/2")]);
+        let got = kinds_of(&[&models, &names], &BTreeMap::from([(21, 2)]), &all);
+        assert_eq!(
+            got.into_iter().map(|(p, n)| (p, n.kind)).collect::<Vec<_>>(),
+            [(1, "10GBASE-LR")]
+        );
+    }
+
+    #[test]
     fn optics_that_count_for_themselves_are_not_taken_for_ports() {
         let light = |ports: &[u32]| -> Optics {
             let m = Measured {
                 value: -5.0,
                 range: Range::default(),
+                needs: None,
             };
             ports.iter().map(|p| ((*p, What::LightIn), m)).collect()
         };
@@ -862,6 +1032,7 @@ mod tests {
         let m = |value: f64| Measured {
             value,
             range: Range::default(),
+            needs: None,
         };
         for v in [-3.0, -9.0, -4.0] {
             worst(&mut all, 1, What::LightIn, m(v));

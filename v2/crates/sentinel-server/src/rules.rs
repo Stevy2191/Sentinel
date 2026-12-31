@@ -131,7 +131,13 @@ pub static RULE_SETS: &[RuleSetDef] = &[
         topic: "Thresholds",
         mode: Mode::Merge,
         checks: true,
-        settings: &["levels.port_used", "levels.port_errors", "levels.port_discards"],
+        settings: &[
+            "levels.port_used",
+            "levels.port_errors",
+            "levels.port_damaged",
+            "levels.port_discards",
+            "levels.port_dropped",
+        ],
     },
     RuleSetDef {
         key: "checking.ports",
@@ -833,8 +839,18 @@ impl Evaluator {
     /// One setting's value for a check, or for the host itself. The same as
     /// in [`Self::settings`], without working out the others.
     pub fn value_of(&self, host: i64, check: Option<Check<'_>>, key: &str) -> Option<Value> {
-        let facts = self.facts.get(&host)?;
         let inherited = INHERITED.iter().find(|d| d.key == key)?;
+        self.set_for(host, check, key)
+            .or_else(|| {
+                let by = resolve::silenced_by(key)?;
+                self.set_for(host, check, &by).map(|_| resolve::never())
+            })
+            .or_else(|| self.facts.get(&host).map(|_| (inherited.default)()))
+    }
+
+    /// What someone set for it on the host, in a rule or on a folder.
+    fn set_for(&self, host: i64, check: Option<Check<'_>>, key: &str) -> Option<Value> {
+        let facts = self.facts.get(&host)?;
         let of = |all: &HashMap<i64, Vec<(String, Value)>>, id: i64| {
             let own = all.get(&id)?.iter().find(|(k, _)| k == key)?;
             Some(own.1.clone())
@@ -853,7 +869,6 @@ impl Evaluator {
         of(&self.host_settings, host)
             .or_else(ruled)
             .or_else(|| facts.folders.iter().find_map(|f| of(&self.folder_settings, *f)))
-            .or_else(|| Some((inherited.default)()))
     }
 
     /// From when on a metric is a problem for a check, when that is set
@@ -1683,6 +1698,38 @@ mod tests {
         assert_eq!(of(Some("wan")), Some(50.0));
         assert_eq!(of(Some("uplink")), Some(80.0));
         assert_eq!(of(None), Some(80.0));
+    }
+
+    /// Levels of errors and discards that someone set win over the defaults
+    /// for a whole hour.
+    #[test]
+    fn a_rule_about_discards_is_the_last_word() {
+        let with = |settings: Value| {
+            let mut c = rule(0, settings, vec![], None);
+            c.rule.rule_set = "thresholds.port".to_owned();
+            c.rule.port_roles = vec!["uplink".to_owned()];
+            let mut e = eval(vec![Compiled::new(c.rule)]);
+            e.facts.insert(1, host());
+            move |port_role, metric: &str| {
+                let check = Check {
+                    name: "Interface 1",
+                    kind: "snmp",
+                    port_role: Some(port_role),
+                };
+                let warns = e.levels(1, check, metric).and_then(|l| l.high?.warning);
+                let all = e.settings_of(1, Some(check)).expect("the host is known");
+                let shown = all.into_iter().find(|s| s.key == levels_key(metric));
+                assert_eq!(shown.and_then(|s| s.value["high"]["warning"].as_f64()), warns);
+                warns
+            }
+        };
+        let own = json!({"high": {"warning": 10}, "for_minutes": 30});
+        let of = with(json!({"levels.port_discards": own}));
+        assert_eq!(of("uplink", "port_dropped"), None);
+        assert_eq!(of("uplink", "port_damaged"), Some(0.1));
+        assert_eq!(of("wan", "port_dropped"), Some(0.1));
+        let of = with(json!({"levels.port_discards": own, "levels.port_dropped": {"high": {"warning": 2}}}));
+        assert_eq!(of("uplink", "port_dropped"), Some(2.0));
     }
 
     #[test]

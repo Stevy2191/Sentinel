@@ -5,7 +5,8 @@ import type { Port } from './ports'
 export interface OpticValue {
   name: string
   value: string
-  /** "Fine from −14.4 to 0.5 dBm"; empty when the device names no limits. */
+  /** "Fine from −14.4 to 0.5 dBm", or what its kind needs when the device
+   * names no limits; empty when that is not known either. */
   range: string
   beyond: boolean
 }
@@ -25,8 +26,10 @@ export function opticOf({ values }: Pick<Port, 'values'>): OpticValue[] {
     if (v === undefined) return []
     const [low, high] = [values[`${metric}_low`], values[`${metric}_high`]]
     const say = (n: number) => formatValue(n, unit)
-    const range = low !== undefined && high !== undefined ? `Fine from ${say(low)} to ${say(high)}` : low !== undefined ? `Fine from ${say(low)}` : high !== undefined ? `Fine up to ${say(high)}` : ''
-    return [{ name, value: unit === 'dBm' && v <= DARK ? 'None' : say(v), range, beyond: (low !== undefined && v < low) || (high !== undefined && v > high) }]
+    // What the kind of optic is made for: not said by the device.
+    const needs = low === undefined ? values[`${metric}_needs`] : undefined
+    const range = needs !== undefined ? `Its type needs ${say(needs)} or more` : low !== undefined && high !== undefined ? `Fine from ${say(low)} to ${say(high)}` : low !== undefined ? `Fine from ${say(low)}` : high !== undefined ? `Fine up to ${say(high)}` : ''
+    return [{ name, value: unit === 'dBm' && v <= DARK ? 'None' : say(v), range, beyond: (needs !== undefined && v < needs) || (low !== undefined && v < low) || (high !== undefined && v > high) }]
   })
 }
 

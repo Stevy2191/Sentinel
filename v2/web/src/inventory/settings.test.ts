@@ -9,6 +9,7 @@ it('says levels in words', () => {
   expect(settingText(storage, { for_minutes: 0 })).toBe('Never a problem')
   expect(settingText(storage, { full_in_days: { warning: 7 }, for_minutes: 0 })).toBe('warning when full in 7 days')
   expect(settingText('levels.port_used', { change: { drop_percent: 50, since: 'usual' }, for_minutes: 10 })).toBe('warning when 50 % under the usual, after 10 min')
+  expect(settingText('levels.port_dropped', { high: { warning: 0.1, ok: 0.05 }, for_minutes: 0 })).toBe('warning at 0.1 % of packets')
   expect(settingText(storage, null)).toBe('As the device’s profile says')
 })
 

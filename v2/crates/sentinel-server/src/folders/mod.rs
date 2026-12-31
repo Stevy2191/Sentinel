@@ -682,7 +682,7 @@ pub(crate) fn effective(
     rules: &HashMap<String, (i64, Value)>,
     folder: Option<i64>,
 ) -> Vec<EffectiveSetting> {
-    INHERITED
+    let mut all: Vec<EffectiveSetting> = INHERITED
         .iter()
         .map(|def| {
             let chain: Vec<_> = set
@@ -709,7 +709,17 @@ pub(crate) fn effective(
                 set_here,
             }
         })
-        .collect()
+        .collect();
+    for n in 0..all.len() {
+        let by = resolve::silenced_by(&all[n].key).and_then(|by| all.iter().find(|s| s.key == by));
+        if let Some(source) = by.map(|s| s.source.clone()).filter(|s| *s != Source::Global)
+            && all[n].source == Source::Global
+        {
+            all[n].value = resolve::never();
+            all[n].source = source;
+        }
+    }
+    all
 }
 
 /// Checks a value for an inherited setting (the time zone against the
