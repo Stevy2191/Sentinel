@@ -167,8 +167,10 @@ pub struct TriedCredential {
 /// What was found.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct DetectReply {
-    /// It answered over SNMP.
+    /// It can be read over SNMP.
     pub ok: bool,
+    /// It answered over SNMP, if only to say no or to give no data.
+    pub answered: bool,
     /// What happened, in words.
     pub message: String,
     /// The address that was asked.
@@ -525,6 +527,7 @@ pub async fn detect(
         .await
         .map_err(ApiError::internal)?;
     let reverse = if ok { reverse_name(ip).await } else { None };
+    let answered = ok || why.as_ref().is_some_and(SnmpError::answered);
     let message = match (&found, why) {
         (Some(_), _) => "It answers over SNMP.".to_owned(),
         (None, Some(e)) => e.to_string(),
@@ -535,6 +538,7 @@ pub async fn detect(
     (facts.name, facts.location, facts.contact) = (f.name, f.location, f.contact);
     Ok(Json(DetectReply {
         ok,
+        answered,
         message,
         address: to.to_string(),
         credential: credential.map(|id| Named { id, name: name(id) }),

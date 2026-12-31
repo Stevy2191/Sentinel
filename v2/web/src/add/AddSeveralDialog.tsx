@@ -147,7 +147,7 @@ export function AddSeveralDialog({ candidates, folder: start, onAdded, onClose }
                       </select>
                     </td>
                     <td className="py-3 pr-3 text-muted">
-                      {asked[i]?.isFetching ? 'Looking…' : d ? <span className="text-fg">{modelText(d.facts) || d.profile?.name}</span> : <span title={asked[i]?.data?.message ?? asked[i]?.error?.message}>No answer over SNMP</span>}
+                      {asked[i]?.isFetching ? 'Looking…' : d ? <span className="text-fg">{modelText(d.facts) || d.profile?.name}</span> : <span title={asked[i]?.data?.message ?? asked[i]?.error?.message}>{asked[i]?.data?.answered ? 'Answers, but cannot be read' : 'No answer over SNMP'}</span>}
                     </td>
                     <td className="py-3 text-right">
                       <button type="button" aria-label={`Leave out ${r.key}`} title="Leave out" className="text-muted hover:text-fg" onClick={() => setRows((all) => all.filter((x) => x.key !== r.key))}>

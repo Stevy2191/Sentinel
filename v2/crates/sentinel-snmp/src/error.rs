@@ -33,6 +33,12 @@ pub enum SnmpError {
         "The device accepts this sign-in, but does not let it read. Check its view there, and whether it asks for encryption."
     )]
     NotAllowed,
+    /// Signed in, but there is nothing to read: how most devices show a view
+    /// that is empty or does not exist. None of them says so.
+    #[error(
+        "The device answers, but gives no data. Check its SNMP view there: it decides what this sign-in may read."
+    )]
+    NoData,
     /// The device answers everything asked with an error.
     #[error("The device answered with an error ({0}).")]
     Refused(String),
@@ -68,6 +74,7 @@ impl SnmpError {
                 | Self::WrongPrivacy
                 | Self::SecurityLevel
                 | Self::NotAllowed
+                | Self::NoData
         )
     }
 

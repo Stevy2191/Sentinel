@@ -374,7 +374,7 @@ impl Scanner {
         if silent {
             found.via.retain(|v| v != "ports");
         }
-        Ok(Some(found).filter(|f| !silent || !f.services.is_empty()))
+        Ok(Some(found).filter(|f| !silent || !f.services.is_empty() || !f.via.is_empty()))
     }
 
     async fn run(&self, run: &Run) -> Result<(), ScanError> {

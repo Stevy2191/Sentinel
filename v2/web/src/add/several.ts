@@ -30,6 +30,8 @@ export interface Looked {
   kind: HostKind
   profile: Named<string> | null
   facts: DeviceFacts
+  /** Why it gives nothing over SNMP although it answers. */
+  snmp: string | null
   web: string | null
   credential: Named | null
   checks: FoundCheck[]

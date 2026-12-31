@@ -151,6 +151,9 @@ pub async fn look(device: &mut Device, library: &Library, with_parts: bool) -> R
     let asks = library.asks();
     let ask: Vec<Oid> = asks.iter().map(|o| oid(o)).collect();
     let got = optional(device.get(&ask).await)?.unwrap_or_default();
+    if said.is_empty() && got.is_empty() {
+        device.has_data().await?;
+    }
     let has: Vec<ProfileOid> = asks
         .into_iter()
         .filter(|o| got.contains_key(&oid(o)))

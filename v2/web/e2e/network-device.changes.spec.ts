@@ -1,8 +1,11 @@
 const shot = (page: import('@playwright/test').Page, name: string) => (process.env.SHOTS ? page.screenshot({ path: `${process.env.SHOTS}/${name}.png` }) : undefined)
 import { expect, test } from './test'
 
+const EMPTY = 'The device answers, but gives no data. Check its SNMP view there: it decides what this sign-in may read.'
+
 const FOUND = {
   ok: true,
+  answered: true,
   message: 'It answers over SNMP.',
   address: '10.20.0.77:161',
   tried: [],
@@ -25,8 +28,9 @@ test('a switch says what it is, and is added with what was chosen', async ({ pag
   // No device here: what it answers is made up, all else is real.
   let credential = { id: 0, name: '' }
   let answers = false
+  let empty = false
   await page.route('**/api/v2/devices/detect', (route) =>
-    route.fulfill({ json: answers ? { ...FOUND, credential } : { ...FOUND, ok: false, message: 'No answer.', credential: null, suggested_name: null, kind: null, profile: null, offers: [], facts: {}, tried: [{ ...credential, error: 'No answer.' }] } }),
+    route.fulfill({ json: answers ? { ...FOUND, credential } : { ...FOUND, ok: false, answered: empty, message: empty ? EMPTY : 'No answer.', credential: null, suggested_name: null, kind: null, profile: null, offers: [], facts: {}, tried: [{ ...credential, error: empty ? EMPTY : 'No answer.' }] } }),
   )
   await page.goto('/config/hosts/new')
   await page.getByRole('link', { name: 'Network device' }).click()
@@ -47,6 +51,12 @@ test('a switch says what it is, and is added with what was chosen', async ({ pag
 
   await address.press('Enter')
   await expect(page.getByRole('alert')).toContainText('Check that SNMP is turned on')
+  // It takes the credential and gives nothing: the hints for silence would mislead.
+  empty = true
+  await page.getByRole('button', { name: 'Look again' }).click()
+  await expect(page.getByRole('alert')).toHaveText(EMPTY)
+  await expect(page.getByText('It answers to')).toBeHidden()
+  await shot(page, 'no-data')
   answers = true
   await page.getByRole('button', { name: 'Look again' }).click()
   await expect(page.getByText('It answers to dist-ro')).toBeVisible()

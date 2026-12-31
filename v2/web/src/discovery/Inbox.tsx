@@ -188,6 +188,7 @@ export function Inbox({ ignored = false, onScan }: { ignored?: boolean; onScan?:
             ['Also at', open.addresses.join(', ')],
             ['Serial number', open.facts.serial],
             ['Location', open.facts.location],
+            ['SNMP', open.snmp],
             ['Web page', open.web],
             ['SSH', open.ssh],
             ['Credential', open.credential?.name ?? null],

@@ -2,7 +2,7 @@ import { expect, test } from 'vitest'
 import { groupChecks, groupsOf, nameOf, rowsOf, toHost, twice, withSort, type Line, type Looked, type Row } from './several'
 
 const line = (n: number, more: Partial<Line> = {}): Line => ({ line: n, name: null, address: `10.20.0.${n}`, dns_name: null, folder: null, labels: {}, host: null, error: null, ...more })
-const seen = (more: Partial<Looked> = {}): Looked => ({ result: 'found', message: '', address: null, name: null, kind: 'device', profile: null, facts: {} as Looked['facts'], web: null, credential: null, checks: [{ name: 'Ping', kind: 'icmp', params: {} }], check_port: null, ...more })
+const seen = (more: Partial<Looked> = {}): Looked => ({ result: 'found', message: '', address: null, name: null, kind: 'device', profile: null, facts: {} as Looked['facts'], snmp: null, web: null, credential: null, checks: [{ name: 'Ping', kind: 'icmp', params: {} }], check_port: null, ...more })
 const temperature = (n: number) => ({ name: `Temperature: ${n}`, kind: 'snmp', params: { part: 'health', metric: 'temperature', instance: String(n) } })
 const cisco = seen({ kind: 'network', profile: { id: 'cisco', name: 'Cisco IOS' }, credential: { id: 4, name: 'ro' }, checks: [...seen().checks, temperature(1), temperature(2)] })
 

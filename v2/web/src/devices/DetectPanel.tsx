@@ -116,7 +116,7 @@ function NoAnswer({ found }: { found: Detected }) {
           ))}
         </ul>
       )}
-      <p className="mt-1">Check that SNMP is turned on in the device and that it lets this Sentinel server ask. Many devices say nothing at all when the community or password is wrong.</p>
+      {!found.answered && <p className="mt-1">Check that SNMP is turned on in the device and that it lets this Sentinel server ask. Many devices say nothing at all when the community or password is wrong.</p>}
     </div>
   )
 }

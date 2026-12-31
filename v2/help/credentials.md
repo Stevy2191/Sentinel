@@ -69,4 +69,8 @@ whether a firewall is between them, and whether the device only answers certain
 addresses. With SNMPv1 and SNMPv2c a device also stays silent when the community
 is wrong.
 
+**The device answers, but gives no data** means that the credential is right and
+the device lets it read nothing. Check its SNMP view there: see
+[Add a device](add-a-device.md).
+
 For scripts: `/api/v2/credentials`, see [the API](api.md).

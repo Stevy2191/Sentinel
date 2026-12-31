@@ -100,6 +100,7 @@ export function GroupCard({ group, usual, folderName, taken, onChange, onLeaveOu
           facts={[
             ['It says it is', one.seen && whatText(one.seen)],
             ['Serial number', one.seen?.facts.serial ?? null],
+            ['SNMP', one.seen?.snmp ?? null],
             ['Web page', one.seen?.web ?? null],
             ['Credential', one.seen?.credential?.name ?? null],
           ]}

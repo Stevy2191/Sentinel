@@ -205,6 +205,62 @@ async fn a_quiet_device_is_one_problem() -> Result<()> {
     Ok(lab.db.drop_db().await?)
 }
 
+/// A switch whose community has an empty view answers and gives nothing. That
+/// is one problem, and what was known of the device stays.
+#[tokio::test]
+async fn a_device_without_data_is_one_problem() -> Result<()> {
+    let Some(lab) = Lab::new().await? else {
+        return Ok(());
+    };
+    let spec = lab.spec(&[lab.credential("site", "site-ro").await?]);
+    let snmp = lab.collector();
+    let mut judge = Judge::default();
+    judge
+        .results(&lab.db.store, &snmp.collect(&spec, LIMIT).await.results)
+        .await?;
+    let known = || async {
+        let mut conn = lab.db.store.pool().acquire().await?;
+        let d = sentinel_store::snmp_devices::get(&mut conn, lab.host).await?;
+        let parts = host_inventory::list(&mut conn, lab.host).await?;
+        anyhow::Ok(d.map(|d| (d.profile, d.object_id, d.description, parts.len())))
+    };
+    let before = known().await?;
+
+    let mut all = Default::default();
+    lab.sim.device.change(|tree| all = std::mem::take(tree));
+    for n in 0..4 {
+        let mut got = snmp.collect(&spec, LIMIT).await;
+        assert!(!got.ok);
+        assert!(
+            of(&got, ANSWERS_NAME).starts_with("The device answers, but gives no data."),
+            "{got:?}"
+        );
+        assert_eq!(got.results[0].verdict, Verdict::Service(ServiceState::Critical));
+        assert_eq!(got.results[1].verdict, Verdict::Service(ServiceState::Unknown));
+        for r in &mut got.results {
+            r.at += (n + 1) * 60;
+        }
+        judge.results(&lab.db.store, &got.results).await?;
+    }
+    let causes: Vec<String> =
+        sqlx::query_scalar("SELECT service FROM problems WHERE closed_at IS NULL AND root_id IS NULL")
+            .fetch_all(lab.db.store.pool())
+            .await?;
+    assert_eq!(causes, [ANSWERS_NAME]);
+    assert_eq!(known().await?, before);
+
+    // Without its name, but with its ports, it is fine.
+    let system = sentinel_snmp::Oid::from_slice(&sentinel_snmp::SYSTEM);
+    lab.sim.device.change(|tree| {
+        *tree = all;
+        tree.retain(|o, _| !o.starts_with(&system));
+    });
+    let got = snmp.collect(&spec, LIMIT).await;
+    assert!(got.ok);
+    assert!(of(&got, ANSWERS_NAME).starts_with("Answers in "), "{got:?}");
+    Ok(lab.db.drop_db().await?)
+}
+
 #[tokio::test]
 async fn the_credential_that_worked_is_kept() -> Result<()> {
     let Some(lab) = Lab::new().await? else {
