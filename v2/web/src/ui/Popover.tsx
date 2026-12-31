@@ -13,6 +13,8 @@ export interface PopoverProps {
   title: string
   /** Which edge of the button the panel lines up with. */
   align?: 'left' | 'right'
+  /** Of the button. */
+  size?: 'sm' | 'md'
   /** Small and round, for a list. */
   chip?: boolean
   /** The panel; `close` puts the keyboard back on the button. */
@@ -22,7 +24,7 @@ export interface PopoverProps {
 /** A button with a small panel under it, or above it where there is more room.
  * It lies on top of everything, so no dialog or list cuts it off. Escape or a
  * click elsewhere closes it. */
-export function Popover({ label, title, align = 'right', chip, children }: PopoverProps) {
+export function Popover({ label, title, align = 'right', size: high, chip, children }: PopoverProps) {
   const [open, setOpen] = useState(false)
   const box = useRef<HTMLDivElement>(null)
   const button = useRef<HTMLDivElement>(null)
@@ -90,7 +92,7 @@ export function Popover({ label, title, align = 'right', chip, children }: Popov
             {label}
           </button>
         ) : (
-          <Button className="max-md:w-full" aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setOpen((o) => !o)}>
+          <Button size={high} className="max-md:w-full" aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setOpen((o) => !o)}>
             {label}
             <span aria-hidden className="text-xs text-muted">
               ▾

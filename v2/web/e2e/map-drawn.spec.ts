@@ -85,7 +85,7 @@ for (const [which, shows] of [['campus', 'devices'], ['organization', 'sites'], 
       for (const zoom of [0.5, 0.75, 1, 1.25, 1.5, 2]) {
         const context = await browser.newContext({ baseURL, storageState, colorScheme: theme, deviceScaleFactor: zoom, viewport: { width: Math.round(1920 / zoom), height: Math.round(1080 / zoom) } })
         const page = await context.newPage()
-        await page.addInitScript((shows) => localStorage.setItem('sentinel.network-map', JSON.stringify({ shows })), shows)
+        await page.addInitScript((shows) => localStorage.setItem('sentinel.network-map', JSON.stringify({ opens: shows })), shows)
         await page.route('**/api/v2/maps', (route) => route.fulfill({ json: [{ id, name, is_site: false, above: [], sites: map.sites.length, devices: 100, down: 0 }] }))
         await page.route(/\/api\/v2\/maps\/\d+(\/sites)?(\?|$)/, (route) => route.fulfill({ json: map }))
         await page.goto(`/map?folder=${id}`)

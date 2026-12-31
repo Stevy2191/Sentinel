@@ -31,9 +31,19 @@ use sqlx::PgConnection;
 pub const INTERNET: i64 = -1;
 /// All other sites together, without a name.
 pub const ELSEWHERE: i64 = -2;
+/// Below this, one box for each other site: that with the id 5 is -1005.
+const OTHER_SITE: i64 = -1000;
+/// With more other sites than this, they are one box together.
+const MOST_NEIGHBORS: usize = 12;
+
+/// The site that a box outside the map stands for.
+pub fn neighbor(device: i64) -> Option<i64> {
+    (device < OTHER_SITE).then(|| OTHER_SITE - device)
+}
+
 /// When the way things are drawn changes, this goes up, and every map is
 /// drawn again from the places it remembers.
-const DRAWING: u32 = 3;
+const DRAWING: u32 = 4;
 /// A drawing takes a few milliseconds. This is for one that never ends.
 const LIMIT: Duration = Duration::from_secs(10);
 /// How often maps that people look at are brought up to date without them:
@@ -201,6 +211,8 @@ pub struct World {
     /// The ports of the cables between two devices, the lower id first, while
     /// the links are not these cables but what goes over them.
     pub under: HashMap<(i64, i64), Vec<[Option<i64>; 2]>>,
+    /// VPN tunnels between two devices. Not on a map of layer 3.
+    pub tunnels: Vec<tunnels::Tunnel>,
 }
 
 impl World {
@@ -238,6 +250,7 @@ impl World {
             routing: None,
             sessions: HashMap::new(),
             under: HashMap::new(),
+            tunnels: Vec::new(),
         };
         world.find_servers(&store::heard_as_servers(conn).await?);
         world.apply(hand);
@@ -431,18 +444,42 @@ impl World {
             pair: roles.get(&id) == Some(&Role::Pair),
             named: named.contains(&id),
         };
+        // The box for a device that is not on the map.
+        let away = |h: i64| {
+            let host = self.hosts.get(&h).filter(|h| !h.inside)?;
+            matches!(self.sort(h), Some(Sort::Network(..)))
+                .then(|| host.site_id.map_or(ELSEWHERE, |s| OTHER_SITE - s))
+        };
+        let leads = |a: i64, b: i64| match (on.contains_key(&a), on.contains_key(&b)) {
+            (true, false) => Some((away(b)?, a)),
+            (false, true) => Some((away(a)?, b)),
+            _ => None,
+        };
+        let mut others: BTreeSet<i64> = BTreeSet::new();
         for l in self.links.iter().filter(|l| !unseen.contains(&l.id)) {
             let (a, b) = (l.a.host_id, l.b.host_id);
-            let away = |h: i64| {
-                self.hosts.get(&h).is_some_and(|h| !h.inside)
-                    && matches!(self.sort(h), Some(Sort::Network(..)))
-            };
-            match (on.contains_key(&a), on.contains_key(&b)) {
-                (true, true) => out.links.push(link(l.id, a, b)),
-                (true, false) if away(b) => out.links.push(link(l.id, ELSEWHERE, a)),
-                (false, true) if away(a) => out.links.push(link(l.id, ELSEWHERE, b)),
-                _ => {}
+            if on.contains_key(&a) && on.contains_key(&b) {
+                out.links.push(link(l.id, a, b));
+            } else if let Some((there, here)) = leads(a, b) {
+                others.insert(there);
+                out.links.push(link(l.id, there, here));
             }
+        }
+        // A tunnel runs over some line: it says something only where no other
+        // way to that site is known.
+        let mut over: BTreeSet<i64> = BTreeSet::new();
+        for t in &self.tunnels {
+            if let Some((there, here)) = leads(t.a, t.b).filter(|(there, _)| !others.contains(there)) {
+                over.insert(there);
+                out.links.push(link(t.id, there, here));
+            }
+        }
+        others.extend(over);
+        if others.len() > MOST_NEIGHBORS {
+            for l in out.links.iter_mut().filter(|l| l.a < OTHER_SITE) {
+                l.a = ELSEWHERE;
+            }
+            others = BTreeSet::from([ELSEWHERE]);
         }
         for (id, host, parent) in self.unseen_ways(|h| on.contains_key(&h)) {
             out.links.push(link(id, host, parent));
@@ -453,7 +490,7 @@ impl World {
         if !view.access && !view.routing {
             hide_access(&mut out);
         }
-        for cloud in [INTERNET, ELSEWHERE] {
+        for cloud in others.into_iter().chain([INTERNET]) {
             if out.links.iter().any(|l| l.a == cloud) {
                 out.devices.push(Device {
                     id: cloud,
@@ -503,13 +540,9 @@ fn hide_access(net: &mut Network) {
     let tiers = sentinel_map::tiers(net);
     net.devices
         .retain(|d| tiers.get(&d.id).is_some_and(|t| *t < Tier::Access));
-    let on: std::collections::BTreeSet<i64> = net
-        .devices
-        .iter()
-        .map(|d| d.id)
-        .chain([INTERNET, ELSEWHERE])
-        .collect();
-    net.links.retain(|l| on.contains(&l.a) && on.contains(&l.b));
+    let on: std::collections::BTreeSet<i64> = net.devices.iter().map(|d| d.id).collect();
+    net.links
+        .retain(|l| (l.a < 0 || on.contains(&l.a)) && on.contains(&l.b));
 }
 
 /// The sites on a map. The main one is that with the most links to others,

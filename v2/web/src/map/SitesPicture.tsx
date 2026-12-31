@@ -1,9 +1,9 @@
-import { useMemo, type KeyboardEvent, type RefObject } from 'react'
+import { useMemo, useState, type KeyboardEvent, type RefObject } from 'react'
 import type { Tone } from '../status/states'
 import { cx } from '../ui'
 import { flowsOf, rateWords, type Rates } from './flow'
 import { pathOf } from './bend'
-import { cut, cutName, fitting, shrunk, type LineLook, type Rect } from './map'
+import { cut, cutName, fitting, shrunk, twoLines, width, type LineLook, type Rect } from './map'
 import type { SiteLook, SitesMap, looksOf } from './sites'
 import { Stream } from './Stream'
 import { ownPart, routesOf, siteFlows } from './traffic'
@@ -44,6 +44,13 @@ const press = (run: () => void) => ({
 /** One box per site, as it was laid out on the server. */
 export function SitesPicture({ map, looks, camera, box, dragging, traffic, found = null, chosen = null, onSite, onLine }: SitesPictureProps) {
   const { drawing: d } = map
+  // The site that the pointer is on: only what it is linked to keeps its colors.
+  const [near, setNear] = useState<number | null>(null)
+  const lit = useMemo(() => {
+    if (near === null || dragging || found) return null
+    const lines = d.lines.flatMap((l, i) => (l.a === near || l.b === near ? [i] : []))
+    return { lines: new Set(lines), sites: new Set([near, ...lines.flatMap((i) => [d.lines[i]?.a, d.lines[i]?.b])]) }
+  }, [near, dragging, found, d])
   // Words cannot be read from further away; the names stay a bit longer.
   const all = camera.scale >= 0.6
   // From far away, a line stays wide enough to see its color.
@@ -68,7 +75,7 @@ export function SitesPicture({ map, looks, camera, box, dragging, traffic, found
     <div ref={box} className={cx('relative h-full min-h-0 w-full select-none overflow-hidden', onSite && 'touch-none', onSite && (dragging ? 'cursor-grabbing' : 'cursor-grab'))}>
       <svg width="100%" height="100%" role="group" aria-label={`Sites of ${map.name}`} className="block bg-bg text-fg">
         <g transform={`translate(${camera.x} ${camera.y}) scale(${camera.scale})`}>
-          <g className={cx(found && 'opacity-30')}>
+          <g className={cx('transition-opacity', found ? 'opacity-30' : lit && 'opacity-20')}>
             {order.map((i) => {
               const [look, path] = [looks.lines[i], pathOf(routes[i]?.path ?? d.lines[i]?.path ?? [])]
               return (
@@ -81,6 +88,11 @@ export function SitesPicture({ map, looks, camera, box, dragging, traffic, found
               )
             })}
           </g>
+          {lit &&
+            [...lit.lines].map((i) => {
+              const look = looks.lines[i]
+              return look && <path key={`lit ${i}`} d={pathOf(routes[i]?.path ?? d.lines[i]?.path ?? [])} fill="none" strokeWidth={3 * wide} strokeDasharray={look.dash ? DASH[look.dash] : undefined} className={STROKE[look.tone]} />
+            })}
           {d.internet_path.length > 0 && <path d={pathOf(d.internet_path)} fill="none" strokeWidth={3 * wide} className={STROKE[looks.internet?.tone ?? 'muted']} strokeDasharray={looks.internet?.dash ? DASH[looks.internet.dash] : undefined} />}
           {d.lines.map((l, i) => {
             const look = looks.lines[i]
@@ -107,7 +119,7 @@ export function SitesPicture({ map, looks, camera, box, dragging, traffic, found
             const look = looks.sites.get(b.site)
             if (!look) return null
             return (
-              <g key={b.site} {...(onSite ? press(() => onSite(b.site)) : {})} aria-label={look.full} className={cx('group outline-none', onSite && 'cursor-pointer', found && !found.has(b.site) && 'opacity-30')}>
+              <g key={b.site} {...(onSite ? press(() => onSite(b.site)) : {})} onPointerEnter={(e) => onSite && e.pointerType === 'mouse' && setNear(b.site)} onPointerLeave={() => setNear(null)} aria-label={look.full} className={cx('group outline-none transition-opacity', onSite && 'cursor-pointer', (found ? !found.has(b.site) : lit && !lit.sites.has(b.site)) && 'opacity-30')}>
                 <title>{look.full}</title>
                 <Box at={b.rect} look={look} main={b.site === d.main} small={d.small && b.site !== d.main} link={d.rows && b.site !== d.main} all={all} scale={camera.scale} on={b.site === chosen} />
               </g>
@@ -115,7 +127,7 @@ export function SitesPicture({ map, looks, camera, box, dragging, traffic, found
           })}
         </g>
       </svg>
-      {flows && <Stream flows={flows} camera={camera} holes={holes} faint={found !== null} />}
+      {flows && <Stream flows={flows} camera={camera} holes={holes} faint={found !== null || lit !== null} />}
     </div>
   )
 }
@@ -170,19 +182,24 @@ function Box({ at: r, look, main, small, link, all, scale, on }: BoxProps) {
   // Larger when it is all that can be read.
   const size = all ? large : Math.min(large / scale / 1.4, r.h * 0.5)
   const title = [look.icon, look.name].filter(Boolean).join(' ')
+  // A long name takes the line of what is there, before it is shortened.
+  const names = all && !small && width(title, size) > r.w - 12 ? twoLines(title, r.w - 12, size) : [title]
+  if (names.length > 1 && lines.length > 1) lines.shift()
   const step = small ? 14 : 17
-  const top = r.y + r.h / 2 - (lines.length * step) / 2
+  const top = r.y + r.h / 2 - ((lines.length + names.length - 1) * step) / 2
   const middle = r.x + r.w / 2
   return (
     <>
       <rect x={r.x - 4} y={r.y - 4} width={r.w + 8} height={r.h + 8} rx={11} strokeWidth={2} className={cx('fill-none stroke-brand group-focus-visible:opacity-100', on ? 'opacity-100' : 'opacity-0 group-hover:opacity-50')} />
       <rect x={r.x} y={r.y} width={r.w} height={r.h} rx={8} className="fill-surface" />
       <rect x={r.x} y={r.y} width={r.w} height={r.h} rx={8} strokeWidth={(down ? 2 : 1.2) / Math.min(1, scale)} className={cx(BOX[look.tone], down ? 'fill-crit/20' : 'fill-transparent')} />
-      <text x={middle} y={top} dy="0.35em" fontSize={size} fontWeight={down || main ? 600 : 500} textAnchor="middle" className="fill-fg">
-        {cutName(title, r.w - 12, size)}
-      </text>
+      {names.map((words, i) => (
+        <text key={`name ${i}`} x={middle} y={top + i * step} dy="0.35em" fontSize={size} fontWeight={down || main ? 600 : 500} textAnchor="middle" className="fill-fg">
+          {cutName(words, r.w - 12, size)}
+        </text>
+      ))}
       {lines.map((l, i) => (
-        <text key={i} x={middle} y={top + (i + 1) * step} dy="0.35em" fontSize={second} textAnchor="middle" className={FILL[l.tone]}>
+        <text key={i} x={middle} y={top + (i + names.length) * step} dy="0.35em" fontSize={second} textAnchor="middle" className={FILL[l.tone]}>
           {cut(l.words, r.w - 12, second)}
         </text>
       ))}

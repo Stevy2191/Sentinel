@@ -1,10 +1,10 @@
-import { memo, useMemo, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
+import { memo, useMemo, useState, type KeyboardEvent, type PointerEvent, type ReactNode, type RefObject } from 'react'
 import { cx } from '../ui'
 import type { Tone } from '../status/states'
 import { flowsOf, rateWords, type FlowLine } from './flow'
 import { flowLines } from './traffic'
 import { pathOf } from './bend'
-import { boxLook, count, cut, cutName, deviceLook, fitting, inOrder, isDown, lineLook, nameOf, shrunk, unsure, waits, width, worstTone, type BoxLook, type Chosen, type LineLook, type MapChange, type MapDevice, type MapView, type NetworkMap, type Node, type Rect } from './map'
+import { boxLook, count, cut, cutName, deviceLook, fitting, inOrder, isDown, lineLook, nameOf, shrunk, siteOfBox, twoLines, unsure, waits, width, worstTone, type BoxLook, type Chosen, type LineLook, type MapChange, type MapDevice, type MapView, type NetworkMap, type Node, type Rect } from './map'
 import { Stream } from './Stream'
 import type { Camera } from './use-zoom'
 
@@ -38,6 +38,8 @@ export interface PictureProps {
   found: Set<number> | null
   onChoose: (chosen: Chosen) => void
   onSite: (rect: Rect) => void
+  /** Another site, which something here is linked to. */
+  onNeighbor?: (site: number) => void
   /** While someone changes the map by hand. */
   edit?: EditProps
   /** On top of it, in the units of the drawing. */
@@ -52,7 +54,8 @@ export interface EditProps {
 }
 
 /** The map as it was laid out on the server, in the colors of right now. */
-export function Picture({ map, view, moving = false, camera, box, dragging, chosen, found, onChoose, onSite, edit, children }: PictureProps) {
+export function Picture({ map, view, moving = false, camera, box, dragging, chosen, found, onChoose, onSite, onNeighbor, edit, children }: PictureProps) {
+  const [near, setNear] = useState<string | null>(null)
   const level = levelOf(camera.scale)
   // The size of words follows the zoom in steps, so that dragging and small
   // moves draw nothing again.
@@ -69,11 +72,11 @@ export function Picture({ map, view, moving = false, camera, box, dragging, chos
     <div ref={box} className={cx('relative h-full min-h-0 w-full touch-none select-none overflow-hidden', dragging ? 'cursor-grabbing' : 'cursor-grab')}>
       <svg width="100%" height="100%" role="group" aria-label={`Map of ${map.name}`} className="block text-fg" onClick={(e) => e.target === e.currentTarget && onChoose(null)}>
         <g transform={`translate(${camera.x} ${camera.y}) scale(${camera.scale})`}>
-          <Drawn map={map} view={view} level={level} scale={step} chosen={chosen} found={found} rates={lines} onChoose={onChoose} onSite={onSite} edit={edit} />
+          <Drawn map={map} view={view} level={level} scale={step} chosen={chosen} found={found} rates={lines} onChoose={onChoose} onSite={onSite} onNeighbor={onNeighbor} edit={edit} near={edit || dragging ? null : near} onNear={setNear} />
           {children}
         </g>
       </svg>
-      {flows && <Stream flows={flows} camera={camera} holes={holes} faint={found !== null} />}
+      {flows && <Stream flows={flows} camera={camera} holes={holes} faint={found !== null || (near !== null && !edit && !dragging)} />}
     </div>
   )
 }
@@ -96,14 +99,18 @@ const press = (run: () => void, nudge?: (columns: number, rows: number) => void)
   },
 })
 
-type DrawnProps = Pick<PictureProps, 'map' | 'view' | 'chosen' | 'found' | 'onChoose' | 'onSite' | 'edit'> & {
+type DrawnProps = Pick<PictureProps, 'map' | 'view' | 'chosen' | 'found' | 'onChoose' | 'onSite' | 'onNeighbor' | 'edit'> & {
+  /** What the pointer is on, a box or a whole site: only what it is linked to
+   * keeps its colors. */
+  near: string | null
+  onNear: (key: string | null) => void
   level: Level
   scale: number
   /** With moving traffic: what each line carries. */
   rates: FlowLine[] | null
 }
 
-const Drawn = memo(function Drawn({ map, view, level, scale, chosen, found, rates, onChoose, onSite, edit }: DrawnProps) {
+const Drawn = memo(function Drawn({ map, view, level, scale, chosen, found, rates, onChoose, onSite, onNeighbor, edit, near, onNear }: DrawnProps) {
   const { drawing: d } = map
   const devices = useMemo(() => new Map(map.devices.map((x) => [x.id, x])), [map.devices])
   const looks = useMemo(() => {
@@ -127,12 +134,14 @@ const Drawn = memo(function Drawn({ map, view, level, scale, chosen, found, rate
   // From far away one large box stands for each site. One site alone keeps
   // its boxes, and so does a search: they have their names then.
   const whole = level === 'far' && !found && frames.length > 1
-  // The same size for every site.
-  const site = Math.max(9 / scale, Math.min(14 / scale, ...frames.map((f) => Math.min(f.rect.h / 3, (f.rect.w * 0.9) / width(f.name, 1)))))
+  // As large as its name fits in two lines.
+  const sizeIn = (f: { rect: Rect; name: string }) => [15, 14, 13, 12, 11, 10].map((n) => n / scale).find((n) => n * 4.4 <= f.rect.h && !twoLines(f.name, f.rect.w * 0.92, n).some((l) => l.endsWith('…'))) ?? 9 / scale
+  const lit = useMemo(() => litBy(map, near), [map, near])
+  const pointed = (key: string) => ({ onPointerEnter: (e: PointerEvent) => void (e.pointerType === 'mouse' && onNear(key)), onPointerLeave: () => onNear(null) })
   const label = (i: number) => {
     const l = d.lines[i]
     const [a, b] = l ? [d.nodes[l.from], d.nodes[l.to]] : []
-    return [a, b].map((n) => n && boxLook(n, devices, view, map.now).name).join(' to ')
+    return [a, b].map((n) => n && boxLook(n, devices, view, map.now, map.neighbors).name).join(' to ')
   }
   /** With moving traffic, a line says how much goes each way. */
   const ratesAt = (i: number) => {
@@ -149,7 +158,7 @@ const Drawn = memo(function Drawn({ map, view, level, scale, chosen, found, rate
       {level !== 'far' && d.zones.map((z) => <ZoneShape key={`zone ${z.id}`} zone={z} change={changes.get(z.id)} size={sized(11, scale, 14)} on={chosen !== null && 'zone' in chosen && chosen.zone === z.id} onChoose={edit && (() => onChoose({ zone: z.id }))} />)}
       {level !== 'far' && <Captions map={map} size={sized(10, scale, 13)} />}
       {groups.map((g) => (
-        <g key={g.join()} className={cx(found && 'opacity-40')}>
+        <g key={g.join()} className={cx('transition-opacity', found ? 'opacity-40' : lit && 'opacity-20')}>
           {/* What a line crosses gets a gap, but not those of its own trunk. */}
           {g.map((i) => (
             <path key={i} d={pathOf(d.lines[i]?.path ?? [])} fill="none" className="stroke-bg" strokeWidth={7} strokeLinejoin="round" />
@@ -164,6 +173,9 @@ const Drawn = memo(function Drawn({ map, view, level, scale, chosen, found, rate
           )}
         </g>
       ))}
+      {lit &&
+        !found &&
+        d.lines.map((l, i) => lit.lines.has(i) && <LineShape key={`lit ${i}`} path={pathOf(l.path)} look={looks[i]} thin={Boolean(thin[i])} scale={scale} />)}
       {d.lines.map((l, i) => {
         const id = l.links[0]
         if (id === undefined) return null
@@ -199,15 +211,25 @@ const Drawn = memo(function Drawn({ map, view, level, scale, chosen, found, rate
             </g>
           )
         })}
-      {d.nodes.map((n) => {
+      {d.nodes.map((n, i) => {
         const id = n.devices[0]
         if (id === undefined) return null
-        const look = boxLook(n, devices, view, map.now)
+        const look = boxLook(n, devices, view, map.now, map.neighbors)
         const faint = found !== null && !n.devices.some((x) => found.has(x))
+        const dark = faint || (lit !== null && !found && !lit.boxes.has(i))
         const shape = <Box node={n} look={look} level={level} named={!whole} scale={scale} on={has(n)} />
+        const other = siteOfBox(id)
+        if (other !== null && onNeighbor && map.neighbors?.some((s) => s.id === other)) {
+          return (
+            <g key={id} {...press(() => onNeighbor(other))} {...pointed(`box ${i}`)} aria-label={look.full} className={cx('group cursor-pointer outline-none transition-opacity', dark && 'opacity-30')}>
+              <title>{`Go to ${look.name}`}</title>
+              {shape}
+            </g>
+          )
+        }
         if (id < 0) {
           return (
-            <g key={id} className={cx(faint && 'opacity-30')}>
+            <g key={id} className={cx('transition-opacity', dark && 'opacity-30')}>
               <title>{look.full}</title>
               {shape}
             </g>
@@ -217,10 +239,11 @@ const Drawn = memo(function Drawn({ map, view, level, scale, chosen, found, rate
           <g
             key={id}
             {...press(() => onChoose({ device: id }), edit && n.devices.length === 1 ? (columns, rows) => edit.onNudge(id, columns, rows) : undefined)}
+            {...pointed(`box ${i}`)}
             data-grab={edit && n.devices.length === 1 ? `device ${id}` : undefined}
             aria-label={look.full}
             aria-pressed={has(n)}
-            className={cx('group outline-none', edit && n.devices.length === 1 ? 'cursor-move' : 'cursor-pointer', faint && 'opacity-30')}
+            className={cx('group outline-none transition-opacity', edit && n.devices.length === 1 ? 'cursor-move' : 'cursor-pointer', dark && 'opacity-30')}
           >
             <title>{look.full}</title>
             {shape}
@@ -229,10 +252,28 @@ const Drawn = memo(function Drawn({ map, view, level, scale, chosen, found, rate
         )
       })}
       {level !== 'far' && d.notes.map((n) => <NoteShape key={`note ${n.id}`} rect={n.rect} change={changes.get(n.id)} size={sized(11, scale, 13)} on={chosen !== null && 'note' in chosen && chosen.note === n.id} grab={edit && `note ${n.id}`} onChoose={edit && (() => onChoose({ note: n.id }))} />)}
-      {whole && frames.map((f) => <Site key={`site ${f.site}`} rect={f.rect} name={f.name} own={f.own} size={site} scale={scale} onOpen={() => onSite(f.rect)} />)}
+      {whole && frames.map((f) => (
+        <g key={`site ${f.site}`} {...pointed(`site ${f.site}`)} className={cx('transition-opacity', lit && !lit.sites.has(f.site) && 'opacity-40')}>
+          <Site rect={f.rect} name={f.name} own={f.own} size={sizeIn(f)} scale={scale} onOpen={() => onSite(f.rect)} />
+        </g>
+      ))}
     </g>
   )
 })
+
+/** The boxes and lines that one box, or a whole site, is linked to. */
+function litBy(map: NetworkMap, near: string | null) {
+  if (near === null) return null
+  const d = map.drawing
+  const [kind, id] = near.split(' ')
+  const by = new Map(map.devices.map((x) => [x.id, map.group === 'vlan' ? x.vlan : x.site_id]))
+  const siteOf = (n: number) => by.get(d.nodes[n]?.devices[0] ?? 0)
+  const own = (n: number) => (kind === 'box' ? n === Number(id) : String(siteOf(n)) === id)
+  const lines = new Set(d.lines.flatMap((l, i) => (own(l.from) || own(l.to) ? [i] : [])))
+  const boxes = new Set([...d.nodes.keys()].filter(own))
+  for (const i of lines) for (const n of [d.lines[i]?.from, d.lines[i]?.to]) if (n !== undefined) boxes.add(n)
+  return { lines, boxes, sites: new Set([...boxes].map(siteOf)) }
+}
 
 /** With how many devices it has, where there is room. */
 function titleOf(site: string, own: MapDevice[], room: number, size: number): string[] {
@@ -246,7 +287,7 @@ function titleOf(site: string, own: MapDevice[], room: number, size: number): st
 function Captions({ map, size }: { map: NetworkMap; size: number }) {
   return map.drawing.captions.map((c) => (
     <text key={`${c.rect.x} ${c.rect.y}`} x={c.rect.x} y={c.rect.y + 12} fontSize={size} fontWeight={600} className="fill-muted/80">
-      {c.caption === 'not_linked' ? 'NOT LINKED' : TIER_NAMES[c.caption.tier]}
+      {c.caption === 'not_linked' ? 'NOT LINKED' : c.caption.tier === 'internet' && map.neighbors?.length ? 'LEADS TO' : TIER_NAMES[c.caption.tier]}
     </text>
   ))
 }
@@ -296,26 +337,32 @@ function Box({ node, look, level, named, scale, on }: { node: Node; look: BoxLoo
   const size = Math.max(Math.min(large, (r.w - 10) / width(name || ' ', 1)), sized(9, scale, large))
   const second = sized(10, scale, 12)
   const words = cutName(name, r.w - 10, size)
+  // The name of another site is read as a whole, in two lines if need be.
+  const other = siteOfBox(node.devices[0] ?? 0) !== null
+  const halves = Math.min(size, sized(10, scale, r.h * 0.4))
+  const two = other && level !== 'far' && width(name, size) > r.w - 10 ? twoLines(name, r.w - 10, halves) : null
   const y = r.y + r.h / 2
   return (
     <>
-      <rect x={r.x - 4} y={r.y - 4} width={r.w + 8} height={r.h + 8} rx={cloud ? (r.h + 8) / 2 : 11} strokeWidth={2} className={cx('fill-none stroke-brand group-focus-visible:opacity-100', on ? 'opacity-100' : 'opacity-0 group-hover:opacity-50')} />
+      <rect x={r.x - 4} y={r.y - 4} width={r.w + 8} height={r.h + 8} rx={cloud && !other ? (r.h + 8) / 2 : 11} strokeWidth={2} className={cx('fill-none stroke-brand group-focus-visible:opacity-100', on ? 'opacity-100' : 'opacity-0 group-hover:opacity-50')} />
       {/* So that lines end at the box, whatever its tint. */}
-      <rect x={r.x} y={r.y} width={r.w} height={r.h} rx={cloud ? r.h / 2 : 8} className="fill-surface" />
+      <rect x={r.x} y={r.y} width={r.w} height={r.h} rx={cloud && !other ? r.h / 2 : 8} className="fill-surface" />
       <rect
         x={r.x}
         y={r.y}
         width={r.w}
         height={r.h}
-        rx={cloud ? r.h / 2 : 8}
+        rx={cloud && !other ? r.h / 2 : 8}
         strokeWidth={(down ? 2 : 1.2) / Math.min(1, scale)}
         strokeDasharray={folded ? '4 3' : undefined}
         className={cx(cloud ? 'fill-brand/15 stroke-brand' : STROKE[look.tone], !cloud && (down ? 'fill-crit/20' : 'fill-transparent'))}
       />
       {look.hypervisor && <rect x={r.x + 3} y={r.y + 3} width={r.w - 6} height={r.h - 6} rx={5} strokeWidth={1.2 / Math.min(1, scale)} className={cx('fill-none', STROKE[look.tone])} />}
-      <text x={middle} y={more ? y - 3 : y + size * 0.35} fontSize={size} fontWeight={down ? 600 : 500} textAnchor="middle" className="fill-fg">
-        {words}
-      </text>
+      {(two ?? [words]).map((line, i) => (
+        <text key={i} x={middle} y={two ? y + halves * 0.35 + (i - (two.length - 1) / 2) * halves * 1.15 : more ? y - 3 : y + size * 0.35} fontSize={two ? halves : size} fontWeight={down ? 600 : 500} textAnchor="middle" className="fill-fg">
+          {line}
+        </text>
+      ))}
       {more && (
         <text x={middle} y={y + 14} fontSize={second} textAnchor="middle" className={down ? 'fill-crit' : 'fill-muted'}>
           {cut(more, r.w - 10, second)}
@@ -331,7 +378,7 @@ function Site({ rect: r, name, own, size, scale, onOpen }: { rect: Rect; name: s
   const down = own.filter(isDown).length
   const more = down > 0 ? `${down} down` : count(own.length, 'device')
   const y = r.y + r.h / 2
-  const names = twoLines(name, r.w * 0.95, size)
+  const names = twoLines(name, r.w * 0.92, size)
   return (
     <g {...press(onOpen)} aria-label={`${name}, ${count(own.length, 'device')}${down > 0 ? `, ${down} down` : ''}`} className="group cursor-pointer outline-none">
       <title>{name}</title>
@@ -357,17 +404,6 @@ function PinSign({ x, y }: { x: number; y: number }) {
       <path d="M-2.2 -3.4H2.2M-1.4 -3.4V-0.4L-2.6 1H2.6L1.4 -0.4V-3.4M0 1V4" fill="none" strokeWidth={1.2} strokeLinecap="round" strokeLinejoin="round" className="stroke-bg" />
     </g>
   )
-}
-
-/** Two lines, broken between words. */
-function twoLines(words: string, room: number, size: number): string[] {
-  const fits = (s: string) => width(s, size) <= room
-  if (fits(words)) return [words]
-  const all = words.split(' ')
-  let first = ''
-  while (all[0] !== undefined && fits(`${first} ${all[0]}`.trim())) first = `${first} ${all.shift()}`.trim()
-  if (!first) return [cut(words, room, size)]
-  return [first, cut(all.join(' '), room, size)]
 }
 
 const wrote = (c: MapChange) => `${c.words}\n${c.by}, ${new Date(c.at * 1000).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}`

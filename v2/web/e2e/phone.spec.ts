@@ -55,7 +55,8 @@ const tall = async (page: Page) => {
     await r.fulfill({ response: answer, json: map })
   })
   await page.goto('/map')
-  await page.getByRole('combobox', { name: 'Map', exact: true }).selectOption({ label: '\u00a0\u00a0HQ' })
+  await page.getByRole('combobox', { name: 'Go to a site or device' }).click()
+  await page.getByRole('option', { name: /HQ/ }).click()
   return page.getByRole('group', { name: 'Map of HQ' })
 }
 

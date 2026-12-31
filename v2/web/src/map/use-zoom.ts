@@ -9,7 +9,9 @@ export interface Camera extends Point {
 const PAD = 12
 const MOST = 2.5
 /** Small maps are not blown up. */
-const FIT_MOST = 1.25
+const FIT_MOST = 1.35
+/** How long a jump takes, in milliseconds. */
+const GLIDE = 260
 
 /** All of it, in the middle. */
 export function fitted(size: { w: number; h: number }, of: Rect, most = FIT_MOST, pad = PAD, doubles = false): Camera {
@@ -30,6 +32,15 @@ export function zoomed(c: Camera, by: number, at: Point, least: number, most = M
 export function atLeast(c: Camera, size: { w: number }, of: Rect, least: number, pad = PAD): Camera {
   if (c.scale >= least) return c
   return { scale: least, x: size.w / 2 - (of.x + of.w / 2) * least, y: pad - of.y * least }
+}
+
+/** On the way from one to the other. The scale changes evenly to the eye, and
+ * the middle of the picture moves straight. */
+export function between(a: Camera, b: Camera, part: number): Camera {
+  const scale = a.scale * (b.scale / a.scale) ** part
+  // How much of the way the scale has gone: things then never swing out.
+  const k = Math.abs(b.scale - a.scale) < 1e-6 ? part : (scale - a.scale) / (b.scale - a.scale)
+  return { scale, x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k }
 }
 
 /** Two fingers: what was between them stays there. */
@@ -78,28 +89,66 @@ export function useZoom(box: RefObject<HTMLElement>, w: number, h: number, held?
   const latest = useRef({ now, all, held, limits, fit, size })
   latest.current = { now, all, held, limits, fit, size }
 
-  const zoom = useCallback((by: number, at?: Point) => {
-    const el = box.current
-    const { now, all, limits } = latest.current
-    setCamera(zoomed(now, by, at ?? { x: (el?.clientWidth ?? 0) / 2, y: (el?.clientHeight ?? 0) / 2 }, Math.min(all.scale, limits?.least ?? 1), limits?.most))
-  }, [box])
+  // A jump is shown as a short move, so that a person sees where it goes.
+  const gliding = useRef(0)
+  // Where it goes. A second click before it is there goes on from there.
+  const goal = useRef<Camera | null>(null)
+  const still = useCallback(() => {
+    cancelAnimationFrame(gliding.current)
+    goal.current = null
+  }, [])
+  useEffect(() => still, [still])
+  const glide = useCallback(
+    (to: Camera | null) => {
+      still()
+      const from = latest.current.now
+      if (latest.current.size.w === 0 || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return setCamera(to)
+      goal.current = to ?? latest.current.all
+      const start = performance.now()
+      const step = (at: number) => {
+        const part = Math.min(1, Math.max(0, (at - start) / GLIDE))
+        if (part === 1) {
+          goal.current = null
+          return setCamera(to)
+        }
+        setCamera(between(from, to ?? latest.current.all, 1 - (1 - part) ** 3))
+        gliding.current = requestAnimationFrame(step)
+      }
+      gliding.current = requestAnimationFrame(step)
+    },
+    [still],
+  )
+
+  const closer = useCallback((by: number, at?: Point) => {
+    const { now, all, limits, size } = latest.current
+    return zoomed(goal.current ?? now, by, at ?? { x: size.w / 2, y: size.h / 2 }, Math.min(all.scale, limits?.least ?? 1), limits?.most)
+  }, [])
+  const zoom = useCallback((by: number, at?: Point) => glide(closer(by, at)), [closer, glide])
 
   /** The click at the end of a drag chooses nothing. */
   const dragged = useCallback(() => moved.current, [])
   /** Shows this part, as large as it fits, and at least so large. */
-  const look = useCallback((at: Rect, least = 0) => setCamera(atLeast(latest.current.fit(at), latest.current.size, at, least)), [])
+  const look = useCallback((at: Rect, least = 0) => glide(atLeast(latest.current.fit(at), latest.current.size, at, least)), [glide])
 
   useEffect(() => {
     const el = box.current
     if (!el) return
     const seen = new ResizeObserver(() => setSize({ w: el.clientWidth, h: el.clientHeight }))
     seen.observe(el)
-    // Pinching, or the wheel with Ctrl: without it, the page scrolls.
+    // The wheel, two fingers on a trackpad, or a pinch, which comes as a wheel
+    // with Ctrl and in smaller steps.
     const wheel = (e: WheelEvent) => {
-      if (!e.ctrlKey && !e.metaKey) return
       e.preventDefault()
+      still()
       const at = el.getBoundingClientRect()
-      zoom(Math.exp(-Math.max(-60, Math.min(60, e.deltaY)) / 120), { x: e.clientX - at.left, y: e.clientY - at.top })
+      const lines = e.deltaMode === WheelEvent.DOM_DELTA_LINE ? 20 : 1
+      const by = Math.max(-60, Math.min(60, e.deltaY * lines)) / (e.ctrlKey ? 120 : 260)
+      setCamera(closer(Math.exp(-by), { x: e.clientX - at.left, y: e.clientY - at.top }))
+    }
+    const twice = (e: MouseEvent) => {
+      if (e.target instanceof Element && e.target.closest('[role=button]')) return
+      const at = el.getBoundingClientRect()
+      zoom(1.8, { x: e.clientX - at.left, y: e.clientY - at.top })
     }
     let from: (Point & { camera: Camera; id: number }) | null = null
     // Where the fingers are, in the box, and where a pinch started.
@@ -115,6 +164,7 @@ export function useZoom(box: RefObject<HTMLElement>, w: number, h: number, held?
     }
     const down = (e: PointerEvent) => {
       if (e.button !== 0) return
+      still()
       if (fingers.size === 0) moved.current = false
       if (latest.current.held?.(e)) return
       if (e.pointerType === 'touch') {
@@ -156,6 +206,7 @@ export function useZoom(box: RefObject<HTMLElement>, w: number, h: number, held?
       setDragging(false)
     }
     el.addEventListener('wheel', wheel, { passive: false })
+    el.addEventListener('dblclick', twice)
     el.addEventListener('pointerdown', down)
     el.addEventListener('pointermove', move)
     el.addEventListener('pointerup', up)
@@ -163,12 +214,13 @@ export function useZoom(box: RefObject<HTMLElement>, w: number, h: number, held?
     return () => {
       seen.disconnect()
       el.removeEventListener('wheel', wheel)
+      el.removeEventListener('dblclick', twice)
       el.removeEventListener('pointerdown', down)
       el.removeEventListener('pointermove', move)
       el.removeEventListener('pointerup', up)
       el.removeEventListener('pointercancel', up)
     }
-  }, [box, zoom])
+  }, [box, zoom, closer, still])
 
   return {
     camera: now,
@@ -177,18 +229,18 @@ export function useZoom(box: RefObject<HTMLElement>, w: number, h: number, held?
     dragging,
     dragged,
     zoom,
-    fit: () => setCamera(null),
+    fit: () => glide(null),
     look,
     /** Brings it into the middle, at a size that can be read. The panel at
      * the right covers `right` pixels. */
     center: (at: Rect, right = 0) => {
       const scale = Math.max(now.scale, 0.9)
-      setCamera({ scale, x: (size.w - right) / 2 - (at.x + at.w / 2) * scale, y: size.h / 2 - (at.y + at.h / 2) * scale })
+      glide({ scale, x: (size.w - right) / 2 - (at.x + at.w / 2) * scale, y: size.h / 2 - (at.y + at.h / 2) * scale })
     },
     /** Moves the drawing only as far as it takes to see it beside the panel. */
     reveal: (at: Rect, right: number) => {
       const over = now.x + (at.x + at.w) * now.scale + PAD - (size.w - right)
-      if (over > 0) setCamera({ ...now, x: Math.max(now.x - over, PAD - at.x * now.scale) })
+      if (over > 0) glide({ ...now, x: Math.max(now.x - over, PAD - at.x * now.scale) })
     },
   }
 }

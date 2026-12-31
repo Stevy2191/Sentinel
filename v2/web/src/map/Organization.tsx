@@ -1,16 +1,17 @@
-import { useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { ErrorState } from '../feedback/ErrorState'
 import { Loading } from '../feedback/Loading'
 import { TONES } from '../status/states'
 import { Time } from '../time/Time'
-import { Button, Popover, Table, cx, type Column } from '../ui'
-import { Legend } from './Legend'
+import { Popover, Table, cx, type Column } from '../ui'
+import { LegendButton } from './LegendButton'
 import { count, nameOf, percent, saidBy, shortSpeed, type MapView } from './map'
 import { inTrouble, looksOf, milliseconds, rowsOf, rowsWith, useSitesMap, type End, type LinkRow, type Shows, type SiteLook, type SiteOnMap, type SitesMap } from './sites'
 import { SitesPicture } from './SitesPicture'
 import { TrafficButton } from './TrafficButton'
 import { useZoom } from './use-zoom'
+import { ZoomButtons } from './ZoomButtons'
 
 interface OrganizationProps {
   folder: number
@@ -19,13 +20,14 @@ interface OrganizationProps {
   /** Dots move on the lines, as much as there is traffic. */
   traffic: boolean
   onTraffic: (on: boolean) => void
-  switcher: ReactNode
+  /** What is typed at the top. */
+  words: string
 }
 
 /** A map with one box per site, or the list of the links between them. */
-export function Organization({ folder, shows, color, traffic, onTraffic, switcher }: OrganizationProps) {
+export function Organization({ folder, shows, color, traffic, onTraffic, words }: OrganizationProps) {
+  const [about, setAbout] = useState('')
   const query = useSitesMap(folder)
-  const [words, setWords] = useState('')
   const [, setParams] = useSearchParams()
   const map = query.data
   if (!map) return query.isError ? <ErrorState error={query.error} what="the map of the sites" onRetry={() => void query.refetch()} /> : <Loading full />
@@ -34,12 +36,12 @@ export function Organization({ folder, shows, color, traffic, onTraffic, switche
     color,
     traffic,
     onTraffic,
-    switcher,
     words,
-    onWords: setWords,
+    about,
+    onAbout: setAbout,
     old: query.isError ? query.dataUpdatedAt : null,
     onLinks: (about) => {
-      setWords(about)
+      setAbout(about)
       setParams({ folder: String(folder), view: 'links' })
     },
   }
@@ -51,11 +53,12 @@ interface ViewProps {
   color: MapView['color']
   traffic: boolean
   onTraffic: (on: boolean) => void
-  switcher: ReactNode
   words: string
-  onWords: (words: string) => void
   /** When it was read last, if that is not now. */
   old: number | null
+  /** What the list is about; '' for all links. */
+  about: string
+  onAbout: (about: string) => void
   /** Shows the links of a site; '' for all. */
   onLinks: (about: string) => void
 }
@@ -73,37 +76,26 @@ interface FrameProps extends ViewProps {
   looks: Map<number, SiteLook>
   /** How many there are, or were found. */
   status: string
-  onEnter?: () => void
+  /** Of the list. */
+  filter?: ReactNode
   /** At the right of the bar. */
   actions?: ReactNode
   children: ReactNode
 }
 
-function Frame({ map, switcher, words, onWords, old, looks, status, onEnter, actions, children }: FrameProps) {
+function Frame({ map, words, old, filter, looks, status, actions, children }: FrameProps) {
   const open = useOpenSite(map)
   const trouble = inTrouble(map, looks)
   const down = trouble.filter((s) => looks.get(s.id)?.tone === 'crit').length
   return (
     <section aria-label="Map" className="flex min-h-0 flex-1 flex-col rounded-lg light-edge bg-surface">
-      <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-line px-4 py-2.5 text-sm">
-        {switcher}
-        <input
-          type="search"
-          aria-label="Find a site"
-          placeholder="Find a site…"
-          value={words}
-          onChange={(e) => onWords(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') onEnter?.()
-            if (e.key === 'Escape') onWords('')
-          }}
-          className="h-10 w-56 rounded-md border border-line bg-bg px-3 text-sm text-fg"
-        />
+      <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-line px-4 py-1.5 text-sm">
         <span role="status" className="text-muted">
           {status}
         </span>
+        {filter}
         {!words.trim() && trouble.length > 0 && (
-          <Popover label={<span className={down > 0 ? 'text-crit' : 'text-warn'}>{down > 0 ? `${down} down` : `${trouble.length} with a problem`}</span>} title="Sites with a problem" align="left">
+          <Popover label={<span className={down > 0 ? 'text-crit' : 'text-warn'}>{down > 0 ? `${down} down` : `${trouble.length} with a problem`}</span>} title="Sites with a problem" align="left" size="sm">
             {() => <SiteList sites={trouble} looks={looks} onOpen={open} />}
           </Popover>
         )}
@@ -125,39 +117,38 @@ function SitesView(props: ViewProps) {
   const open = useOpenSite(map)
   const box = useRef<HTMLDivElement>(null)
   const zoom = useZoom(box, map.drawing.width, map.drawing.height)
+  const going = useRef(0)
+  useEffect(() => () => window.clearTimeout(going.current), [])
+  /** Closer to the site first, so that a person sees where they go. */
+  const enter = (id: number) => {
+    const rect = map.drawing.boxes.find((b) => b.site === id)?.rect
+    if (rect) zoom.look(rect)
+    going.current = window.setTimeout(() => open(id), rect ? 200 : 0)
+  }
   const w = words.trim().toLowerCase()
   const hits = w ? map.sites.filter((s) => [s.name, s.label, s.head].some((n) => n?.toLowerCase().includes(w))) : []
-  const status = !w ? count(map.sites.length, 'site') : hits.length === 0 ? 'Not on this map' : `${hits.length} found`
+  const status = hits.length === 0 ? count(map.sites.length, 'site') : `${hits.length} found`
   const more = map.drawing.more
   return (
     <Frame
       {...props}
       looks={looks.sites}
       status={status}
-      onEnter={() => hits[0] && open(hits[0].id)}
       actions={
         <>
-          <Button aria-label="Zoom out" onClick={() => zoom.zoom(1 / 1.3)}>
-            −
-          </Button>
-          <Button aria-label="Zoom in" onClick={() => zoom.zoom(1.3)}>
-            +
-          </Button>
-          <Button onClick={zoom.fit}>Fit</Button>
+          {more > 0 && (
+            <button type="button" className="text-xs text-brand hover:underline" onClick={() => onLinks('')}>
+              {count(more, 'more link is', 'more links are')} in the list
+            </button>
+          )}
+          <LegendButton color={color} traffic={traffic} />
           <TrafficButton on={traffic} onChange={onTraffic} />
+          <ZoomButtons onZoom={zoom.zoom} onFit={zoom.fit} />
         </>
       }
     >
       <div className="min-h-0 flex-1">
-        <SitesPicture map={map} looks={looks} camera={zoom.camera} box={box} dragging={zoom.dragging} traffic={traffic && old === null} found={w ? new Set(hits.map((h) => h.id)) : null} onSite={(id) => void (zoom.dragged() || open(id))} onLine={(id) => void (zoom.dragged() || onLinks(nameOf(map.sites.find((s) => s.id === id) ?? { name: '', label: null })))} />
-      </div>
-      <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-2 border-t border-line px-4 py-2.5">
-        <Legend color={color} traffic={traffic} />
-        {more > 0 && (
-          <button type="button" className="text-xs text-brand hover:underline" onClick={() => onLinks('')}>
-            {count(more, 'more link is', 'more links are')} in the list
-          </button>
-        )}
+        <SitesPicture map={map} looks={looks} camera={zoom.camera} box={box} dragging={zoom.dragging} traffic={traffic && old === null} found={hits.length > 0 ? new Set(hits.map((h) => h.id)) : null} onSite={(id) => void (zoom.dragged() || enter(id))} onLine={(id) => void (zoom.dragged() || onLinks(nameOf(map.sites.find((s) => s.id === id) ?? { name: '', label: null })))} />
       </div>
     </Frame>
   )
@@ -259,12 +250,27 @@ function LinkName({ row: { circuit, from, link } }: { row: LinkRow }) {
 }
 
 function LinksView(props: ViewProps) {
-  const { map, words } = props
+  const { map, about, onAbout } = props
   const looks = useMemo(() => looksOf(map, 'use').sites, [map])
   const rows = useMemo(() => rowsOf(map), [map])
-  const some = rowsWith(rows, words)
+  const some = rowsWith(rows, about)
   return (
-    <Frame {...props} looks={looks} status={count(some.length, 'link')}>
+    <Frame
+      {...props}
+      looks={looks}
+      status={count(some.length, 'link')}
+      filter={
+        <input
+          type="search"
+          aria-label="Filter the links"
+          placeholder="Filter…"
+          value={about}
+          onChange={(e) => onAbout(e.target.value)}
+          onKeyDown={(e) => e.key === 'Escape' && onAbout('')}
+          className="h-8 w-56 rounded-md border border-line bg-bg px-3 text-sm text-fg"
+        />
+      }
+    >
       {/* The frame is there already. */}
       <div className="flex min-h-0 flex-1 flex-col *:rounded-none *:border-0">
         <Table label="Links between sites" columns={COLUMNS} rows={some} rowKey={(r) => r.key} empty={rows.length === 0 ? 'No links between these sites are known. Cables show by themselves; for a circuit, choose where it leads to on the page of its site.' : 'No link goes there.'} />

@@ -26,7 +26,7 @@ what you need when it is down: who to call, and which number they ask for.
 1. Choose **+ Circuit**.
 2. Give it a **Name**, and say if it is the primary or a backup.
 3. If it goes to another site, choose that under **Leads to**. It then shows on the
-   [map of the sites](network-map.md#several-sites-at-once). Write it down at one end only.
+   [map of the sites](network-map.md#start-with-the-sites). Write it down at one end only.
 4. Choose the **Device** and the **Port** it is plugged in to. The list has the
    network devices, those of this site first.
 5. Fill in the **Speed** you pay for, in Mb/s. Without it, Sentinel uses the

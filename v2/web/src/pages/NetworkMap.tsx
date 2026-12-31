@@ -11,8 +11,9 @@ import { Details, DeviceList } from '../map/Details'
 import { again, area, gridAt, movedHosts, moves, rectOf, slotAt, unitsOf, without, withMore, type Change, type Slot } from '../map/edit'
 import { EditBar, type Tool } from '../map/EditBar'
 import { EditPanel, type Draft } from '../map/EditPanel'
-import { count, downOn, find, isReached, lineOf, nodeOf, openWhich, useMapChoices, useNetworkMap, type Chosen, type Grid, type MapView, type NetworkMap as Shown, type Rect } from '../map/map'
-import { Legend } from '../map/Legend'
+import { count, downOn, find, isReached, lineOf, nodeOf, openWhich, useMapChoices, useNetworkMap, wholeOf, type Chosen, type Grid, type MapChoice, type MapView, type NetworkMap as Shown, type Rect } from '../map/map'
+import { GoTo } from '../map/GoTo'
+import { LegendButton } from '../map/LegendButton'
 import { Held } from '../map/Held'
 import { MapSettings } from '../map/MapSettings'
 import { Organization } from '../map/Organization'
@@ -24,30 +25,47 @@ import { useEditing } from '../map/use-editing'
 import { useGrab, type Grab } from '../map/use-grab'
 import { useMapView } from '../map/use-map-view'
 import { useZoom } from '../map/use-zoom'
+import { ZoomButtons } from '../map/ZoomButtons'
 import { Time } from '../time/Time'
-import { Button, Popover, cx, useNarrow } from '../ui'
+import { Button, Popover, Select, cx, useNarrow } from '../ui'
 
 /** At this size the devices of a site show, not one box for all of it. */
 const SITE_LEAST = 0.5
 /** Room for what was clicked, at the right of the map. */
 const PANEL = 400
 
-const CONTROL = 'h-10 rounded-md border border-line bg-bg px-3 text-sm text-fg'
+const COLORS = [
+  { value: 'use', label: 'Utilization' },
+  { value: 'errors', label: 'Errors' },
+]
+const LAYERS = [
+  { value: '2+3', label: 'Layer 2 + 3' },
+  { value: '3', label: 'Layer 3 only' },
+]
+const GROUPS = [
+  { value: 'site', label: 'Site' },
+  { value: 'role', label: 'Role' },
+  { value: 'vlan', label: 'VLAN' },
+]
 
 export function NetworkMap() {
   const [params, setParams] = useSearchParams()
-  const { view: own, folder: last, shows: kept, change, opened, show } = useMapView()
+  const { view: own, folder: last, opens: kept, change, opened, show } = useMapView()
   const tv = useTv()
   // On a phone the choices above the map are behind a button.
   const narrow = useNarrow()
   const [looks, setLooks] = useState(false)
+  const [words, setWords] = useState('')
   const choices = useMapChoices()
   const wanted = Number(params.get('folder')) || null
   // A device that the address names shows, also when access switches are
   // turned off, until somebody changes the settings.
   const named = params.has('host')
   const view = named && !own.access ? { ...own, access: true } : own
-  const which = choices.data && openWhich(choices.data, wanted, last)
+  const found = choices.data && openWhich(choices.data, wanted, last)
+  const whole = choices.data && found && wholeOf(choices.data, found)
+  // Without an address it opens with all sites, not inside the last one.
+  const which = wanted === null ? (whole ?? found) : found
   const shows = named ? 'devices' : showsOf(which?.sites ?? 0, params.get('view'), kept)
   const map = useNetworkMap(shows === 'devices' ? which?.id : undefined, view, true)
   useCrumb(which?.name)
@@ -69,28 +87,29 @@ export function NetworkMap() {
     opened(id)
     setParams({ folder: String(id) })
   }
-  const switcher = which.sites > 1 && (
-    <Switch
-      value={shows}
-      onChange={(next) => {
-        show(next)
-        setParams({ folder: String(which.id), view: next })
-      }}
-    />
-  )
+  const inside = whole !== undefined && whole.id !== which.id
+  const toDevice = (host: number, site: number | null) => {
+    const own = choices.data.find((c) => c.id === site)
+    const here = shows === 'devices' && map.data?.devices.some((d) => d.id === host)
+    setParams({ folder: String(here || !own ? which.id : own.id), view: 'devices', host: String(host) })
+  }
   return (
-    <div className="flex h-full min-h-[47rem] flex-col gap-4 md:min-h-[34rem]">
+    <div className="flex h-full min-h-[47rem] flex-col gap-3 md:min-h-[34rem]">
       <PageHeader
         title="Network map"
         actions={
           <>
-            <select aria-label="Map" className={cx(CONTROL, 'max-w-64')} value={which.id} onChange={(e) => open(Number(e.target.value))}>
-              {choices.data.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {'\u00a0\u00a0'.repeat(c.above.length) + c.name}
-                </option>
-              ))}
-            </select>
+            <GoTo choices={choices.data} whole={whole?.id ?? which.id} view={view} words={words} onWords={setWords} onMap={open} onDevice={toDevice} />
+            {whole && (
+              <Switch
+                value={inside ? 'sites' : shows}
+                onChange={(next) => {
+                  show(next)
+                  opened(whole.id)
+                  setParams({ folder: String(whole.id), view: next })
+                }}
+              />
+            )}
             {narrow && (
               <Button aria-expanded={looks} onClick={() => setLooks(!looks)}>
                 Options
@@ -99,38 +118,42 @@ export function NetworkMap() {
                 </span>
               </Button>
             )}
-            {(!narrow || looks) && (
-              <>
-                {shows === 'devices' && (
-                  <>
-                    <select aria-label="Layer" className={CONTROL} value={view.routing ? '3' : '2+3'} onChange={(e) => settings({ routing: e.target.value === '3' })}>
-                      <option value="2+3">Layer 2 + 3</option>
-                      <option value="3">Layer 3 only</option>
-                    </select>
-                    <select aria-label="Group by" className={CONTROL} value={view.group} onChange={(e) => settings({ group: e.target.value as MapView['group'] })}>
-                      <option value="site">Group by site</option>
-                      <option value="role">Group by role</option>
-                      <option value="vlan">Group by VLAN</option>
-                    </select>
-                  </>
+            {(!narrow || looks) && shows !== 'links' && (
+              <Popover label="View" title="View">
+                {() => (
+                  <div className="grid gap-4 p-1">
+                    <Select label="Color of links" value={view.color} options={COLORS} onChange={(e) => settings({ color: e.target.value as MapView['color'] })} />
+                    {shows === 'devices' && (
+                      <>
+                        <Select label="Layer" value={view.routing ? '3' : '2+3'} options={LAYERS} onChange={(e) => settings({ routing: e.target.value === '3' })} />
+                        <Select label="Group by" value={view.group} options={GROUPS} onChange={(e) => settings({ group: e.target.value as MapView['group'] })} />
+                        {map.data && <MapSettings map={map.data} view={view} onChange={settings} />}
+                      </>
+                    )}
+                  </div>
                 )}
-                {shows !== 'links' && (
-                  <select aria-label="Color of links" className={CONTROL} value={view.color} onChange={(e) => settings({ color: e.target.value as MapView['color'] })}>
-                    <option value="use">Links: utilization</option>
-                    <option value="errors">Links: errors</option>
-                  </select>
-                )}
-              </>
+              </Popover>
             )}
             <Button onClick={() => tv(`/tv/map?folder=${which.id}${which.sites > 1 ? `&view=${shows === 'links' ? 'sites' : shows}` : ''}`)}>TV mode</Button>
           </>
         }
       />
       {shows !== 'devices' ? (
-        <Organization key={which.id} folder={which.id} shows={shows} color={view.color} traffic={view.traffic} onTraffic={(traffic) => change({ traffic })} switcher={switcher} />
+        <Organization key={which.id} folder={which.id} shows={shows} color={view.color} traffic={view.traffic} onTraffic={(traffic) => change({ traffic })} words={words} />
       ) : map.data ? (
         // Another map starts from the beginning, not at the same corner.
-        <Whole key={map.data.id} more={!narrow || looks} switcher={switcher} map={map.data} view={view} old={map.isError} updated={map.dataUpdatedAt} onChange={settings} />
+        <Whole
+          key={map.data.id}
+          more={!narrow || looks}
+          back={inside && <BackTo whole={whole} onOpen={() => setParams({ folder: String(whole.id), view: 'sites' })} />}
+          words={words}
+          map={map.data}
+          view={view}
+          old={map.isError}
+          updated={map.dataUpdatedAt}
+          onChange={settings}
+          onNeighbor={open}
+        />
       ) : map.isError ? (
         <ErrorState error={map.error} what="the network map" onRetry={() => void map.refetch()} />
       ) : (
@@ -140,19 +163,32 @@ export function NetworkMap() {
   )
 }
 
+/** Out of a site again. */
+function BackTo({ whole, onOpen }: { whole: MapChoice; onOpen: () => void }) {
+  return (
+    <Button size="sm" title={`The sites of ${whole.name}`} onClick={onOpen}>
+      <span aria-hidden>←</span> All sites
+    </Button>
+  )
+}
+
 interface WholeProps {
   /** With the buttons that a phone keeps under Options. */
   more: boolean
-  switcher: ReactNode
+  /** Leads out of a site. */
+  back: ReactNode
+  /** What is typed at the top. */
+  words: string
   map: Shown
   view: MapView
   /** The last try to load it failed. */
   old: boolean
   updated: number
   onChange: (view: Partial<MapView>) => void
+  onNeighbor: (site: number) => void
 }
 
-function Whole({ more, switcher, map: loaded, view, old, updated, onChange }: WholeProps) {
+function Whole({ more, back, words, map: loaded, view, old, updated, onChange, onNeighbor }: WholeProps) {
   const editing = useEditing(loaded, view)
   const { map } = editing
   const on = editing.editing
@@ -163,11 +199,11 @@ function Whole({ more, switcher, map: loaded, view, old, updated, onChange }: Wh
     const host = Number(params.get('host'))
     return host ? { device: host } : null
   })
-  const [words, setWords] = useState('')
   const box = useRef<HTMLDivElement>(null)
   const zoom = useZoom(box, map.drawing.width, map.drawing.height, (e) => on && (tool === 'zone' || (e.target instanceof Element && e.target.closest('[data-grab]') !== null)))
   const hits = useMemo(() => find(map, words), [map, words])
-  const found = useMemo(() => (words.trim() ? new Set(hits.map((h) => h.id)) : null), [words, hits])
+  // What is typed can be at another site: then nothing here gets darker.
+  const found = useMemo(() => (hits.length > 0 ? new Set(hits.map((h) => h.id)) : null), [hits])
 
   const { dragged, look } = zoom
   const choose = (next: Chosen) => {
@@ -186,12 +222,6 @@ function Whole({ more, switcher, map: loaded, view, old, updated, onChange }: Wh
   latest.current = choose
   const onChoose = useCallback((next: Chosen) => latest.current(next), [])
   const site = useCallback((at: Rect) => void (dragged() || look(at, SITE_LEAST)), [dragged, look])
-  // Enter goes from one to the next.
-  const next = () => {
-    const at = hits.findIndex((h) => chosen && 'device' in chosen && h.id === chosen.device)
-    const hit = hits[(at + 1) % hits.length]
-    if (hit) show({ device: hit.id })
-  }
   // What was chosen can leave the map.
   const there = chosen && isThere(map, chosen) ? chosen : null
 
@@ -274,11 +304,12 @@ function Whole({ more, switcher, map: loaded, view, old, updated, onChange }: Wh
   const pending = grab?.key === 'area' ? { x: Math.min(grab.from.x, grab.to.x), y: Math.min(grab.from.y, grab.to.y), w: Math.abs(grab.to.x - grab.from.x), h: Math.abs(grab.to.y - grab.from.y) } : draft?.at
 
   // The address can name a device to show.
-  const asked = useRef(chosen !== null)
+  const wanted = Number(params.get('host')) || null
+  const asked = useRef<number | null>(null)
   useEffect(() => {
-    if (!zoom.ready || !asked.current) return
-    asked.current = false
-    show(chosen)
+    if (!zoom.ready || asked.current === wanted) return
+    asked.current = wanted
+    if (wanted !== null) show({ device: wanted })
   })
 
   const down = downOn(map)
@@ -292,25 +323,14 @@ function Whole({ more, switcher, map: loaded, view, old, updated, onChange }: Wh
     <section aria-label="Map" className="flex min-h-0 flex-1 flex-col rounded-lg light-edge bg-surface">
       <UnsavedGuard dirty={editing.dirty} query />
       {on && <EditBar editing={editing} tool={tool} first={map.devices.find((x) => x.id === first)} onTool={choice} onZoom={zoom.zoom} onFit={zoom.fit} />}
-      <div className={cx('shrink-0 flex-wrap items-center gap-3 border-b border-line px-4 py-2.5 text-sm', on ? 'hidden' : 'flex')}>
-        {switcher}
-        <input
-          type="search"
-          aria-label="Find on map"
-          placeholder="Find on map…"
-          value={words}
-          onChange={(e) => setWords(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') next()
-            if (e.key === 'Escape') setWords('')
-          }}
-          className={cx(CONTROL, 'w-56')}
-        />
+      <div className={cx('shrink-0 flex-wrap items-center gap-3 border-b border-line px-4 py-1.5 text-sm', on ? 'hidden' : 'flex')}>
+        {back}
+        {back && <h2 className="max-w-md truncate text-base font-semibold">{map.name}</h2>}
         <span role="status" className="text-muted">
-          {found ? (hits.length === 0 ? 'Not on this map' : `${hits.length} found`) : count(map.devices.length, 'device')}
+          {found ? `${hits.length} found` : count(map.devices.length, 'device')}
         </span>
         {!found && down.length > 0 && (
-          <Popover label={<span className="text-crit">{down.length} down</span>} title="Devices that are down" align="left">
+          <Popover label={<span className="text-crit">{down.length} down</span>} title="Devices that are down" align="left" size="sm">
             {(close) => (
               <DeviceList
                 label="Down"
@@ -330,25 +350,16 @@ function Whole({ more, switcher, map: loaded, view, old, updated, onChange }: Wh
         )}
         {map.drawing.plain && <span className="font-medium text-warn">Could not be laid out: shown as a list of boxes without links</span>}
         <div className="ml-auto flex flex-wrap gap-2 max-md:ml-0">
-          <Button aria-label="Zoom out" onClick={() => zoom.zoom(1 / 1.3)}>
-            −
-          </Button>
-          <Button aria-label="Zoom in" onClick={() => zoom.zoom(1.3)}>
-            +
-          </Button>
-          <Button onClick={zoom.fit}>Fit</Button>
+          <LegendButton color={view.color} drawn={map.links.some((l) => l.line)} reached={map.links.some(isReached)} standby={map.links.some((l) => l.redundancy)} hypervisors={map.devices.some((x) => x.kind === 'hypervisor')} traffic={view.traffic && !on} />
           {more && (
             <>
               <TrafficButton on={view.traffic} onChange={(traffic) => onChange({ traffic })} />
-              <Popover label="Map settings" title="Map settings">
-                {() => <MapSettings map={map} view={view} onChange={onChange} />}
-              </Popover>
               {map.can_edit && !map.drawing.plain && !old && (
                 <Button
+                  size="sm"
                   disabled={map.group !== 'site' || map.routing}
                   title={map.group !== 'site' || map.routing ? 'Group by site, with layer 2 + 3, to change the map' : undefined}
                   onClick={() => {
-                    setWords('')
                     choice(null)
                     editing.begin()
                   }}
@@ -358,20 +369,18 @@ function Whole({ more, switcher, map: loaded, view, old, updated, onChange }: Wh
               )}
             </>
           )}
+          <ZoomButtons onZoom={zoom.zoom} onFit={zoom.fit} />
         </div>
       </div>
       <div className="relative min-h-0 flex-1">
         <div className={cx('absolute inset-0', old && 'opacity-50 grayscale', tool && '[&_*]:!cursor-crosshair')} onClickCapture={write}>
-          <Picture map={map} view={view} moving={view.traffic && !on && !old} camera={zoom.camera} box={box} dragging={zoom.dragging} chosen={there} found={found} onChoose={onChoose} onSite={site} edit={edit}>
+          <Picture map={map} view={view} moving={view.traffic && !on && !old} camera={zoom.camera} box={box} dragging={zoom.dragging} chosen={there} found={found} onChoose={onChoose} onSite={site} onNeighbor={(id) => void (dragged() || onNeighbor(id))} edit={edit}>
             {on && <Held held={goal?.moved} to={goal?.rect ?? pending} from={first === null ? undefined : nodeOf(d, first)?.rect} scale={zoom.camera.scale} />}
           </Picture>
         </div>
         <div className="pointer-events-none absolute inset-y-3 right-3 w-96 max-w-[calc(100%-1.5rem)] *:pointer-events-auto">
           {on ? <EditPanel editing={editing} chosen={there} draft={draft} onDone={done} /> : <Details map={map} chosen={there} onChoose={show} />}
         </div>
-      </div>
-      <div className="border-t border-line px-4 py-2.5">
-        <Legend color={view.color} drawn={map.links.some((l) => l.line)} reached={map.links.some(isReached)} standby={map.links.some((l) => l.redundancy)} hypervisors={map.devices.some((x) => x.kind === 'hypervisor')} traffic={view.traffic && !on} />
       </div>
     </section>
   )

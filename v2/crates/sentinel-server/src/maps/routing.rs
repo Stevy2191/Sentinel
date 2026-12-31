@@ -59,6 +59,8 @@ impl World {
                 }
             }
             self.routing = Some(on);
+        } else {
+            self.tunnels = super::tunnels::paired(sentinel_store::tunnels::between(conn).await?);
         }
         Ok(())
     }

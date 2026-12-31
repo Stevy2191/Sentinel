@@ -25,13 +25,17 @@ use sqlx::PgConnection;
 use utoipa::{IntoParams, ToSchema};
 
 use super::auth::{Caller, field_error};
+use super::site_map::tunnel;
 use super::status::folders as scoped;
 use super::{ApiError, ApiJson, AppState};
 use crate::access::{Permission, Scope};
 use crate::maps::fast::{Fast, Wanted};
 use crate::maps::hand::{self, Drawn, Spot};
 use crate::maps::reached;
-use crate::maps::{Do, FOLDS, Group, INTERNET, Map, MapError, Role, View, World, draw, preview as try_out};
+use crate::maps::tunnels::Tunnel;
+use crate::maps::{
+    Do, FOLDS, Group, INTERNET, Map, MapError, Role, View, World, draw, neighbor, preview as try_out,
+};
 
 /// The routes.
 pub fn routes() -> Router<AppState> {
@@ -138,10 +142,14 @@ pub struct MapView {
     /// Goes up when the drawing is another one.
     pub version: i64,
     /// Where everything is. Device -1 is the internet, -2 everything
-    /// outside this map.
+    /// outside this map, and one below -1000 another site: -1005 is that
+    /// with the id 5.
     pub drawing: Drawing,
     /// The sites on it.
     pub sites: Vec<MapSite>,
+    /// The sites outside this map that something on it is linked to, as far
+    /// as the caller sees them.
+    pub neighbors: Vec<MapNeighbor>,
     /// The devices on it.
     pub devices: Vec<MapDevice>,
     /// The cables on it.
@@ -162,6 +170,15 @@ pub struct MapView {
     pub can_edit: bool,
     /// The time on the server (Unix seconds).
     pub now: i64,
+}
+
+/// A site outside a map.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct MapNeighbor {
+    /// Its id.
+    pub id: i64,
+    /// Its name.
+    pub name: String,
 }
 
 /// Something that was changed by hand.
@@ -377,6 +394,8 @@ pub struct MapDevice {
 pub struct MapEnd {
     /// The host; `null` for the internet and what is outside this map.
     pub host_id: Option<i64>,
+    /// The other site that it is in, when that has a box of its own.
+    pub site_id: Option<i64>,
     /// Its port, when that is known.
     pub port_id: Option<i64>,
     /// The name of the port.
@@ -1122,11 +1141,13 @@ async fn answer(
         .collect();
     let ids: Vec<i64> = net.devices.iter().map(|d| d.id).filter(|d| *d > 0).collect();
     let stations = store::stations(conn, &ids).await.map_err(ApiError::internal)?;
-    let links = links(conn, world, net, fast).await?;
+    let neighbors = neighbors(world, net, caller);
+    let links = links(conn, world, net, &neighbors, fast).await?;
     Ok(Json(MapView {
         id,
         name: folder.name,
         sites: sites(world, net),
+        neighbors,
         devices: devices(world, net, &health, &stations.into_iter().collect()),
         links,
         group: view.group,
@@ -1211,6 +1232,16 @@ fn sites(world: &World, net: &Network) -> Vec<MapSite> {
         .collect()
 }
 
+fn neighbors(world: &World, net: &Network, caller: &Caller) -> Vec<MapNeighbor> {
+    let of = |id: i64| world.hosts.values().find(|h| h.site_id == Some(id))?.site.clone();
+    net.devices
+        .iter()
+        .filter_map(|d| neighbor(d.id))
+        .filter(|s| caller.access.scope.sees_folder(*s))
+        .filter_map(|id| Some(MapNeighbor { id, name: of(id)? }))
+        .collect()
+}
+
 fn devices(
     world: &World,
     net: &Network,
@@ -1281,10 +1312,12 @@ async fn links(
     conn: &mut PgConnection,
     world: &World,
     net: &Network,
+    neighbors: &[MapNeighbor],
     fast: Option<&Fast>,
 ) -> Result<Vec<MapLink>, ApiError> {
     let cables: HashMap<i64, &Cable> = world.links.iter().map(|l| (l.id, l)).collect();
     let reached: HashMap<i64, &Pair> = world.reached.iter().map(|r| (reached::id(r), r)).collect();
+    let tunnels: HashMap<i64, &Tunnel> = world.tunnels.iter().map(|t| (t.id, t)).collect();
     let on: BTreeSet<i64> = net.devices.iter().map(|d| d.id).collect();
     let internet: HashMap<i64, i64> = world.internet.iter().map(|(h, p)| (*p, *h)).collect();
     let mut ids: BTreeSet<i64> = BTreeSet::new();
@@ -1363,8 +1396,28 @@ async fn links(
             if let Some(r) = reached.get(&l.id) {
                 return Some(unseen(l.id, r, world));
             }
+            let other = neighbor(l.a);
+            if let Some(t) = tunnels.get(&l.id) {
+                let mut out = tunnel((*t).clone(), world);
+                for e in [&mut out.a, &mut out.b] {
+                    if e.host_id != Some(l.b) {
+                        (e.host_id, e.port, e.site_id) = (None, None, other);
+                    }
+                }
+                return Some(out);
+            }
             let c = cables.get(&l.id)?;
             let mut out = link(l.id, (hide(c.a), hide(c.b)), Some(c), world, &ports);
+            for e in [&mut out.a, &mut out.b] {
+                if e.host_id.is_none() {
+                    e.site_id = other;
+                }
+            }
+            // Of a site that the caller doesn't see, not even this is told.
+            let seen = neighbors.iter().any(|n| Some(n.id) == other);
+            if seen && [c.a, c.b].iter().any(|e| gone(world, e.host_id)) {
+                out.state = "down".to_owned();
+            }
             if world.routing.is_some() && out.speed_bps.is_none() {
                 over_cable(&mut out, (c.a.host_id, c.b.host_id), world, &ports);
             }
@@ -1428,6 +1481,11 @@ fn share(bps: Option<f64>, speed: Option<i64>) -> Option<f64> {
     Some((bps / speed as f64 * 100.0).min(100.0))
 }
 
+fn gone(world: &World, host: i64) -> bool {
+    let host = world.hosts.get(&host);
+    host.is_some_and(|h| matches!(h.state.as_str(), "down" | "unreachable"))
+}
+
 pub(super) fn link(
     id: i64,
     (a, b): (End, End),
@@ -1439,22 +1497,21 @@ pub(super) fn link(
     let shut = |p: &Port| !matches!(p.oper_status.as_str(), "up" | "unknown" | "testing" | "dormant");
     let end = |e: End| MapEnd {
         host_id: (e.host_id > 0).then_some(e.host_id),
+        site_id: None,
         port_id: e.port_id.filter(|p| ports.contains_key(p)),
         port: port(e).map(|p| p.name.clone()),
         description: port(e).map(|p| p.description.clone()).filter(|d| !d.is_empty()),
         up: port(e).and_then(|p| (p.oper_status == "up" || shut(p)).then(|| !shut(p))),
     };
     let (pa, pb) = (port(a), port(b));
-    let gone = |e: End| {
-        world
-            .hosts
-            .get(&e.host_id)
-            .is_some_and(|h| matches!(h.state.as_str(), "down" | "unreachable"))
-    };
     let both = [pa, pb];
     let mut known = both.iter().flatten();
     let session = world.sessions.get(&id);
-    let state = if gone(a) || gone(b) || session == Some(&Some(false)) || known.clone().any(|p| shut(p)) {
+    let state = if gone(world, a.host_id)
+        || gone(world, b.host_id)
+        || session == Some(&Some(false))
+        || known.clone().any(|p| shut(p))
+    {
         "down"
     } else if session == Some(&Some(true)) || known.any(|p| p.oper_status == "up") {
         "up"

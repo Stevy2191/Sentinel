@@ -459,13 +459,14 @@ fn session(c: &Cable, up: Option<bool>, world: &World) -> MapLink {
 }
 
 /// A tunnel as a link. Its ends have its names in place of ports.
-fn tunnel(t: Tunnel, world: &World) -> MapLink {
+pub(super) fn tunnel(t: Tunnel, world: &World) -> MapLink {
     let off = |h: i64| {
         let state = world.hosts.get(&h).map(|h| h.state.as_str());
         matches!(state, Some("down" | "unreachable"))
     };
     let end = |host: i64, port: Option<String>| MapEnd {
         host_id: Some(host),
+        site_id: None,
         port_id: None,
         port,
         description: None,
