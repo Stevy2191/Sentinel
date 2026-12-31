@@ -259,7 +259,7 @@ pub async fn activity(conn: &mut PgConnection, limit: i64) -> Result<Vec<Activit
         r#"SELECT chain_seq AS seq, extract(epoch FROM at)::bigint AS "at!", action, outcome,
                   actor_name AS actor, detail
            FROM audit_log
-           WHERE action = ANY('{assistant.read,assistant.test,assistant.refused,assistant.propose,assistant.approve,assistant.reject}')
+           WHERE action = ANY('{assistant.read,assistant.test,assistant.refused,assistant.propose,assistant.withdraw,assistant.approve,assistant.reject}')
              AND at > now() - interval '30 days'
            ORDER BY chain_seq DESC LIMIT $1"#,
         limit

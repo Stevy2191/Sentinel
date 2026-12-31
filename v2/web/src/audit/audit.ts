@@ -205,6 +205,7 @@ const ACTIONS: Record<string, string> = {
   'assistant.read': 'Looked at',
   'assistant.test': 'Tested',
   'assistant.propose': 'Proposed',
+  'assistant.withdraw': 'Took back the proposal',
   'assistant.refused': 'Was refused',
   'assistant.approve': 'Said yes to an AI assistant:',
   'assistant.reject': 'Said no to an AI assistant:',

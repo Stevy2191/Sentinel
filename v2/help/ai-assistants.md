@@ -142,6 +142,7 @@ type it.
 
 What an assistant wants to change is under **Waiting for your yes**:
 
+- its number, such as *Plan 12*, which the assistant knows it by too,
 - its title and reason, in the assistant's words, and
 - each step in **Sentinel's** words: what it does, to what, and what each
   field is now and will be. Decide by these.
@@ -152,7 +153,8 @@ that fails and says why; the steps before it stay done. **No** takes a word
 for the assistant, so that it can do better.
 
 Only an administrator can answer, and only here: a *yes* typed into the conversation does
-nothing. After 7 days without an answer a plan is dropped. If what it
+nothing. After 7 days without an answer a plan is dropped, and an assistant can
+take back its own plan while it waits. If what it
 changes was changed by somebody meanwhile, Sentinel refuses: say no, and
 let the assistant look again.
 

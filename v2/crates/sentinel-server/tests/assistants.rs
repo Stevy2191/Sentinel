@@ -345,7 +345,7 @@ async fn both_generations_of_the_protocol() -> Result<()> {
     let r = claude.client.send("POST", "/mcp", Some(note)).await?;
     assert_eq!((r.status, r.body), (StatusCode::ACCEPTED, Value::Null));
     let r = claude.ask("tools/list", json!({})).await?;
-    assert_eq!(r.body["result"]["tools"].as_array().map(Vec::len), Some(11));
+    assert_eq!(r.body["result"]["tools"].as_array().map(Vec::len), Some(12));
     assert_eq!(r.body["result"].get("resultType"), None);
     let r = claude.ask("resources/list", json!({})).await?;
     assert_eq!(
@@ -800,6 +800,123 @@ async fn what_changed_meanwhile_is_not_overwritten_and_no_is_no() -> Result<()> 
         .good("check_proposal", json!({"id": p["proposal"]}))
         .await?;
     assert_eq!(c[0]["state"], "expired");
+    Ok(())
+}
+
+/// Some steps are proposed for what they find out.
+#[tokio::test]
+async fn what_a_step_found_out_is_told_without_secrets() -> Result<()> {
+    use sentinel_simdevice::{Access, Device, serve};
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let (_, mut noc, _) = ready(&db).await?;
+    let mut claude = assistant(&mut noc, true).await?;
+    let sim = Device::from_text(include_str!("../../sentinel-simdevice/devices/cisco.snmprec"))?;
+    let sim = serve("127.0.0.1:0".parse()?, sim, Access::community("site-ro")).await?;
+    let r = noc.send("GET", "/api/v2/folders", None).await?;
+    let folders = r.body.as_array().cloned().unwrap_or_default();
+    let hq = folders
+        .iter()
+        .find(|f| f["name"] == "HQ")
+        .map(|f| f["id"].clone());
+    let new = json!({"name": "HQ read", "kind": "snmp_v2c", "community": "site-ro", "folders": [hq]});
+    noc.id("POST", "/api/v2/credentials", new).await?;
+
+    let look = json!({"title": "What is it?", "why": "To add it.", "steps": [
+        {"method": "POST", "path": "/devices/detect",
+         "body": {"address": "127.0.0.1", "port": sim.addr.port(), "folder_id": hq, "credential_ids": []}}]});
+    let p = claude.good("propose_changes", look).await?;
+    let id = &p["proposal"];
+    let r = noc
+        .send(
+            "POST",
+            &format!("/api/v2/assistants/proposals/{id}/approve"),
+            None,
+        )
+        .await?;
+    assert_eq!(r.body["state"], "done", "{}", r.body);
+
+    let c = claude.good("check_proposal", json!({"id": id})).await?;
+    let found = &c[0]["steps"][0]["result"];
+    assert_eq!(
+        (
+            &found["ok"],
+            &found["credential"]["name"],
+            &found["facts"]["vendor"]
+        ),
+        (&json!(true), &json!("HQ read"), &json!("Cisco")),
+        "{c}"
+    );
+    assert!(!c.to_string().contains("site-ro"), "{c}");
+    let all = claude.good("check_proposal", json!({})).await?;
+    assert_eq!(all[0]["steps"][0].get("result"), None, "{all}");
+    // Another assistant does not see it.
+    let mut other = added(&mut noc, "Other", true).await?.1;
+    other.bad("check_proposal", json!({"id": id})).await?;
+    // What was answered stays.
+    claude.bad("withdraw_proposal", json!({"id": id})).await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_long_text_is_searched() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let (_, mut noc, host) = ready(&db).await?;
+    let mut claude = assistant(&mut noc, false).await?;
+    let notes = "config vpn ipsec\n    edit \"to-annex\"\nend\nconfig router\n    edit 1\nend";
+    let path = format!("/hosts/{host}");
+    sqlx::query("UPDATE hosts SET notes = $1 WHERE id = $2")
+        .bind(notes)
+        .bind(host)
+        .execute(db.store.pool())
+        .await?;
+    let vpn = claude.good("read", json!({"path": path, "find": "VPN"})).await?;
+    let vpn = vpn.to_string();
+    assert!(vpn.contains("to-annex") && !vpn.contains("router"), "{vpn}");
+    claude
+        .bad(
+            "read",
+            json!({"path": "/hosts", "query": {"limit": 1}, "fields": ["id"], "find": "zz"}),
+        )
+        .await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_assistant_takes_back_only_its_own_plan() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let (_, mut noc, _) = ready(&db).await?;
+    let mut claude = assistant(&mut noc, true).await?;
+    let mut other = added(&mut noc, "Other", true).await?.1;
+    let plan = json!({"title": "A folder", "why": "For the new site.", "steps": [
+        {"method": "POST", "path": "/folders", "body": {"name": "Depot", "parent_id": 1}}]});
+    let p = claude.good("propose_changes", plan).await?;
+    let id = &p["proposal"];
+    other.bad("withdraw_proposal", json!({"id": id})).await?;
+    let p = claude.good("check_proposal", json!({"id": id})).await?;
+    assert_eq!(p[0]["state"], "waiting", "{p}");
+
+    let p = claude.good("withdraw_proposal", json!({"id": id})).await?;
+    assert_eq!(p["state"], "rejected", "{p}");
+    claude.bad("withdraw_proposal", json!({"id": id})).await?;
+    let r = noc
+        .send(
+            "POST",
+            &format!("/api/v2/assistants/proposals/{id}/approve"),
+            None,
+        )
+        .await?;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
+    let logged: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM audit_log WHERE action = 'assistant.withdraw'")
+            .fetch_one(db.store.pool())
+            .await?;
+    assert_eq!(logged, 1);
     Ok(())
 }
 

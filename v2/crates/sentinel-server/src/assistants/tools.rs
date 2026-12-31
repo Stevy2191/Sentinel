@@ -154,7 +154,12 @@ pub fn list() -> Value {
                     "query": query,
                     "body": { "type": "object", "description": "For the few that take one (POST)." },
                     "fields": { "type": "array", "items": { "type": "string" },
-                        "description": "Only these fields of each item, such as [\"id\", \"name\", \"host.name\"]." }
+                        "description": "Only these fields of each item, such as [\"id\", \"name\", \"host.name\"]." },
+                    "find": { "type": "string",
+                        "description": "For a long text, such as the saved configuration of a device: only the \
+                                        sections with a line that has all these words, such as vpn ipsec." },
+                    "from_line": { "type": "integer", "minimum": 1,
+                        "description": "For a long text: start at this line." }
                 }),
                 &["path"],
             ),
@@ -207,11 +212,24 @@ pub fn list() -> Value {
         tool(
             "check_proposal",
             "Look at proposals",
-            "Whether the person said yes or no, and how each step went. Without an id: the latest ones.",
+            "Whether the person said yes or no, how each step went, and in `result` what a step found out, such \
+             as whether a device accepts a credential. Without an id: the latest ones, without results.",
             &looks,
             object(
                 json!({ "id": { "type": "integer", "description": "The proposal's id." } }),
                 &[]
+            ),
+        ),
+        tool(
+            "withdraw_proposal",
+            "Take back a proposal",
+            "Takes back a proposal of yours that still waits, such as before you propose a better version of \
+             it. What the person already answered stays.",
+            &json!({ "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false,
+                     "openWorldHint": false }),
+            object(
+                json!({ "id": { "type": "integer", "description": "The proposal's id." } }),
+                &["id"]
             ),
         ),
         tool(
@@ -279,6 +297,10 @@ struct Read {
     body: Option<Value>,
     #[serde(default)]
     fields: Vec<String>,
+    #[serde(default)]
+    find: Option<String>,
+    #[serde(default)]
+    from_line: Option<usize>,
 }
 
 #[derive(Deserialize)]
@@ -295,6 +317,12 @@ struct Plan {
     title: String,
     why: String,
     steps: Vec<Step>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OneProposal {
+    id: i64,
 }
 
 #[derive(Deserialize)]
@@ -350,6 +378,10 @@ impl Assistant<'_> {
             },
             "check_proposal" => match args(with) {
                 Ok(a) => self.proposals(a).await,
+                Err(no) => Err(no),
+            },
+            "withdraw_proposal" => match args(with) {
+                Ok(a) => self.withdraw(a).await,
                 Err(no) => Err(no),
             },
             "search_help" => args(with).map(|a| search_help(&a)),
@@ -580,8 +612,22 @@ impl Assistant<'_> {
             query: step.query,
             body: step.body,
         };
-        let answer = self.asked("assistant.read", &ask).await?;
-        Ok(Said::ok(shown(answer.body, &a.fields)))
+        let mut answer = self.asked("assistant.read", &ask).await?;
+        let find = a.find.as_deref().map(str::trim).filter(|f| !f.is_empty());
+        if find.is_none() && a.from_line.is_none() {
+            return Ok(Said::ok(shown(answer.body, &a.fields)));
+        }
+        // The text itself, not its HTML twin.
+        drop_html(&mut answer.body);
+        let Some((_, text)) = long_text(&answer.body) else {
+            return Err(Said::no(
+                "find and from_line are for texts of several lines, and this answer has none. Use query or fields.",
+            ));
+        };
+        Ok(Said::ok(match find {
+            Some(words) => sections(text, words, a.from_line.unwrap_or(1)),
+            None => lines_from(text, a.from_line.unwrap_or(1)),
+        }))
     }
 
     async fn test(&self, a: Test) -> Result<Said, Said> {
@@ -679,14 +725,24 @@ impl Assistant<'_> {
             .await
             .unwrap_or_default();
         let next = format!(
-            "It waits. Ask the person to look at it and to say yes or no in Sentinel: {base}{PAGE}. Then use \
-             check_proposal."
+            "It waits. Ask the person to look at plan {} and to say yes or no in Sentinel: {base}{PAGE}. Then use \
+             check_proposal.",
+            p.id
         );
         let mut out = json!({ "proposal": p.id, "state": "waiting", "next": next });
         if !p.notes.is_empty() {
             out["look_again"] = json!(p.notes);
         }
         Ok(Said::ok(out.to_string()))
+    }
+
+    async fn withdraw(&self, a: OneProposal) -> Result<Said, Said> {
+        let p = proposals::withdraw(self.state, self.caller, a.id)
+            .await
+            .map_err(|e| Said::no(e.to_string()))?;
+        Ok(Said::ok(
+            json!({ "proposal": p.id, "title": p.title, "state": p.state, "answer": p.answer }).to_string(),
+        ))
     }
 
     async fn proposals(&self, a: OfProposal) -> Result<Said, Said> {
@@ -839,6 +895,127 @@ fn cut(mut text: String) -> String {
     text
 }
 
+/// The longest text of several lines in an answer, and where it is.
+fn long_text(value: &Value) -> Option<(String, &str)> {
+    match value {
+        Value::String(s) => s.contains('\n').then(|| (String::new(), s.as_str())),
+        Value::Array(items) => items
+            .iter()
+            .enumerate()
+            .filter_map(|(i, v)| long_text(v).map(|(at, s)| (format!("/{i}{at}"), s)))
+            .max_by_key(|(_, s)| s.len()),
+        Value::Object(map) => map
+            .iter()
+            .filter_map(|(k, v)| {
+                let k = k.replace('~', "~0").replace('/', "~1");
+                long_text(v).map(|(at, s)| (format!("/{k}{at}"), s))
+            })
+            .max_by_key(|(_, s)| s.len()),
+        _ => None,
+    }
+}
+
+/// As many of these lines (from 0) as fit in one answer, and the first that
+/// did not.
+fn fitting(lines: &[&str], which: impl Iterator<Item = usize>, numbers: bool) -> (String, Option<usize>) {
+    let mut out = String::new();
+    for i in which {
+        let line = lines.get(i).copied().unwrap_or_default();
+        if out.len() + line.len() + 12 > MAX_TEXT {
+            if !out.is_empty() {
+                return (out, Some(i));
+            }
+            // One endless line.
+            out = cut(line.to_owned());
+            out.push('\n');
+            continue;
+        }
+        if numbers {
+            let _ = write!(out, "{}: ", i + 1);
+        }
+        out.push_str(line);
+        out.push('\n');
+    }
+    (out, None)
+}
+
+/// A long text from a line (from 1) on.
+fn lines_from(text: &str, first: usize) -> String {
+    let lines: Vec<&str> = text.lines().collect();
+    let first = first.max(1);
+    if first > lines.len() {
+        return format!("The text has only {} lines.", lines.len());
+    }
+    let (out, next) = fitting(&lines, first - 1..lines.len(), false);
+    let last = next.unwrap_or(lines.len());
+    let more = next.map_or_else(String::new, |n| {
+        format!(
+            " Go on with from_line {}, or look for a section with find.",
+            n + 1
+        )
+    });
+    format!("Lines {first} to {last} of {}.{more}\n{out}", lines.len())
+}
+
+/// The sections of a configuration in which a line has all the words: what it
+/// is in, the line, and what belongs to it by its indent.
+fn sections(text: &str, words: &str, first: usize) -> String {
+    let words: Vec<String> = words.split_whitespace().map(str::to_lowercase).collect();
+    let lines: Vec<&str> = text.lines().collect();
+    let indent = |l: &str| l.len() - l.trim_start().len();
+    let mut shown = vec![false; lines.len()];
+    // The lines that the current one is in.
+    let mut within: Vec<usize> = Vec::new();
+    let mut found = 0_usize;
+    // The indent of the line whose section goes on.
+    let mut open: Option<usize> = None;
+    for (i, line) in lines.iter().enumerate() {
+        if line.trim().is_empty() {
+            continue;
+        }
+        let deep = indent(line);
+        while within.last().is_some_and(|w| indent(lines[*w]) >= deep) {
+            within.pop();
+        }
+        if let Some(of) = open {
+            let ends = deep == of && matches!(line.trim(), "end" | "next" | "exit" | "}" | "};");
+            shown[i] = deep > of || ends;
+            if deep <= of {
+                open = None;
+            }
+        }
+        let low = line.to_lowercase();
+        if i + 1 >= first && words.iter().all(|w| low.contains(w)) {
+            found += 1;
+            shown[i] = true;
+            for w in &within {
+                shown[*w] = true;
+            }
+            open = Some(open.map_or(deep, |o| o.min(deep)));
+        }
+        within.push(i);
+    }
+    let words = words.join(" ");
+    if found == 0 {
+        return format!(
+            "No line has \"{words}\" (from line {first} of {}). Try fewer or other words.",
+            lines.len()
+        );
+    }
+    let which = (0..lines.len()).filter(|i| shown[*i]);
+    let (out, next) = fitting(&lines, which, true);
+    let more = next.map_or_else(String::new, |n| {
+        format!(
+            " Not all fit: go on with from_line {}, with find or without.",
+            n + 1
+        )
+    });
+    format!(
+        "{found} of {} lines have \"{words}\". Here with their sections.{more}\n{out}",
+        lines.len()
+    )
+}
+
 /// An answer as text: only the fields asked for, without the HTML twins of
 /// texts, and not longer than an assistant can use.
 fn shown(mut value: Value, fields: &[String]) -> String {
@@ -849,7 +1026,19 @@ fn shown(mut value: Value, fields: &[String]) -> String {
     let mut cuts: Vec<String> = Vec::new();
     while value.to_string().len() > MAX_TEXT {
         let Some((path, of)) = longest(&value) else {
-            return cut(value.to_string());
+            let Some((at, text)) = long_text(&value) else {
+                return cut(value.to_string());
+            };
+            let mut out = lines_from(text, 1);
+            // What else it says, such as a name.
+            if let Some(v) = value.pointer_mut(&at) {
+                *v = json!("See below.");
+            }
+            let rest = value.to_string();
+            if value.as_object().is_some_and(|o| o.len() > 1) && rest.len() < MAX_TEXT / 4 {
+                out = format!("{rest}\n{out}");
+            }
+            return out;
         };
         let Some(list) = value.pointer_mut(&path).and_then(Value::as_array_mut) else {
             break;
@@ -1013,6 +1202,61 @@ mod tests {
     }
 
     #[test]
+    fn a_long_configuration_is_read_in_parts() {
+        let line = "    set comment \"what this one is for, in many words\"\n";
+        let text = format!(
+            "config system global\n{}end\nconfig vpn ipsec phase1-interface\n    edit \"to-annex\"\n        \
+             set psksecret <hidden>\n    next\nend\nconfig router static\n    edit 1\n        \
+             set device \"to-annex\"\n        set gateway 10.20.0.1\n    next\nend\n",
+            line.repeat(3000)
+        );
+        let all = text.lines().count();
+        let first = shown(json!({ "text": text, "version": 7 }), &[]);
+        assert!(
+            first.len() < MAX_TEXT + 300 && first.starts_with("{\"text\":\"See below.\""),
+            "{}",
+            &first[..99]
+        );
+        // Every line comes once.
+        let (mut at, mut got) = (1, 0);
+        while at <= all {
+            let part = lines_from(&text, at);
+            let n = part.lines().count() - 1;
+            assert!(part.len() < MAX_TEXT + 200 && n > 0);
+            got += n;
+            at += n;
+        }
+        assert_eq!(got, all);
+        assert!(lines_from(&text, all + 1).starts_with("The text has only"));
+
+        let vpn = sections(&text, "VPN ipsec", 1);
+        assert_eq!(
+            vpn.lines().skip(1).collect::<Vec<_>>(),
+            [
+                "3003: config vpn ipsec phase1-interface",
+                "3004:     edit \"to-annex\"",
+                "3005:         set psksecret <hidden>",
+                "3006:     next",
+                "3007: end",
+            ]
+        );
+        // What it is in, not what is beside it.
+        let inside = sections(&text, "device to-annex", 1);
+        assert_eq!(
+            inside.lines().skip(1).collect::<Vec<_>>(),
+            [
+                "3008: config router static",
+                "3009:     edit 1",
+                "3010:         set device \"to-annex\"",
+            ]
+        );
+        assert!(sections(&text, "vpn", 3004).starts_with("No line has"));
+        let long = sections(&text, "system global", 1);
+        assert!(long.contains("Not all fit: go on with from_line") && long.len() < MAX_TEXT + 200);
+        assert!(lines_from(&"x".repeat(MAX_TEXT * 2), 1).contains("cut here."));
+    }
+
+    #[test]
     fn long_answers_are_cut_where_it_hurts_least() {
         let many: Vec<Value> = (0..5000)
             .map(|i| json!({"id": i, "name": "core-sw-01", "notes_html": "<p>"}))
@@ -1042,7 +1286,7 @@ mod tests {
             .flatten()
             .map(|t| t["name"].clone())
             .collect();
-        assert_eq!(names.len(), 11);
+        assert_eq!(names.len(), 12);
         for t in tools.as_array().into_iter().flatten() {
             assert_eq!(t["inputSchema"]["type"], "object", "{t}");
             assert!(t["description"].as_str().is_some_and(|d| d.len() > 20));

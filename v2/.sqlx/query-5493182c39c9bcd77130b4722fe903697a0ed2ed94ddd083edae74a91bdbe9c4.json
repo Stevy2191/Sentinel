@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT chain_seq AS seq, extract(epoch FROM at)::bigint AS \"at!\", action, outcome,\n                  actor_name AS actor, detail\n           FROM audit_log\n           WHERE action = ANY('{assistant.read,assistant.test,assistant.refused,assistant.propose,assistant.approve,assistant.reject}')\n             AND at > now() - interval '30 days'\n           ORDER BY chain_seq DESC LIMIT $1",
+  "query": "SELECT chain_seq AS seq, extract(epoch FROM at)::bigint AS \"at!\", action, outcome,\n                  actor_name AS actor, detail\n           FROM audit_log\n           WHERE action = ANY('{assistant.read,assistant.test,assistant.refused,assistant.propose,assistant.withdraw,assistant.approve,assistant.reject}')\n             AND at > now() - interval '30 days'\n           ORDER BY chain_seq DESC LIMIT $1",
   "describe": {
     "columns": [
       {
@@ -79,5 +79,5 @@
       false
     ]
   },
-  "hash": "fe58d89fa4e34b273733b83651f31bd0d707a98dcae0bfaba7c3c07ad7cebde8"
+  "hash": "5493182c39c9bcd77130b4722fe903697a0ed2ed94ddd083edae74a91bdbe9c4"
 }
