@@ -127,6 +127,8 @@ good for the second step. An unfinished setup (`GET /setup` says
   `list.matching`: exports and buttons for the whole list act only on what shows.
   A tab or another parameter of the page changes with `withParam`, which keeps
   the filters.
+  Change a tab with `flushSync: true`: otherwise a search typed just before is still due
+  while the new tab is not drawn yet, and undoes the change.
 - `useFolders` gives folders by path (`byPath`): never sort them again in a menu.
 - To choose a folder, use `folders/FolderPicker.tsx`, never a `Select` of all
   folders: it asks for the site first, then for a folder there. `bare` is its form

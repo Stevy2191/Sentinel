@@ -63,3 +63,27 @@ test('one subnet, address by address', async ({ page }) => {
   await page.goto('/tools/addresses/10-99-0-0-24')
   await expect(page.getByText('The subnet was not found.')).toBeVisible()
 })
+
+test('a search still being typed does not undo a change of tab', async ({ page }) => {
+  await page.goto('/tools/addresses')
+  const find = page.getByRole('searchbox', { name: 'Address, name or VLAN' })
+  await expect(find).toBeVisible()
+  // Both within one task: the search is due before the other tab is drawn.
+  await page.evaluate(() => {
+    const box = document.querySelector<HTMLInputElement>('main input[type=search]')
+    const tab = [...document.querySelectorAll<HTMLButtonElement>('main button[aria-pressed]')].find((b) => b.textContent?.startsWith('Needs a look'))
+    if (!box || !tab) throw new Error('no search or tab')
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(box, 'x')
+    box.dispatchEvent(new Event('input', { bubbles: true }))
+    return new Promise<void>((done) => setTimeout(() => {
+      // Busy until the search is due, then the click comes first.
+      const until = performance.now() + 100
+      tab.click()
+      while (performance.now() < until);
+      done()
+    }, 250))
+  })
+  await page.waitForTimeout(500)
+  await expect(page).toHaveURL(/show=look/)
+  await expect(page.getByRole('table', { name: 'Needs a look' })).toBeVisible()
+})

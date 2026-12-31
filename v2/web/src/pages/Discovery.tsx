@@ -20,7 +20,7 @@ type Tab = (typeof TABS)[number]
 export function Discovery() {
   const [params, setParams] = useSearchParams()
   const tab: Tab = TABS.find((t) => t === params.get('tab')) ?? 'inbox'
-  const show = (t: Tab) => setParams(t === 'inbox' ? {} : { tab: t }, { replace: true })
+  const show = (t: Tab) => setParams(t === 'inbox' ? {} : { tab: t }, { replace: true, flushSync: true })
   const [editing, setEditing] = useState<Scan | 'new' | null>(params.has('new') ? 'new' : null)
   const [policies, setPolicies] = useState(false)
   const [rules, setRules] = useState(false)

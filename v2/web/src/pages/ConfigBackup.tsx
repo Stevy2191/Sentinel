@@ -162,7 +162,7 @@ export function ConfigBackup() {
       <Tabs<Tab>
         label="Config backup"
         value={tab}
-        onChange={(t) => setParams(t === 'devices' ? {} : { tab: t }, { replace: true })}
+        onChange={(t) => setParams(t === 'devices' ? {} : { tab: t }, { replace: true, flushSync: true })}
         fill
         items={[
           { key: 'devices', label: 'Devices', count: copies.data?.length },
