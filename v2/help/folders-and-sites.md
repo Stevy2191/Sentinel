@@ -85,10 +85,29 @@ device profile > global default**.
 - **Move** takes a folder with everything inside it. A folder cannot go
   into itself or one of its own subfolders, and a site cannot end up
   inside another site.
-- **Delete** works only on an empty folder (no folders and no hosts). **All hosts** is never moved
-  or deleted.
+- **Delete** takes a folder or site with the folders inside it, after a list of what goes along.
+  See [below](#delete-a-site-with-its-folders). **All hosts** is never moved or deleted.
 - Folder names are unique within the same parent (capitals do not count),
   and cannot contain `/`.
+
+### Delete a site with its folders
+
+1. Choose the site (or folder), then **Delete**.
+2. Read what goes along: the folders inside it, and any circuits, agent install tokens and
+   Discovery scans or rules that point there. Their settings, tags and notes are deleted too.
+3. Choose **Delete site and … folders**.
+
+Hosts are never deleted this way. When something still needs one of the folders, Sentinel says
+**cannot be deleted yet** and lists all of it, with a link to where you change it:
+
+- **Hosts inside**: move them to another folder or delete them.
+- **Someone's access is limited to it**, also through a group or an open invitation: change that
+  first, so nobody ends up seeing more than before.
+- A **credential**, **host group**, **rule** or **alert action** uses it.
+- A **redundancy group** belongs to it, as that has a check of its own.
+
+Outages of hosts that were deleted earlier are kept, with the folder above.
+[AI assistants](ai-assistants.md) cannot delete folders or sites.
 
 Changing folders takes **Edit inventory** everywhere, not only on some host
 groups. Every change is recorded in the audit log with what it was before and

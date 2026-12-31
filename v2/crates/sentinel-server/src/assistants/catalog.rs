@@ -445,6 +445,7 @@ pub const OPERATIONS: [(Class, &[&str]); 4] = [
             "DELETE /discovery/policies/{id}",
             "DELETE /discovery/scans/{id}",
             "DELETE /folders/{id}",
+            "GET /folders/{id}/deletion",
             "DELETE /front-panels",
             "DELETE /graphs/{id}",
             "GET /health",

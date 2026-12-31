@@ -697,7 +697,7 @@ impl Restore<'_> {
             }
             Part::Folder => {
                 Folders::new(self.store.clone())
-                    .delete_in(conn, &Scope::All, id, actor, origin)
+                    .delete_in(conn, &Scope::All, id, &[], actor, origin)
                     .await?;
             }
             Part::HostGroup => {

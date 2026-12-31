@@ -3,12 +3,14 @@
 //!
 //! Rules: one root ("All hosts", id 1) that cannot be moved, deleted or
 //! made a site; folder names unique among siblings (any case); no folder
-//! moved into itself or below itself; no site inside another site; only
-//! empty folders can be deleted. Tree changes hold one lock
+//! moved into itself or below itself; no site inside another site; a folder
+//! is deleted with the folders inside it that were confirmed, and only when
+//! no host is in them and nothing uses them ([`deletion`]). Tree changes hold one lock
 //! ([`folders::lock_tree`]) so concurrent moves cannot make a cycle. Every
 //! change is recorded with `record_change`. Developer notes:
 //! `v2/docs/dev/folders.md`; user-facing: `v2/help/folders-and-sites.md`.
 
+pub mod deletion;
 pub mod resolve;
 
 use std::collections::HashMap;
@@ -22,7 +24,6 @@ use serde_json::{Value, json};
 use sqlx::{Connection as _, PgConnection};
 
 use crate::access::Scope;
-use crate::alerts::actions::{self, Uses};
 use crate::credentials;
 use resolve::{INHERITED, InheritedDef, Layers, Source, ValueKind};
 
@@ -45,7 +46,7 @@ pub enum FolderError {
     #[error("\"All hosts\" is the top of the tree; it cannot be moved, deleted or made a site.")]
     Root,
     /// The folder still holds folders.
-    #[error("Move or delete the folders and hosts inside it first.")]
+    #[error("Move or delete the folders inside it first.")]
     NotEmpty,
     /// A folder cannot go into itself or below itself.
     #[error("A folder cannot be moved into itself or into one of its own subfolders.")]
@@ -56,18 +57,12 @@ pub enum FolderError {
     /// Not an inherited setting.
     #[error("There is no setting named {0}.")]
     UnknownSetting(String),
-    /// Someone's access (or an open invitation) is limited to this folder.
-    #[error("Someone's access is limited to this folder; change their site scope first.")]
-    InScope,
-    /// A host group matches on this folder.
-    #[error("The host group \"{0}\" uses this folder; change that group first.")]
-    InHostGroup(String),
-    /// A rule matches on this folder.
-    #[error("A rule ({0}) uses this folder; change that rule first.")]
-    InRule(String),
-    /// A credential may be used in this folder.
-    #[error("The credential \"{0}\" is meant for this folder; change that credential first.")]
-    InCredential(String),
+    /// Another folder is inside it than the ones that were confirmed.
+    #[error("Another folder is inside it now. Look at what is deleted again.")]
+    OthersInside,
+    /// Something is in it or uses it: what, in a sentence.
+    #[error("{0}")]
+    InUse(String),
     /// The caller's own access is limited to this folder.
     #[error("Your access is limited to this folder, so you cannot move or delete it.")]
     ScopeRoot,
@@ -559,80 +554,6 @@ impl Folders {
         .await?;
         tx.commit().await?;
         Ok(after)
-    }
-
-    /// Deletes an empty folder.
-    pub async fn delete(
-        &self,
-        scope: &Scope,
-        id: i64,
-        actor: &Actor,
-        origin: &Origin,
-    ) -> Result<(), FolderError> {
-        let mut conn = self.store.pool().acquire().await?;
-        self.delete_in(&mut conn, scope, id, actor, origin).await
-    }
-
-    /// [`Self::delete`] on this connection, as part of its transaction if it has one.
-    pub(crate) async fn delete_in(
-        &self,
-        conn: &mut PgConnection,
-        scope: &Scope,
-        id: i64,
-        actor: &Actor,
-        origin: &Origin,
-    ) -> Result<(), FolderError> {
-        see(scope, id)?;
-        if id == ROOT {
-            return Err(FolderError::Root);
-        }
-        if scope.is_root(id) {
-            return Err(FolderError::ScopeRoot);
-        }
-        let mut tx = conn.begin().await?;
-        folders::lock_tree(&mut tx).await?;
-        let before = self.view(&mut tx, id).await?;
-        if folders::has_children(&mut tx, id).await?
-            || sentinel_store::hosts::folder_has_hosts(&mut tx, id).await?
-        {
-            return Err(FolderError::NotEmpty);
-        }
-        if sentinel_store::roles::folder_scoped(&mut tx, id).await? {
-            return Err(FolderError::InScope);
-        }
-        if let Some(g) = sentinel_store::host_groups::using_folder(&mut tx, id)
-            .await?
-            .into_iter()
-            .next()
-        {
-            return Err(FolderError::InHostGroup(g));
-        }
-        if let Some(r) = crate::rules::describe(&sentinel_store::rules::using_folder(&mut tx, id).await?) {
-            return Err(FolderError::InRule(r));
-        }
-        if let Some(a) = actions::using(&mut tx, &Uses::Folder(id)).await? {
-            return Err(FolderError::InRule(a));
-        }
-        if let Some(c) = sentinel_store::credentials::using_folder(&mut tx, id)
-            .await?
-            .into_iter()
-            .next()
-        {
-            return Err(FolderError::InCredential(c));
-        }
-        folders::delete(&mut tx, id).await?;
-        record(
-            &mut tx,
-            actor,
-            origin,
-            id,
-            ChangeAction::Delete,
-            Some(&before),
-            None,
-        )
-        .await?;
-        tx.commit().await?;
-        Ok(())
     }
 
     /// Every inherited setting's value at this folder, and where it comes

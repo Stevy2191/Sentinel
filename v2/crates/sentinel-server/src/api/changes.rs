@@ -86,6 +86,9 @@ pub(super) enum Op {
     },
     DeleteFolder {
         id: i64,
+        /// The folders inside it that go too.
+        #[serde(default)]
+        with: Vec<i64>,
     },
     SetFolderSetting {
         id: i64,
@@ -247,10 +250,9 @@ impl Op {
                 .await
                 .map(drop)
                 .map_err(folders::folder_error),
-            Self::DeleteFolder { id } => Folders::new(store.clone())
-                .delete_in(conn, scope, *id, actor, origin)
+            Self::DeleteFolder { id, with } => Folders::new(store.clone())
+                .delete_in(conn, scope, *id, with, actor, origin)
                 .await
-                .map(drop)
                 .map_err(folders::folder_error),
             Self::SetFolderSetting { id, key, value } => Folders::new(store.clone())
                 .set_setting_in(conn, scope, *id, key, value, actor, origin)

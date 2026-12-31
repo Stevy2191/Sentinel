@@ -2,18 +2,19 @@
 //! Everyone signed in reads the folders in their scope; changes need the
 //! `inventory.edit` permission. Developer notes: `v2/docs/dev/folders.md`.
 
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::Value;
-use utoipa::ToSchema;
+use utoipa::{IntoParams, ToSchema};
 
 use super::auth::{Caller, field_error};
 use super::changes::{Op, hold};
 use super::{ApiError, ApiJson, AppState};
 use crate::access::Permission;
+use crate::folders::deletion::Deletion;
 use crate::folders::{
     EffectiveSetting, FolderError, FolderInput, FolderListing, FolderView, Folders, SiteInput,
 };
@@ -23,6 +24,7 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/", get(list).post(create))
         .route("/{id}", get(read).put(update).delete(remove))
+        .route("/{id}/deletion", get(deletion))
         .route("/{id}/move", post(move_folder))
         .route("/{id}/settings", get(settings))
         .route("/{id}/settings/{key}", put(set_setting).delete(unset_setting))
@@ -39,10 +41,8 @@ pub(super) fn folder_error(e: FolderError) -> ApiError {
         | FolderError::NotEmpty
         | FolderError::Cycle
         | FolderError::NestedSite
-        | FolderError::InScope
-        | FolderError::InHostGroup(_)
-        | FolderError::InRule(_)
-        | FolderError::InCredential(_)
+        | FolderError::OthersInside
+        | FolderError::InUse(_)
         | FolderError::ScopeRoot => ApiError::Conflict(e.to_string()),
         FolderError::Store(e) => ApiError::internal(e),
     }
@@ -229,25 +229,76 @@ pub async fn update(
     ))
 }
 
-/// Deletes an empty folder.
+/// What deleting this folder takes along, and what has to change first.
+/// Nothing is deleted.
+#[utoipa::path(
+    get, path = "/api/v2/folders/{id}/deletion", tag = "folders",
+    params(("id" = i64, Path, description = "Folder id")),
+    responses(
+        (status = 200, description = "What goes with it, and what is in the way", body = Deletion),
+        (status = 404, description = "No such folder", body = super::ErrorBody),
+        (status = 409, description = "\"All hosts\", or the folder your access is limited to", body = super::ErrorBody),
+    )
+)]
+pub async fn deletion(
+    State(state): State<AppState>,
+    user: Caller,
+    Path(id): Path<i64>,
+) -> Result<Json<Deletion>, ApiError> {
+    user.require_everywhere(Permission::InventoryEdit)?;
+    Ok(Json(
+        Folders::new(state.store)
+            .deletion(&user.access.scope, id)
+            .await
+            .map_err(folder_error)?,
+    ))
+}
+
+/// Which folders go with the one that is deleted.
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct DeleteQuery {
+    /// Ids of every folder inside it, with commas, as `/deletion` lists
+    /// them. Leave it out for a folder without any.
+    #[serde(default)]
+    pub with: Option<String>,
+}
+
+/// Deletes a folder, with the folders inside it that are named. Refused
+/// while a host is in one of them or something uses one.
 #[utoipa::path(
     delete, path = "/api/v2/folders/{id}", tag = "folders",
-    params(("id" = i64, Path, description = "Folder id")),
+    params(("id" = i64, Path, description = "Folder id"), DeleteQuery),
     responses(
         (status = 204, description = "Deleted"),
         (status = 404, description = "No such folder", body = super::ErrorBody),
-        (status = 409, description = "Not empty, or \"All hosts\"", body = super::ErrorBody),
+        (status = 409, description = "Other folders are inside, a host is, something uses it, or it is \"All hosts\"", body = super::ErrorBody),
+        (status = 422, description = "`with` is not a list of ids", body = super::ErrorBody),
     )
 )]
 pub async fn remove(
     State(state): State<AppState>,
     user: Caller,
     Path(id): Path<i64>,
+    Query(query): Query<DeleteQuery>,
 ) -> Result<StatusCode, ApiError> {
     user.require_everywhere(Permission::InventoryEdit)?;
-    hold(&state, &user, || Op::DeleteFolder { id }).await?;
+    let with = query
+        .with
+        .as_deref()
+        .unwrap_or_default()
+        .split(',')
+        .filter(|t| !t.is_empty())
+        .map(|t| t.trim().parse::<i64>())
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|_| field_error("with", "Give folder ids with commas between them."))?;
+    hold(&state, &user, || Op::DeleteFolder {
+        id,
+        with: with.clone(),
+    })
+    .await?;
     Folders::new(state.store)
-        .delete(&user.access.scope, id, &user.actor(), &user.origin())
+        .delete(&user.access.scope, id, &with, &user.actor(), &user.origin())
         .await
         .map_err(folder_error)?;
     Ok(StatusCode::NO_CONTENT)
