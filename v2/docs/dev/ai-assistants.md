@@ -87,7 +87,12 @@ fails until it is. When in doubt: `Explain`.
 
 `assistants/instructions.md` is what an assistant is told on connecting,
 `assistants/checks.md` describes the settings of each check, which OpenAPI does
-not know (a test compares it with the code). `build.rs` puts the Help articles
+not know (a test compares it with the code). `assistants/everyday.md` has what
+people do every day in the words of the pages, such as the switch *Monitor* of a
+system service, with the operation behind it: the API says "offer", and an
+assistant that searched for "monitor" said that it could not be done. **A new
+switch or button on a page belongs there**; tests compare it with the API and
+search for the usual words. `build.rs` puts the Help articles
 into the server for `search_help` and `read_help`.
 
 ## Proposals
@@ -100,6 +105,8 @@ kept, so the assistant hears about mistakes and not the person:
 - A `PUT` replaces everything. Fields that the assistant did not mention are
   filled in from what is there now. What cannot be is shown to the person as
   "May be emptied".
+- What a host reports (`/devices/offers`, `/hosts/{id}/offers`) has to be there:
+  the API skips what is not, and the person would say yes to nothing.
 - What the person reads (what a step does, the names, before and after) comes
   from Sentinel. Only the title and the reason are the assistant's.
 

@@ -36,13 +36,18 @@ const CONTEXT: &str = "assistant proposal";
 /// Fields with which a request would use what is a person's own.
 const PERSONAL: [&str; 2] = ["own_credential", "device_key"];
 /// Where to find the name of what a field of a body points at.
-const POINTERS: [(&str, &str); 5] = [
+const POINTERS: [(&str, &str); 6] = [
+    ("hosts", "/hosts"),
     ("host_id", "/hosts"),
     ("host_ids", "/hosts"),
     ("folder_id", "/folders"),
     ("host_group_id", "/host-groups"),
     ("time_period_id", "/time-periods"),
 ];
+/// Turns off or on one thing that hosts report, on several of them.
+const SEVERAL_OFFERS: &str = "POST /devices/offers";
+/// The same on one host, and adds checks.
+const HOST_OFFERS: &str = "POST /hosts/{id}/offers";
 /// Most names looked up for one step.
 const MAX_NAMES: usize = 20;
 
@@ -266,6 +271,125 @@ fn wrong_check(kind: Option<&Value>, params: Option<&Value>) -> Vec<String> {
             .map(|(field, why)| format!("params.{field}: {why}"))
             .collect(),
     }
+}
+
+/// What a step turns off, on or into a check, of what hosts report: the names,
+/// and what is wrong with it. The API skips what a host does not have, so a
+/// person would say yes to nothing.
+#[derive(Debug, Default)]
+struct Offers {
+    off: Vec<String>,
+    on: Vec<String>,
+    watch: Vec<String>,
+    wrong: Vec<String>,
+}
+
+async fn offers(state: &AppState, who: &Caller, op: &Operation, step: &Step) -> Option<Offers> {
+    let body = step.body.as_ref()?;
+    let list = |field: &str| body[field].as_array().cloned().unwrap_or_default();
+    let (hosts, asked) = match op.key.as_str() {
+        SEVERAL_OFFERS => {
+            let field = if body["ignore"] == true {
+                "ignore"
+            } else {
+                "restore"
+            };
+            let hosts = list("hosts").iter().filter_map(Value::as_i64).collect();
+            (hosts, vec![(field, body["offer"].clone())])
+        }
+        HOST_OFFERS => {
+            let id = step.path.split('/').nth(2).and_then(|s| s.parse().ok());
+            let all = ["ignore", "restore", "watch"].into_iter();
+            let asked = all.flat_map(|f| list(f).into_iter().map(move |o| (f, o)));
+            (Vec::from_iter(id), asked.collect())
+        }
+        _ => return None,
+    };
+    // One that an earlier step makes has nothing yet.
+    let known: Vec<i64> = hosts.into_iter().take(MAX_NAMES).collect();
+    let mut there = Vec::new();
+    for id in &known {
+        let a = ask(state, who, &Ask::get(format!("/hosts/{id}/offers"))).await;
+        there.extend(a.body["offers"].as_array().cloned().unwrap_or_default());
+    }
+    let mut out = Offers::default();
+    for (field, o) in asked {
+        let kind = o["kind"].as_str().unwrap_or("snmp");
+        let same = |t: &&Value| {
+            t["kind"] == kind
+                && t["metric"] == o["metric"]
+                && t["instance"].as_str() == Some(o["instance"].as_str().unwrap_or_default())
+        };
+        let Some(found) = there.iter().find(same) else {
+            if !known.is_empty() {
+                out.wrong.push(format!(
+                    "no such thing on this host: kind {kind}, metric {}, instance {}. Take all three as they \
+                     are in GET /hosts/{{id}}/offers",
+                    o["metric"], o["instance"]
+                ));
+            }
+            continue;
+        };
+        let name = plain(found["name"].as_str().unwrap_or_default());
+        match field {
+            "ignore" => out.off.push(name),
+            "restore" => out.on.push(name),
+            _ => out.watch.push(name),
+        }
+    }
+    Some(out)
+}
+
+impl Offers {
+    /// What it does, for a person.
+    fn does(&self) -> Option<String> {
+        let say = |what: &str, names: &[String]| {
+            (!names.is_empty()).then(|| {
+                let shown: Vec<String> = names
+                    .iter()
+                    .take(MAX_NAMES)
+                    .map(|n| format!("\u{201c}{n}\u{201d}"))
+                    .collect();
+                let more = names.len() - shown.len();
+                let more = if more == 0 {
+                    String::new()
+                } else {
+                    format!(" and {more} more")
+                };
+                format!("{what} {}{more}", shown.join(", "))
+            })
+        };
+        let parts: Vec<String> = [
+            say("Turns monitoring off for", &self.off),
+            say("Turns monitoring on again for", &self.on),
+            say("Adds a check of", &self.watch),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        (!parts.is_empty()).then(|| parts.join(". "))
+    }
+}
+
+/// What a switch does, by the side it is turned to.
+fn switched(op: &Operation, body: Option<&Value>) -> Option<String> {
+    let body = body?;
+    let what = match op.key.as_str() {
+        "POST /hosts/{id}/state" => "all checks of a host",
+        "POST /services/{id}/state" => "a check",
+        "PUT /hosts/{id}/alerts" => {
+            let side = if body["on"].as_bool()? { "on" } else { "off" };
+            return Some(format!("Turns alerts of a host {side}"));
+        }
+        _ => return None,
+    };
+    let does = match body["state"].as_str()? {
+        "disabled" => "Disables",
+        "paused" => "Pauses",
+        "enabled" => "Turns on",
+        _ => return None,
+    };
+    Some(format!("{does} {what}"))
 }
 
 /// The steps before this one that it uses, when one of them is not before.
@@ -493,9 +617,13 @@ async fn work_out(
             after: after.clone(),
         });
     }
+    let does = match offers(state, who, op, &step).await {
+        Some(o) => o.does(),
+        None => switched(op, step.body.as_ref()),
+    };
     Kept {
         view: StepView {
-            does: in_short(&op.summary),
+            does: does.unwrap_or_else(|| in_short(&op.summary)),
             request: format!("{} {}", step.method, step.path),
             about: about(state, who, op, &step).await,
             fields,
@@ -565,6 +693,10 @@ pub async fn propose(
                         } else if of.is_empty() && op.key == "PUT /services/{id}" {
                             let now = one(state, &who, &step.path).await;
                             of.extend(wrong_check(now.as_ref().map(|n| &n["kind"]), params));
+                        } else if of.is_empty()
+                            && let Some(offers) = offers(state, &who, op, step).await
+                        {
+                            of.extend(offers.wrong);
                         }
                     }
                     Class::Change | Class::Explain => of.push(

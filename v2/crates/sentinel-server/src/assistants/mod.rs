@@ -7,6 +7,7 @@
 //! - [`sign_in`] lets in an app that takes no key, such as Claude on the web.
 //! - [`catalog`] says for each thing the API can do whether an assistant may
 //!   do it alone, has to ask, or only explains it.
+//! - [`everyday`] has the words of the pages for what people do every day.
 //! - [`spec`] knows what each takes, from the API's own description.
 //! - [`dispatch`] asks Sentinel's own API, so that permissions, sites, checks
 //!   and the audit log are those of the API and not a second copy.
@@ -20,6 +21,7 @@
 pub mod access;
 pub mod catalog;
 pub(crate) mod dispatch;
+pub mod everyday;
 pub mod help;
 pub mod proposals;
 pub mod sign_in;
