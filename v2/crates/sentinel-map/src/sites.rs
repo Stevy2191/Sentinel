@@ -187,7 +187,7 @@ fn size(sites: usize) -> Size {
         }
     } else {
         Size {
-            w: 160,
+            w: 204,
             h: 62,
             gap: 14,
         }

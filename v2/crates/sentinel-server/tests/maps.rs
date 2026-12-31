@@ -315,10 +315,23 @@ async fn a_map_shows_the_network_of_a_folder() -> Result<()> {
     assert_eq!(v["sites"].as_array().unwrap().len(), 2);
     assert_eq!(v["drawing"]["plain"], false);
     assert_eq!(v["can_edit"], true);
-    // The far office is a box without a name.
+    // The far office is a box with its name, and nothing of what is in it.
     let elsewhere = cables(&v);
     assert!(elsewhere.contains(&(None, Some(h[CORE]))) || elsewhere.contains(&(Some(h[CORE]), None)));
-    assert!(!v.to_string().contains("far-sw-01") && !v.to_string().contains("Far office"));
+    assert_eq!(v["neighbors"][0]["name"], "Far office", "{}", v["neighbors"]);
+    let far = v["neighbors"][0]["id"].as_i64().unwrap();
+    let boxes = v["drawing"]["nodes"].as_array().unwrap();
+    assert!(boxes.iter().any(|n| n["devices"] == json!([-1000 - far])));
+    let leads = |l: &Value| {
+        [&l["a"], &l["b"]]
+            .iter()
+            .any(|e| e["site_id"] == far && e["host_id"].is_null())
+    };
+    assert_eq!(
+        v["links"].as_array().unwrap().iter().filter(|l| leads(l)).count(),
+        1
+    );
+    assert!(!v.to_string().contains("far-sw-01"));
     // What is not shown is counted.
     assert_eq!(device(&v, h[SW1])["access_points"], 1);
     assert_eq!(device(&v, h[CORE])["servers"], 1);
@@ -790,6 +803,29 @@ async fn a_scoped_user_sees_only_their_own_map() -> Result<()> {
             .iter()
             .all(|(a, b)| *a != Some(core) && *b != Some(core))
     );
+
+    // The switch at the other end goes down: only for who sees its site.
+    sqlx::query("UPDATE hosts SET check_mode = 'icmp' WHERE id = $1")
+        .bind(core)
+        .execute(db.store.pool())
+        .await?;
+    sqlx::query(
+        "INSERT INTO check_status (host_id, service, state, state_type, output, status, last_check)
+         VALUES ($1, '', 'DOWN', 'hard', '', '{}', now())",
+    )
+    .bind(core)
+    .execute(db.store.pool())
+    .await?;
+    for (who, state) in [(&mut c, "up"), (&mut noc, "down")] {
+        let v = who.ok("GET", &format!("/api/v2/maps/{}", m.annex), None).await?;
+        let links = v["links"].as_array().unwrap();
+        let out: Vec<_> = links
+            .iter()
+            .filter(|l| l["a"]["host_id"].is_null() || l["b"]["host_id"].is_null())
+            .map(|l| l["state"].as_str().unwrap())
+            .collect();
+        assert_eq!(out, [state]);
+    }
 
     for folder in [m.all, m.main, 1] {
         let r = c.send("GET", &format!("/api/v2/maps/{folder}"), None).await?;
@@ -1450,6 +1486,21 @@ async fn a_vpn_tunnel_links_two_sites() -> Result<()> {
             .any(|h| h["id"] == m.hosts[FW] && h["name"] == "fw-01")
     );
 
+    // The map of one end leads to the other, over the tunnel.
+    let v = c.ok("GET", &format!("/api/v2/maps/{}", m.annex), None).await?;
+    assert_eq!(v["neighbors"], json!([{"id": m.main, "name": "Main"}]));
+    let links = v["links"].as_array().unwrap();
+    let t = links.iter().find(|l| l["sources"] == json!(["vpn"])).unwrap();
+    let there = if t["a"]["host_id"].is_null() {
+        &t["a"]
+    } else {
+        &t["b"]
+    };
+    assert_eq!(
+        (&there["site_id"], &there["port"]),
+        (&json!(m.main), &Value::Null)
+    );
+
     // Down, but nobody watches it: that can be how it should be.
     tell(m.hosts[FW], "to-annex", "tunnel_state", Some("Down"), None).await?;
     let v = c.ok("GET", "/api/v2/maps/1/sites", None).await?;
@@ -1487,6 +1538,11 @@ async fn a_vpn_tunnel_links_two_sites() -> Result<()> {
         .await?;
     assert_eq!(v["links"], json!([]));
     assert!(!v.to_string().contains("fw-01"));
+    let v = viewer
+        .ok("GET", &format!("/api/v2/maps/{}", m.annex), None)
+        .await?;
+    assert_eq!(v["neighbors"], json!([]));
+    assert!(!v.to_string().contains("Main") && !v.to_string().contains("core-01"));
     Ok(())
 }
 

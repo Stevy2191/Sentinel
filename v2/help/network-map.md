@@ -9,7 +9,7 @@ cables between them. Sentinel draws it by itself and keeps it up to date.
   **firewall**, and hosts added as a network device. Set the role on the host's
   page, under **Tags**.
 - Servers, NAS devices, cameras, printers and phones are not on it. You can add
-  servers and hypervisors under **Map settings**. A box with a double border is a
+  servers and hypervisors under **View**. A box with a double border is a
   hypervisor: a host with that role. A NAS or server that tells the switch what it
   is counts as a server even if it was added as a network device. If one still
   shows, set its role to **server** or **storage**.
@@ -19,20 +19,27 @@ cables between them. Sentinel draws it by itself and keeps it up to date.
 - A port with the role **internet** is a link to the internet.
 - Devices without any known link stand under **Not linked**.
 
-Choose the map at the top: a site, or a folder with several sites. What is
-connected to a site that is not on the map leads to one box, **Other sites**.
+## Start with the sites
 
-## Several sites at once
+With five sites or more, the map opens with one box per site. **Click a site** to
+see its devices, as large as the page allows. At the top stand the sites that it is
+linked to, by a cable or a VPN tunnel: click one to go there. **All sites**, at the
+top left, leads out again.
 
-A folder with several sites has a switch at the left:
+The switch at the top says what a map of several sites shows:
 
 | Choose | It shows |
 | --- | --- |
-| **Sites** | One box per site, and how it is linked to the main one. With five sites or more, the map opens like this |
-| **Devices** | Every device of every site |
-| **Links between sites** | A list of all links between them, those that need a look first |
+| **Sites** | One box per site, and how it is linked to the main one |
+| **All devices** | Every device of every site on one large map |
+| **Links** | A list of all links between the sites, those that need a look first |
 
 Sentinel remembers what you chose.
+
+A site with links to more than 12 others shows them as one box, **Other sites**.
+**Another site** is one that you have no access to. A VPN tunnel only shows where
+no cable leads to the same site. A red line there means that the link, or the device at its
+other end, is down.
 
 A site's box names its main switch, how many network devices it has, and its
 link: speed, how much of it is used, and how long a ping takes. `200M · 43% · 6 ms`
@@ -87,7 +94,8 @@ its neighbors are: check that both answer over SNMP, or draw the cable yourself.
 no such line for something reached through a device that is not on this map, and none
 under **Layer 3 only**.
 
-**Links: errors** colors the lines by errors per second instead.
+**Legend**, above the map, says the same in short. Under **View**, **Color of links**
+colors the lines by errors per second instead.
 
 While the map is open, also in TV mode, its links are read every ten seconds,
 at most 64 ports per device. Each number is the average of the last 30 seconds.
@@ -111,7 +119,7 @@ sites too.
 
 ## Look at it another way
 
-Two choices at the top, for you alone:
+Two choices under **View**, for you alone:
 
 - **Group by** says what stands together in a frame. **Site** is the usual one.
   **Role** has no frames, only the rows: edge, core, distribution, access.
@@ -131,13 +139,15 @@ the map by hand, go back to **Layer 2 + 3** and **Group by site**.
 
 ## Get around
 
-- Drag to move. Zoom with **+** and **−**, by pinching, or with the mouse wheel
-  while you hold Ctrl (Cmd on a Mac). **Fit** shows everything again.
-- On a phone, drag with one finger and zoom with two. **Show
-  traffic**, **Map settings** and **Edit layout** are under **Options**.
-- From far away, a site is one box. Click it to go there.
-- **Find on map** takes a name or the start of an address. Press Enter to go
-  to the device, and again for the next one.
+- Zoom with the mouse wheel, or with two fingers on a trackpad. A double click, **+**
+  and **−** do the same. Drag to move. **Fit** shows everything again.
+- Point at a device or a site: only what it is linked to keeps its colors, so you can
+  follow its lines.
+- **Go to a site or device** lists the sites. Type a name or the start of an address and
+  press Enter to go there, also when the device is at another site.
+- On a phone, drag with one finger and zoom with two. **View**, **Show traffic** and
+  **Edit layout** are under **Options**.
+- Under **All devices**, a site is one box from far away. Click it to go closer.
 - Click a device to see its uplinks, what is behind it and its problems, and to
   ping it. Click a line to see its ports, traffic and errors. A line can stand
   for several cables.
@@ -174,7 +184,7 @@ After you add many sites, press **Tidy up** to spread them evenly around the cen
 
 ## Choose what shows
 
-Under **Map settings**, for you alone:
+Under **View**, for you alone:
 
 - **Show** adds access points, servers and hypervisors, or leaves out access switches. What
   is left out is counted on the switch it is connected to.
@@ -229,7 +239,7 @@ can add your changes to theirs, or discard yours.
 
 - **A device:** check its role, and that its folder is part of the map.
 - **It was hidden:** press **Edit layout** and look under **Changed by hand**.
-- **A link between sites:** see [Several sites at once](#several-sites-at-once).
+- **A link between sites:** see [Start with the sites](#start-with-the-sites).
 - **A link:** open the device and look at **Neighbors**. If nothing is there,
   turn on LLDP on both devices, and check that Sentinel can read them over SNMP.
   Or draw the cable by hand.

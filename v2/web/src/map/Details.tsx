@@ -6,7 +6,7 @@ import { bits, formatValue } from '../status/graph'
 import { TONES } from '../status/states'
 import { Time } from '../time/Time'
 import { Button, Card, buttonClass, cx } from '../ui'
-import { around, count, deviceLook, isDown, isReached, lineOf, nameOf, nodeOf, odd, saidBy, type Chosen, type MapDevice, type MapEnd, type MapLink, type NetworkMap } from './map'
+import { around, count, deviceLook, isDown, isReached, lineOf, nameOf, neighborOf, nodeOf, odd, saidBy, type Chosen, type MapDevice, type MapEnd, type MapLink, type NetworkMap } from './map'
 
 /** It lies on the map, which stays where it is. */
 const PANEL = 'max-h-full overflow-y-auto shadow-2xl'
@@ -173,7 +173,7 @@ function Cables({ map, device, links }: { map: NetworkMap; device: number; links
 /** "core-sw-01 0/25", each a link to its page. */
 function EndName({ map, link, end, portOnly }: { map: NetworkMap; link: MapLink; end: MapEnd; portOnly?: boolean }) {
   const device = map.devices.find((d) => d.id === end.host_id)
-  if (!device) return <span>{link.basis === 'port' ? 'Internet' : 'another site'}</span>
+  if (!device) return <span>{link.basis === 'port' ? 'Internet' : (neighborOf(map, end) ?? 'another site')}</span>
   return (
     <>
       {!portOnly && (
@@ -201,7 +201,7 @@ const REDUNDANCY = { pair: 'Keeps the pair in step', standby: 'Backup, waiting',
 const STATES = { up: 'Up', down: 'Down', unknown: 'Not known' }
 
 function LinkCard({ map, links, close }: { map: NetworkMap; links: MapLink[]; close: ReactNode }) {
-  const name = (e: MapEnd | undefined, l: MapLink | undefined) => map.devices.find((d) => d.id === e?.host_id)?.name ?? (l?.basis === 'port' ? 'Internet' : 'Another site')
+  const name = (e: MapEnd | undefined, l: MapLink | undefined) => map.devices.find((d) => d.id === e?.host_id)?.name ?? (l?.basis === 'port' ? 'Internet' : (neighborOf(map, e) ?? 'Another site'))
   const [first] = links
   const cables = links.filter((l) => !l.line && !isReached(l)).length
   return (

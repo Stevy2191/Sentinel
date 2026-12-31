@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { around, boxLook, cut, cutName, find, inOrder, lineLook, odd, openWhich, saidBy, waits, shortSpeed, type Line, type MapDevice, type MapLink, type NetworkMap, type Node } from './map'
-import { atLeast, fitted, pinched, zoomed } from './use-zoom'
+import { around, boxLook, cut, cutName, endsOf, find, inOrder, lineLook, odd, openWhich, saidBy, waits, shortSpeed, wholeOf, type Line, type MapChoice, type MapDevice, type MapLink, type NetworkMap, type Node } from './map'
+import { atLeast, between, fitted, pinched, zoomed } from './use-zoom'
 
 const NOW = 1_800_000_000
 const device = (id: number, more: Partial<MapDevice> = {}): MapDevice => ({ id, name: `sw-${id}`, label: null, kind: 'switch', site_id: 1, vlan: null, address: `10.20.0.${id}`, state: 'up', since: NOW - 840, health: 'ok', stations: 0, access_points: 0, servers: 0, hypervisors: 0, runs_at: null, ...more })
@@ -133,7 +133,7 @@ describe('a map', () => {
 describe('zoom', () => {
   it('fits all of it in the middle', () => {
     expect(fitted({ w: 1024, h: 524 }, { x: 0, y: 0, w: 2000, h: 500 })).toEqual({ scale: 0.5, x: 12, y: 137 })
-    expect(fitted({ w: 1024, h: 1024 }, { x: 0, y: 0, w: 100, h: 100 }).scale).toBe(1.25)
+    expect(fitted({ w: 1024, h: 1024 }, { x: 0, y: 0, w: 100, h: 100 }).scale).toBe(1.35)
   })
   it('keeps what is under the pointer there', () => {
     const c = zoomed({ scale: 1, x: 10, y: 20 }, 2, { x: 110, y: 120 }, 0.5)
@@ -163,4 +163,28 @@ it('says which port is down when the other is up', () => {
 it('says how much goes through where no speed is known', () => {
   const vlan = link(1, 1, 2, { speed_bps: null, used: null, forward_bps: 69e6, back_bps: 2e6 })
   expect(lineLook([vlan], 'use', NOW)).toEqual({ tone: 'muted', dash: null, words: ['69 Mb/s'] })
+})
+
+describe('sites and what is in them', () => {
+  const choice = (id: number, name: string, above: string[], sites: number): MapChoice => ({ id, name, above, sites, is_site: sites === 1, devices: 3, down: 0 })
+  const all = [choice(1, 'All hosts', [], 3), choice(2, 'North', ['All hosts'], 2), choice(3, 'HQ', ['All hosts', 'North'], 1), choice(4, 'Lab', ['All hosts'], 1)]
+  it('leads out to the smallest map that has several', () => {
+    expect([1, 2, 3, 4].map((id) => wholeOf(all, all.find((c) => c.id === id)!)?.id)).toEqual([1, 2, 2, 1])
+    expect(wholeOf(all.slice(3), all[3]!)).toBeUndefined()
+  })
+  it('names the sites that a site is linked to, where the reader may know', () => {
+    const l = link(9, null, 5)
+    l.a.site_id = 7
+    expect(endsOf(l)).toEqual([-1007, 5])
+    const look = (neighbors: { id: number; name: string }[]) => boxLook(node([-1007]), by(), { addresses: false }, NOW, neighbors).name
+    expect([look([{ id: 7, name: 'Annex' }]), look([])]).toEqual(['Annex', 'Another site'])
+  })
+})
+
+it('a jump of the map begins and ends where it should, and never swings out', () => {
+  const [a, b] = [{ scale: 0.5, x: 10, y: 20 }, { scale: 2, x: -300, y: 80 }]
+  expect(between(a, b, 0)).toEqual(a)
+  expect(between(a, b, 1)).toEqual(b)
+  const way = [0, 0.2, 0.4, 0.6, 0.8, 1].map((p) => between(a, b, p).x)
+  expect([...way].sort((x, y) => y - x)).toEqual(way)
 })

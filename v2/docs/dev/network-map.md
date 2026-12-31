@@ -246,6 +246,18 @@ while their tab can be seen.
   they are newer. Graphs, checks and alerts only know the polls.
 - With `SENTINEL_CHECKS` off there is no such task.
 
+### Other sites
+
+A link to a device outside the map leads to a box for its site: device `-1000 - site`
+(`maps::neighbor`), of the kind internet, so the layout needs no rule of its own. With more than 12
+of them (`MOST_NEIGHBORS`), or without a site, it is `ELSEWHERE` as before.
+
+- **VPN tunnels** (`World::tunnels`) get a line to such a box only where no cable leads to the same site.
+  They are not drawn between two devices of one map: that would be new lines on every large map.
+- **A drawing is the same for everyone**, so it holds the ids of sites that a reader may not see. Their
+  names are only in `neighbors`, and only for who sees the site. Nothing tells which device or port is
+  at the other end. That it is down is told only to who sees its site.
+
 ## The page
 
 `web/src/map/` with `pages/NetworkMap.tsx`. It draws the numbers of the
@@ -279,6 +291,11 @@ drawing as SVG and never moves anything.
 - **Editing** (`use-editing.ts`): every step is sent to `changes/preview`, and what
   comes back is shown. The browser only finds the slot under the pointer, from
   `Drawing.grids` (`edit.ts`). Undo goes back to the list from before the step.
+- **Sites first** (`wholeOf`): the map of one site is a step into the smallest map with several sites that
+  it is part of. Without `?folder=`, the page opens that one, not the site someone was in last.
+- **What the pointer is on** (`litBy`): lines and boxes that it is not linked to get faint. Only for a mouse,
+  and never while the map is edited.
+- **A jump is a short move** (`glide` in `use-zoom.ts`), not with `prefers-reduced-motion`.
 - What someone chose to see is kept in their browser (`use-map-view.ts`).
   `?folder=` and `?host=` in the address open a map and choose a device.
   Access switches then show even when they are turned off, until somebody

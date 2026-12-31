@@ -1,4 +1,25 @@
+import type { Locator } from '@playwright/test'
 import { expect, test } from './test'
+
+/** Where it is, to the pixel. */
+async function place(what: Locator) {
+  const at = await what.boundingBox()
+  if (!at) throw new Error('not on the page')
+  return { x: Math.round(at.x), y: Math.round(at.y), width: Math.round(at.width), height: Math.round(at.height) }
+}
+
+/** Where it is once the map no longer moves. */
+async function settled(what: Locator) {
+  let last = await place(what)
+  await expect
+    .poll(async () => {
+      const [before, now] = [last, await place(what)]
+      last = now
+      return JSON.stringify(before) === JSON.stringify(now)
+    }, { intervals: [150] })
+    .toBe(true)
+  return last
+}
 
 test('the map shows the network, and what is behind a click', async ({ page }) => {
   await page.goto('/map')
@@ -35,26 +56,34 @@ test('the map is searched, zoomed and moved', async ({ page }) => {
   const map = page.getByRole('group', { name: 'Map of All hosts' })
   const core = map.getByRole('button', { name: /^core-sw-01,/ })
   await expect(core).toBeVisible()
-  const search = page.getByRole('searchbox', { name: 'Find on map' })
+  const search = page.getByRole('combobox', { name: 'Go to a site or device' })
+  const list = page.getByRole('listbox', { name: 'Sites and devices' })
   await search.fill('nowhere')
-  await expect(page.getByText('Not on this map')).toBeVisible()
+  await expect(list).toHaveText('Nothing found')
   await search.fill('10.20.40.')
   await expect(page.getByText('2 found')).toBeVisible()
+  await expect(list.getByRole('option')).toHaveCount(2)
   await search.press('Enter')
   await expect(page.getByRole('region', { name: 'annex-acc-01' })).toBeVisible()
-  await search.press('Enter')
-  await expect(page.getByRole('region', { name: 'annex-dist-01' })).toBeVisible()
-  await search.press('Escape')
+  await expect(list).toBeHidden()
   await page.getByRole('button', { name: 'Close' }).click()
 
   await page.getByRole('button', { name: 'Fit' }).click()
-  const before = await core.boundingBox()
+  const before = await settled(core)
   await page.getByRole('button', { name: 'Zoom in' }).click()
-  await expect.poll(async () => (await core.boundingBox())?.width).toBeGreaterThan((before?.width ?? 0) * 1.2)
+  await expect.poll(async () => (await core.boundingBox())?.width).toBeGreaterThan(before.width * 1.2)
   await page.getByRole('button', { name: 'Fit' }).click()
-  await expect.poll(async () => await core.boundingBox()).toEqual(before)
+  await expect.poll(() => place(core)).toEqual(before)
+  // The wheel needs no key, and what is under the pointer stays there.
+  await core.hover()
+  await page.mouse.wheel(0, -120)
+  await expect.poll(async () => (await core.boundingBox())?.width).toBeGreaterThan(before.width * 1.2)
+  // Only what it is linked to keeps its colors.
+  await expect(map.getByRole('button', { name: /^annex-acc-01,/ })).toHaveClass(/opacity-30/)
+  await expect(map.getByRole('button', { name: /^core-sw-02,/ })).not.toHaveClass(/opacity-30/)
+  await page.getByRole('button', { name: 'Fit' }).click()
+  await expect.poll(() => place(core)).toEqual(before)
   // A drag moves it, and chooses nothing, even when it begins on a device.
-  if (!before) throw new Error('no device')
   const [x, y] = [before.x + before.width / 2, before.y + before.height / 2]
   await page.mouse.move(x, y)
   await page.mouse.down()
@@ -66,49 +95,61 @@ test('the map is searched, zoomed and moved', async ({ page }) => {
 
 test('a map of one site, with servers, and in other colors', async ({ page }) => {
   await page.goto('/map')
-  await page.getByRole('combobox', { name: 'Map', exact: true }).selectOption({ label: '\u00a0\u00a0HQ' })
+  await page.getByRole('combobox', { name: 'Go to a site or device' }).click()
+  await page.getByRole('option', { name: /HQ/ }).click()
   await expect(page).toHaveURL(/folder=\d+/)
   const map = page.getByRole('group', { name: 'Map of HQ' })
   await expect(map.getByRole('button', { name: /^fw-hq-01,/ })).toBeVisible()
   await expect(map.getByRole('button', { name: /^annex/ })).toHaveCount(0)
-  await expect(map.getByText('Other sites', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'View', exact: true }).click()
   await page.getByRole('combobox', { name: 'Color of links' }).selectOption('errors')
-  await expect(page.getByRole('list', { name: 'Links' })).toContainText('1 per second or more')
   await expect(map.getByRole('button', { name: 'Link Internet to fw-hq-01, no errors' })).toBeAttached()
 
-  await page.getByRole('button', { name: 'Map settings' }).click()
   await page.getByLabel('Servers and hypervisors').check()
   await expect(map.getByRole('button', { name: /^dc01,/ })).toBeVisible()
   // It is remembered.
   await page.reload()
   await expect(map.getByRole('button', { name: /^dc01,/ })).toBeVisible()
+  await page.getByRole('button', { name: 'Legend' }).click()
+  await expect(page.getByRole('list', { name: 'Links' })).toContainText('1 per second or more')
+  await page.keyboard.press('Escape')
+
+  // What it is linked to leads to the map of that site, and out again.
+  await expect(map.getByRole('button', { name: /^Link .*Annex.*, down/ })).toBeAttached()
+  await map.getByRole('button', { name: 'Site Annex' }).click()
+  await expect(page.getByRole('group', { name: 'Map of Annex' })).toBeVisible()
+  await page.getByRole('button', { name: 'All sites' }).click()
+  await expect(page.getByRole('group', { name: 'Sites of All hosts' })).toBeVisible()
 })
 
 test('the map by role, by VLAN, and with only what routes', async ({ page }) => {
   await page.goto('/map')
   const boxes = page.getByRole('group', { name: /^Map of/ })
   await expect(boxes.getByRole('button', { name: /^core-sw-01,/ })).toBeVisible()
+  const settings = page.getByRole('button', { name: 'View', exact: true })
+  await settings.click()
   const group = page.getByRole('combobox', { name: 'Group by' })
-  await group.selectOption({ label: 'Group by VLAN' })
+  await group.selectOption({ label: 'VLAN' })
   await expect(boxes.getByText(/^VLAN /).first()).toBeVisible()
   // Places by hand are those among all devices, by site.
   await expect(page.getByRole('button', { name: 'Edit layout' })).toBeDisabled()
-  await group.selectOption({ label: 'Group by role' })
+  await group.selectOption({ label: 'Role' })
   await expect(boxes.getByText(/^VLAN /)).toHaveCount(0)
   await page.getByRole('combobox', { name: 'Layer' }).selectOption({ label: 'Layer 3 only' })
   await expect(boxes.getByRole('button', { name: /^annex-acc-01,/ })).toHaveCount(0)
   // It is remembered.
   await page.reload()
+  await settings.click()
   await expect(page.getByRole('combobox', { name: 'Layer' })).toHaveValue('3')
   await page.getByRole('combobox', { name: 'Layer' }).selectOption({ label: 'Layer 2 + 3' })
-  await group.selectOption({ label: 'Group by site' })
+  await group.selectOption({ label: 'Site' })
   await expect(page.getByRole('button', { name: 'Edit layout' })).toBeEnabled()
 })
 
 test('a host and its problem lead to the map', async ({ page }) => {
   await page.goto('/map')
   // Turned off, access switches still show when somebody asks for one.
-  await page.getByRole('button', { name: 'Map settings' }).click()
+  await page.getByRole('button', { name: 'View', exact: true }).click()
   await page.getByLabel('Access switches').uncheck()
   await expect(page.getByRole('button', { name: /^annex-acc-01,/ })).toHaveCount(0)
   await page.goto('/hosts?q=annex-acc-01')

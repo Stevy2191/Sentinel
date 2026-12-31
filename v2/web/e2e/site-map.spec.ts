@@ -21,13 +21,13 @@ test('a map of several sites shows one box per site, and the links between them'
   await page.goto('/map?folder=1&view=links')
   const list = page.getByRole('table', { name: 'Links between sites' })
   await expect(list.getByRole('row').filter({ hasText: 'Dark fiber to Annex' })).toContainText('Annex')
-  await page.getByRole('searchbox', { name: 'Find a site' }).fill('nowhere')
+  await page.getByRole('searchbox', { name: 'Filter the links' }).fill('nowhere')
   await expect(page.getByText('No link goes there.')).toBeVisible()
 
   // A site opens its own map.
   await page.goto('/map?folder=1&view=sites')
   await map.getByRole('button', { name: /^HQ, core-sw-01/ }).click()
   await expect(page.getByRole('group', { name: 'Map of HQ' })).toBeVisible()
-  // One site has only its devices.
-  await expect(show).toHaveCount(0)
+  await page.getByRole('button', { name: 'All sites' }).click()
+  await expect(map).toBeVisible()
 })

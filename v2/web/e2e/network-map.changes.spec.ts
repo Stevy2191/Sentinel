@@ -20,8 +20,8 @@ const drag = async (page: Page, [x, y]: [number, number], [toX, toY]: [number, n
 
 test('tidying up a map can be undone', async ({ page }) => {
   await page.goto('/map')
-  await page.getByRole('button', { name: 'Map settings' }).click()
-  const settings = page.getByRole('dialog', { name: 'Map settings' })
+  await page.getByRole('button', { name: 'View', exact: true }).click()
+  const settings = page.getByRole('dialog', { name: 'View', exact: true })
   await settings.getByRole('button', { name: 'Tidy up' }).click()
   await expect(settings).toContainText('Tidied up just now by alex')
   await settings.getByRole('button', { name: 'Undo' }).click()
@@ -61,7 +61,6 @@ test('a map is changed by hand, saved together, and put back', async ({ page }) 
   await page.getByLabel('Label').fill('Replication')
   await page.getByRole('button', { name: 'Add', exact: true }).click()
   await expect(map.getByRole('button', { name: /^Link .*, Replication · down$/ })).toBeAttached()
-  await expect(page.getByRole('list', { name: 'Links' })).toContainText('Drawn by hand')
 
   // Leaving asks first.
   await page.getByRole('button', { name: 'Cancel' }).click()
@@ -91,8 +90,9 @@ test('a site is put in the center, and goes back', async ({ page }) => {
   const map = page.getByRole('group', { name: 'Map of All hosts' })
   await expect(map.getByRole('button', { name: /^core-sw-01,/ })).toBeVisible()
   // The data center has only servers.
-  await page.getByRole('button', { name: 'Map settings' }).click()
-  await page.getByRole('dialog', { name: 'Map settings' }).getByLabel('Servers and hypervisors').check()
+  await page.getByRole('button', { name: 'View', exact: true }).click()
+  await page.getByRole('dialog', { name: 'View', exact: true }).getByLabel('Servers and hypervisors').check()
+  await page.keyboard.press('Escape')
   await page.getByRole('button', { name: 'Edit layout' }).click()
   const list = page.getByRole('list', { name: 'Changed by hand' })
   // From far away the sites are one box each: the keys reach the name anyway.

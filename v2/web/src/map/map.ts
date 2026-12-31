@@ -111,6 +111,8 @@ export interface MapDevice {
 export interface MapEnd {
   /** Null: the internet, or something outside this map. */
   host_id: number | null
+  /** The site it is in, when it is a device outside this map. */
+  site_id?: number | null
   port_id: number | null
   port: string | null
   description: string | null
@@ -177,6 +179,8 @@ export interface NetworkMap {
   version: number
   drawing: Drawing
   sites: Array<{ id: number; name: string; label: string | null }>
+  /** Sites outside this map that something on it is linked to. */
+  neighbors?: Array<{ id: number; name: string }>
   devices: MapDevice[]
   links: MapLink[]
   tidied: { at: number; by: string } | null
@@ -292,9 +296,20 @@ export function openWhich(choices: MapChoice[], wanted: number | null, last: num
   return by(wanted) ?? by(last) ?? [...choices].sort((a, b) => b.devices - a.devices || b.above.length - a.above.length)[0]
 }
 
+/** The smallest map with several sites that this one is part of. */
+export function wholeOf(choices: MapChoice[], which: MapChoice): MapChoice | undefined {
+  if (which.sites > 1) return which
+  const holds = (c: MapChoice) => c.sites > 1 && [...c.above, c.name].every((n, i) => which.above[i] === n)
+  return choices.filter(holds).sort((a, b) => b.above.length - a.above.length)[0]
+}
+
 /** The internet, and everything outside this map. */
 export const INTERNET = -1
 export const ELSEWHERE = -2
+/** From here down, one box for each other site: that with the id 5 is -1005. */
+const OTHER_SITE = -1000
+export const boxOfSite = (site: number) => OTHER_SITE - site
+export const siteOfBox = (box: number) => (box < OTHER_SITE ? OTHER_SITE - box : null)
 
 const DOWNTIME: StateLook = { icon: '☾', word: 'Downtime', name: 'In downtime', tone: 'muted' }
 
@@ -345,10 +360,15 @@ export interface BoxLook {
 }
 
 /** How a box looks. A folded one never hides that something is down. */
-export function boxLook(node: Node, devices: Map<number, MapDevice>, view: Pick<MapView, 'addresses'>, now: number): BoxLook {
+export function boxLook(node: Node, devices: Map<number, MapDevice>, view: Pick<MapView, 'addresses'>, now: number, neighbors: NetworkMap['neighbors'] = []): BoxLook {
   const [first] = node.devices
   if (first === INTERNET) return { icon: '', name: 'Internet', more: '', tone: 'muted', full: 'Internet' }
   if (first === ELSEWHERE) return { icon: '', name: 'Other sites', more: '', tone: 'muted', full: 'Other sites, which are not on this map' }
+  const other = first === undefined ? null : siteOfBox(first)
+  if (other !== null) {
+    const name = neighbors.find((s) => s.id === other)?.name ?? 'Another site'
+    return { icon: '', name, more: '', tone: 'muted', full: `Site ${name}` }
+  }
   const own = node.devices.flatMap((id) => devices.get(id) ?? [])
   if (node.devices.length > 1) {
     const tone = worstTone(own.map((d) => deviceLook(d).tone))
@@ -500,6 +520,17 @@ export function cut(words: string, room: number, size: number): string {
   return `${letters.join('')}…`
 }
 
+/** Two lines, broken between words. */
+export function twoLines(words: string, room: number, size: number): string[] {
+  const fits = (s: string) => width(s, size) <= room
+  if (fits(words)) return [words]
+  const all = words.split(' ')
+  let first = ''
+  while (all[0] !== undefined && fits(`${first} ${all[0]}`.trim())) first = `${first} ${all.shift()}`.trim()
+  if (!first) return [cut(words, room, size)]
+  return [first, cut(all.join(' '), room, size)]
+}
+
 /** The same for the name of a device. What tells it from others is often at
  * its end, so the middle goes. */
 export function cutName(name: string, room: number, size: number): string {
@@ -542,10 +573,14 @@ export type Chosen = { device: number } | { link: number } | { note: number } | 
 export const nodeOf = (d: Drawing, device: number) => d.nodes.find((n) => n.devices.includes(device))
 export const lineOf = (d: Drawing, link: number) => d.lines.find((l) => l.links.includes(link))
 
+/** The site outside this map that an end is in. */
+export const neighborOf = (map: Pick<NetworkMap, 'neighbors'>, end: MapEnd | undefined) => map.neighbors?.find((s) => s.id === end?.site_id)?.name
+
 /** The boxes that a link is between. */
 export function endsOf(l: MapLink): [number, number] {
   const other = l.basis === 'port' ? INTERNET : ELSEWHERE
-  return [l.a.host_id ?? other, l.b.host_id ?? other]
+  const box = (e: MapEnd) => e.host_id ?? (e.site_id ? boxOfSite(e.site_id) : other)
+  return [box(l.a), box(l.b)]
 }
 
 /** The links of a device that lead up or to one in the same row, and what

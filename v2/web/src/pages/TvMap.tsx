@@ -20,7 +20,7 @@ const NAMES = 6
 /** A network map on a wall. */
 export function TvMap() {
   const [params] = useSearchParams()
-  const { view, folder: last, shows: kept } = useMapView()
+  const { view, folder: last, opens: kept } = useMapView()
   const choices = useMapChoices()
   const which = choices.data && openWhich(choices.data, Number(params.get('folder')) || null, last)
   // A list is nothing for a wall.
