@@ -327,16 +327,3 @@ pub async fn purge(conn: &mut PgConnection, now: i64) -> Result<(), StoreError> 
     .await?;
     Ok(())
 }
-
-/// How often each host changed sites since then, those that did.
-pub async fn changes_since(conn: &mut PgConnection, since: i64) -> Result<Vec<(i64, i64)>, StoreError> {
-    Ok(sqlx::query!(
-        r#"SELECT host_id, count(*) AS "n!" FROM host_stays WHERE until > to_timestamp($1::BIGINT) GROUP BY host_id"#,
-        since
-    )
-    .fetch_all(&mut *conn)
-    .await?
-    .into_iter()
-    .map(|r| (r.host_id, r.n))
-    .collect())
-}
