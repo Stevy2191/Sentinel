@@ -65,6 +65,10 @@ without a group:
 - **HSRP and VRRP**: the standby router took over.
 - **Firewall pair** (FortiGate): the other unit is in charge.
 - **BGP and OSPF neighbors**: a neighbor is lost.
+- **Two Catalyst switches that act as one** (VSS): one of the two is gone, the link between
+  them is down, or a cable of that link is.
+- **SD-WAN lines** (FortiGate): a line is dead by one of the firewall's own health checks,
+  even if its port is still up. A line without a health check is not seen.
 
 These checks are offered when a device has them; you find them under **Watch more**
 on the page of the host. What a check sees first is how it should be. Anything else

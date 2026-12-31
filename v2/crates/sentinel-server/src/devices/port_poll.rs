@@ -305,7 +305,10 @@ impl Ports {
         }
         let mut said = neighbors::read(device, &known).await?;
         let bundles = roles::bundles(device, &known).await?;
-        let ways = roles::ways(device).await?;
+        let mut ways = roles::ways(device).await?;
+        if gateway && ways.forwards {
+            ways.lines = roles::lines(device).await?;
+        }
         let out: Vec<i64> = ways
             .out
             .iter()

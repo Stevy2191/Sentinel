@@ -10,7 +10,7 @@ use crate::StoreError;
 pub struct Tunnel {
     /// Name on the device.
     pub name: String,
-    /// Its state in words: `Up`, `Down`, `Up, but not for phones`.
+    /// Its state in words: `Up`, `Down`, `Up, but not for phones (10.20.44.0/24)`.
     pub word: String,
     /// When that was read (Unix seconds).
     pub at: i64,

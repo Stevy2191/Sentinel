@@ -24,6 +24,11 @@ const MOST: usize = 1000;
 static OPTIC: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"(?i)transceiver|\b(q?sfp|xfp|gbic|cfp)|\d+g?base").ok());
 
+/// A supervisor or a line card is described by the ports it has: "4500X-16
+/// 10GE (SFP+)" is no optic.
+static CARD: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r"(?i)\b(supervisor|line ?card|(network|uplink) module)\b").ok());
+
 /// What some devices write where there is nothing to say.
 fn says_nothing(text: &str) -> bool {
     matches!(
@@ -32,11 +37,22 @@ fn says_nothing(text: &str) -> bool {
     )
 }
 
-/// The parts by name. `itself` is the row of the device.
+/// The parts by name. `itself` is the row of the device: no part of it, but
+/// where there are several chassis, as in a stack or a pair, the first is one
+/// of them like the others.
 pub(super) fn parts(rows: &Rows, itself: Option<&Vec<u32>>) -> BTreeMap<String, Facts> {
     let mut out: BTreeMap<String, Facts> = BTreeMap::new();
+    let is_chassis = |r: &BTreeMap<u32, Value>| {
+        let says = |c| {
+            let t = r.get(&c).and_then(Value::text).and_then(|t| clean(&t));
+            t.is_some_and(|t| !says_nothing(&t))
+        };
+        r.get(&5).and_then(Value::int) == Some(3) && (says(13) || says(11))
+    };
+    let several = rows.values().filter(|r| is_chassis(r)).count() > 1;
     for (index, row) in rows {
-        if Some(index) == itself || out.len() == MOST {
+        let the_device = Some(index) == itself && !(several && is_chassis(row));
+        if the_device || out.len() == MOST {
             continue;
         }
         let text = |c: u32| {
@@ -49,6 +65,10 @@ pub(super) fn parts(rows: &Rows, itself: Option<&Vec<u32>>) -> BTreeMap<String, 
             t.as_ref()
                 .is_some_and(|t| OPTIC.as_ref().is_some_and(|r| r.is_match(t)))
         };
+        let is_card = [&name, &description]
+            .into_iter()
+            .flatten()
+            .any(|t| CARD.as_ref().is_some_and(|r| r.is_match(t)));
         let known = model.is_some() || serial.is_some();
         // `true` is 1. Fans and supplies that are built in are no parts.
         let replaced = row.get(&16).and_then(Value::int) == Some(1);
@@ -56,7 +76,7 @@ pub(super) fn parts(rows: &Rows, itself: Option<&Vec<u32>>) -> BTreeMap<String, 
             Some(3) if known => "chassis",
             Some(6) if known || replaced => "power_supply",
             Some(7) if known || replaced => "fan",
-            Some(9 | 10) if known && (is_optic(&description) || is_optic(&model)) => "optic",
+            Some(9 | 10) if known && !is_card && (is_optic(&description) || is_optic(&model)) => "optic",
             Some(9) if known => "module",
             _ => continue,
         };
@@ -142,6 +162,7 @@ mod tests {
                 "PSU B: power_supply - -",
                 "Slot 1: module EX-NM-8X M1",
                 "Slot 1 (2): module - M2",
+                "Switch 1: chassis EX-24 A1",
                 "Switch 2: chassis EX-24 A2",
                 "Te1/1/1: optic - O1",
                 "device (2): module - M3",
@@ -151,5 +172,51 @@ mod tests {
             all["PSU A"].get("description").map(String::as_str),
             Some("Supply 350 W")
         );
+    }
+
+    /// Two switches that act as one: both chassis, and supervisors that are
+    /// described by their ports.
+    #[test]
+    fn a_pair_has_two_chassis_and_its_supervisors_are_no_optics() {
+        let rows: Rows = (1..)
+            .map(|n| vec![n])
+            .zip([
+                row(3, &[(7, "Switch1 System"), (11, "C1"), (13, "EX-4500X-16")]),
+                row(
+                    9,
+                    &[
+                        (7, "Switch1 Supervisor 1 (virtual slot 1)"),
+                        (2, "4500X-16 10GE (SFP+)"),
+                        (11, "S1"),
+                    ],
+                ),
+                row(
+                    9,
+                    &[
+                        (7, "Switch1 Linecard 2 (virtual slot 2)"),
+                        (2, "10GE SFP+"),
+                        (11, "L1"),
+                    ],
+                ),
+                row(10, &[(7, "Te1/1/1"), (2, "10GBase-SR"), (11, "O1")]),
+                row(3, &[(7, "Switch2 System"), (11, "C2"), (13, "EX-4500X-16")]),
+            ])
+            .collect();
+        let kinds = |itself: u32, rows: &Rows| -> Vec<String> {
+            let all = parts(rows, Some(&vec![itself]));
+            all.iter().map(|(n, f)| format!("{n}: {}", f["kind"])).collect()
+        };
+        assert_eq!(
+            kinds(1, &rows),
+            [
+                "Switch1 Linecard 2 (virtual slot 2): module",
+                "Switch1 Supervisor 1 (virtual slot 1): module",
+                "Switch1 System: chassis",
+                "Switch2 System: chassis",
+                "Te1/1/1: optic",
+            ]
+        );
+        let alone: Rows = rows.into_iter().take(4).collect();
+        assert!(!kinds(1, &alone).iter().any(|k| k.contains("chassis")));
     }
 }

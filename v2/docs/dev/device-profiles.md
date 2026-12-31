@@ -53,6 +53,7 @@ checks:                       # by an id that never changes
 | `number` | For a number in a text: a pattern with the number in its first group, `'60 Secs \(\s*([\d.]+)'` |
 | `scale` | Multiplied with the value, such as `0.1` |
 | `label` | A column with the name of each row, with the same index |
+| `label_second` | A second column that is put behind the label, "Internet, wan1", when only both together tell the rows apart |
 | `label_without` | A pattern that is cut out of each label, for devices that write the state behind the name: "Sensor 1, GREEN" |
 | `label_index` | Instead of `label`, for a table without names: which number of the row's index it is called by, from 1. `2` is the group in `ifIndex.group` |
 | `average` | `true`: all rows together make one check with their average, as for the cores of a processor |
@@ -201,6 +202,11 @@ Cisco's published MIBs.
 - **NX-OS:** fans and power from CISCO-ENTITY-FRU-CONTROL-MIB. An empty place says
   `offEnvOther` and is not offered. A supply that is pulled out later says the same:
   then it is gone, and "SNMP answers" says so.
+- **Pairs (VSS)** of Catalyst 4500 and 6500, from `CISCO-VIRTUAL-SWITCH-MIB`: one check
+  for each switch of the pair, critical when it is not listed any more, one for the link
+  between the two, and one for how many of that link's ports work. Only while the switch
+  says that it is part of a pair (`cvsSwitchMode`). What a real pair
+  lists after it lost a member was never seen.
 - **Stacks:** the state of each member, and the stack cables as one check. Both only
   when there are two switches or more.
 
@@ -216,6 +222,10 @@ A pair answers as one device, through the address of the unit in charge. Each
 member then has a check for whether its configuration is the same as the
 other's. A member that is lost is gone from the list, and "SNMP answers" says so.
 Alone, a FortiGate has none of this.
+
+SD-WAN has a row for each health check and line (`fgVWLHealthCheckLinkTable`): alive or dead,
+latency and packet loss. A line can be dead behind a port that is up, so this is recommended.
+A line without a health check is not in the table.
 
 Tunnels are offered and not recommended: many only come up when something uses
 them ([vpn-tunnels.md](vpn-tunnels.md)).
