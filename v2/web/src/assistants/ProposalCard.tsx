@@ -24,7 +24,10 @@ export function ProposalCard({ proposal: p, onDecided }: { proposal: Proposal; o
     <article aria-label={p.title} className="border-t border-line px-5 py-4 first:border-0">
       <div className="flex flex-wrap items-start gap-x-4 gap-y-3">
         <div className="min-w-0 flex-1 basis-72">
-          <h3 className="font-semibold [overflow-wrap:anywhere]">{p.title}</h3>
+          <h3 className="font-semibold [overflow-wrap:anywhere]">
+            <span className="mr-2 whitespace-nowrap font-normal text-muted">Plan {p.id}</span>
+            {p.title}
+          </h3>
           <p className="mt-0.5 text-xs text-muted">
             {p.app} · <Time at={p.created_at} style="relative" />
           </p>
@@ -49,7 +52,7 @@ export function ProposalCard({ proposal: p, onDecided }: { proposal: Proposal; o
         <Modal
           open
           onClose={() => setRefusing(false)}
-          title={`No to “${p.title}”`}
+          title={`No to plan ${p.id}, “${p.title}”`}
           size="sm"
           footer={
             <>

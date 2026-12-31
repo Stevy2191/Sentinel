@@ -68,7 +68,7 @@ account of the administrator who says yes.
 
 ## The tools are the API
 
-There are 11 tools, not one for each endpoint: `read`, `run_test` and
+There are 12 tools, not one for each endpoint: `read`, `run_test` and
 `propose_changes` take a method, a path and a body, and
 `find_operations` and `describe_operation` show what there is. Both come from
 our own OpenAPI description (`assistants/spec.rs`), and requests go through the
@@ -117,6 +117,15 @@ administrator with a browser session. The steps then run as that person, in orde
 fails. If a field that a step changes is no longer what it was, nothing runs
 (409). Plans are sealed in the database, dropped after 7 days without an
 answer, and forgotten a year later.
+
+An assistant can take back its own plan while it waits (`withdraw_proposal`). The plan
+counts as rejected, and the audit log has `assistant.withdraw`.
+
+Some steps are proposed for their answer, such as `POST /devices/detect`: does
+the device accept the credential? For those in `proposals::ANSWERS`, the answer is kept in
+the outcome, without secrets, and `check_proposal` shows it. The step runs as the
+person who said yes, who may see more than an assistant, so do not put an
+operation there that answers with people, media servers or a new key.
 
 ## Audit log
 

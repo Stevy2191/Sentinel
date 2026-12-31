@@ -333,7 +333,8 @@ pub struct AssistantActivity {
     /// When (RFC 3339, UTC).
     pub at: String,
     /// `assistant.read`, `assistant.test`, `assistant.propose`,
-    /// `assistant.approve`, `assistant.reject` or `assistant.refused`.
+    /// `assistant.withdraw`, `assistant.approve`, `assistant.reject` or
+    /// `assistant.refused`.
     pub action: String,
     /// `success`, `failure` or `denied`.
     pub outcome: String,

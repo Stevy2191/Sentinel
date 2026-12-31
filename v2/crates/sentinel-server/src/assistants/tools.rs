@@ -207,11 +207,24 @@ pub fn list() -> Value {
         tool(
             "check_proposal",
             "Look at proposals",
-            "Whether the person said yes or no, and how each step went. Without an id: the latest ones.",
+            "Whether the person said yes or no, how each step went, and in `result` what a step found out, such \
+             as whether a device accepts a credential. Without an id: the latest ones, without results.",
             &looks,
             object(
                 json!({ "id": { "type": "integer", "description": "The proposal's id." } }),
                 &[]
+            ),
+        ),
+        tool(
+            "withdraw_proposal",
+            "Take back a proposal",
+            "Takes back a proposal of yours that still waits, such as before you propose a better version of \
+             it. What the person already answered stays.",
+            &json!({ "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false,
+                     "openWorldHint": false }),
+            object(
+                json!({ "id": { "type": "integer", "description": "The proposal's id." } }),
+                &["id"]
             ),
         ),
         tool(
@@ -299,6 +312,12 @@ struct Plan {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct OneProposal {
+    id: i64,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct OfProposal {
     #[serde(default)]
     id: Option<i64>,
@@ -350,6 +369,10 @@ impl Assistant<'_> {
             },
             "check_proposal" => match args(with) {
                 Ok(a) => self.proposals(a).await,
+                Err(no) => Err(no),
+            },
+            "withdraw_proposal" => match args(with) {
+                Ok(a) => self.withdraw(a).await,
                 Err(no) => Err(no),
             },
             "search_help" => args(with).map(|a| search_help(&a)),
@@ -679,14 +702,24 @@ impl Assistant<'_> {
             .await
             .unwrap_or_default();
         let next = format!(
-            "It waits. Ask the person to look at it and to say yes or no in Sentinel: {base}{PAGE}. Then use \
-             check_proposal."
+            "It waits. Ask the person to look at plan {} and to say yes or no in Sentinel: {base}{PAGE}. Then use \
+             check_proposal.",
+            p.id
         );
         let mut out = json!({ "proposal": p.id, "state": "waiting", "next": next });
         if !p.notes.is_empty() {
             out["look_again"] = json!(p.notes);
         }
         Ok(Said::ok(out.to_string()))
+    }
+
+    async fn withdraw(&self, a: OneProposal) -> Result<Said, Said> {
+        let p = proposals::withdraw(self.state, self.caller, a.id)
+            .await
+            .map_err(|e| Said::no(e.to_string()))?;
+        Ok(Said::ok(
+            json!({ "proposal": p.id, "title": p.title, "state": p.state, "answer": p.answer }).to_string(),
+        ))
     }
 
     async fn proposals(&self, a: OfProposal) -> Result<Said, Said> {
@@ -1042,7 +1075,7 @@ mod tests {
             .flatten()
             .map(|t| t["name"].clone())
             .collect();
-        assert_eq!(names.len(), 11);
+        assert_eq!(names.len(), 12);
         for t in tools.as_array().into_iter().flatten() {
             assert_eq!(t["inputSchema"]["type"], "object", "{t}");
             assert!(t["description"].as_str().is_some_and(|d| d.len() > 20));
