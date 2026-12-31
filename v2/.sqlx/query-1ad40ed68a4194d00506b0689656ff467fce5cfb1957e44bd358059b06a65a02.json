@@ -1,0 +1,62 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.host_id AS switch_id, s.interface_id AS port_id, s.mac::TEXT AS \"mac!\",\n                  extract(epoch FROM min(greatest(s.since, s.left_other)))::BIGINT AS \"since!\", extract(epoch FROM max(r.at))::BIGINT AS \"read!\"\n           FROM (SELECT m.*, max(m.until) OVER (PARTITION BY m.host_id, m.vlan, m.mac) AS left_other\n                 FROM mac_stays m WHERE m.host_id = ANY($1)\n                   AND (m.until IS NULL OR m.until > to_timestamp($2::BIGINT) - INTERVAL '1 day')) s\n           JOIN interfaces i ON i.id = s.interface_id AND i.kind <> 'virtual'\n           JOIN table_reads r ON r.host_id = s.host_id AND r.kind = 'mac' AND r.vlan = s.vlan\n           WHERE s.until IS NULL\n           GROUP BY s.host_id, s.interface_id, s.mac",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "switch_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "mac_stays",
+            "name": "host_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "port_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "mac_stays",
+            "name": "interface_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "mac!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "since!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "read!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "1ad40ed68a4194d00506b0689656ff467fce5cfb1957e44bd358059b06a65a02"
+}

@@ -84,6 +84,68 @@ pub async fn sightings(conn: &mut PgConnection) -> Result<Vec<Sighting>, StoreEr
     .await?)
 }
 
+/// A station in the MAC table of a switch.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Station {
+    /// The switch.
+    pub switch_id: i64,
+    /// The port.
+    pub port_id: i64,
+    /// Its MAC address.
+    pub mac: String,
+    /// Since when (Unix seconds). One that was on another port of the switch
+    /// meanwhile is here only since then.
+    pub since: i64,
+    /// When the switch said so last (Unix seconds).
+    pub read: i64,
+}
+
+/// All that these switches have in their MAC tables now.
+pub async fn stations(
+    conn: &mut PgConnection,
+    switches: &[i64],
+    at: i64,
+) -> Result<Vec<Station>, StoreError> {
+    Ok(sqlx::query_as!(
+        Station,
+        r#"SELECT s.host_id AS switch_id, s.interface_id AS port_id, s.mac::TEXT AS "mac!",
+                  extract(epoch FROM min(greatest(s.since, s.left_other)))::BIGINT AS "since!", extract(epoch FROM max(r.at))::BIGINT AS "read!"
+           FROM (SELECT m.*, max(m.until) OVER (PARTITION BY m.host_id, m.vlan, m.mac) AS left_other
+                 FROM mac_stays m WHERE m.host_id = ANY($1)
+                   AND (m.until IS NULL OR m.until > to_timestamp($2::BIGINT) - INTERVAL '1 day')) s
+           JOIN interfaces i ON i.id = s.interface_id AND i.kind <> 'virtual'
+           JOIN table_reads r ON r.host_id = s.host_id AND r.kind = 'mac' AND r.vlan = s.vlan
+           WHERE s.until IS NULL
+           GROUP BY s.host_id, s.interface_id, s.mac"#,
+        switches,
+        at
+    )
+    .fetch_all(&mut *conn)
+    .await?)
+}
+
+/// Takes back that hosts ran at a site when they were only seen on one of these
+/// ports, which turned out to lead to another one. Each is where it was before.
+/// Not what is older than a week: the port can have been another one's then.
+pub async fn take_back(conn: &mut PgConnection, ports: &[i64], at: i64) -> Result<(), StoreError> {
+    sqlx::query!(
+        "DELETE FROM host_stays WHERE port_id = ANY($1)
+             AND (until IS NULL OR until > to_timestamp($2::BIGINT) - INTERVAL '7 days')",
+        ports,
+        at
+    )
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query!(
+        "UPDATE host_stays s SET until = NULL
+         WHERE s.id = (SELECT l.id FROM host_stays l WHERE l.host_id = s.host_id ORDER BY l.since DESC, l.id DESC LIMIT 1)
+           AND s.until IS NOT NULL"
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
 /// Keeps which ports have which hosts, as `(host, port, since)`, and forgets
 /// all others.
 pub async fn keep_sightings(conn: &mut PgConnection, now: &[(i64, i64, i64)]) -> Result<(), StoreError> {

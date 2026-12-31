@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM host_stays WHERE port_id = ANY($1)\n             AND (until IS NULL OR until > to_timestamp($2::BIGINT) - INTERVAL '7 days')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7a95031a11c3721c84759f9b8131a80253f785e6ec61150f59abd1dbb7bd4238"
+}

@@ -19,12 +19,31 @@ more. With fewer than two sites that are apart it does nothing.
    hosts have counts for none.
 3. **Which ports** have it (`store::sightings`), each with the site of its switch, whether the host is on the
    port itself, and the other site the port leads to (a circuit's `leads_to`, or a known switch there).
-4. **`runs_at::ways`** finds ports that lead to another site though nobody said so: at least half of the hosts on
-   them are on a closer port elsewhere, for ten minutes or more.
+4. **`runs_at::ways`** finds ports that lead to another site though nobody said so, as with a provider in between:
+   see below.
 5. **`runs_at::look`** decides.
 
 `host_sightings.since` is since when a port has a host without a break. `mac_stays.since` can't say it: a
 station that is back within a day has never left there.
+
+### Ports that lead to another site
+
+A link without a neighbor looks like the port of a server: Sentinel only sees MAC addresses on it. **How many there are
+says nothing.** The first version took the port with fewer stations for the closer one. A link that carries one VLAN had fewer than
+a port of busy servers, so servers that never moved were told to run at the other end of it.
+
+`ways` compares the whole MAC tables of two switches at different sites (`store::stations`), as far as both had a station
+at the same time for ten minutes:
+
+- **Behind a link are stations that the other switch has on several of its ports.** Behind a port of servers are
+  only some that the other switch has on one, its own link back.
+- **A switch has one way to another.** Once that is known, what it has on its other ports is on its side, and the port over there
+  that has those leads here.
+- When there is too little to say, the port counts as a place, but a host that its own site still has on its
+  old port has not moved (`Both`).
+
+`store::take_back` removes stays on ports that turn out to be such links, up to a week back, and those hosts are again where they were
+before. Their problem ends in the same round.
 
 ### The rules
 
