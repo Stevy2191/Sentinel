@@ -21,7 +21,7 @@ test('what a scan found is reviewed, added or ignored', async ({ page }) => {
   await expect(addresses).toHaveCount(4)
   await page.getByRole('tab', { name: 'Scans' }).click()
   await page.getByRole('link', { name: '4 devices' }).click()
-  await expect(page.getByLabel('Scan', { exact: true })).toHaveValue(/^\d+$/)
+  await expect(page.getByRole('combobox', { name: 'Scan', exact: true })).toHaveValue(/^\d+$/)
   await expect(addresses).toHaveCount(4)
 
   // One, with another name and fewer checks.
