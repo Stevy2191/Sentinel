@@ -30,7 +30,7 @@ To add many at once, use [a list](add-several.md) or
 
 ## A server
 
-1. Choose the **folder** it goes in, and whether you add one server or several.
+1. Choose the **site** and **folder** it goes in, and whether you add one server or several.
 2. **Show the command** shows one line. Copy it and run it
    on the server. See [Install the agent](install-the-agent.md) for what it needs.
 3. The page waits, and says when the server has arrived. Its name, address and checks
@@ -55,7 +55,7 @@ addresses that may ask, add the Sentinel server.
 
 **Then, in Sentinel:**
 
-1. Type its **address** and choose the **folder** it goes in.
+1. Type its **address** and choose the **site** and **folder** it goes in.
 2. The first time, **Add a credential** with what you set on the device. It is
    kept for all devices that share it. See [Credentials](credentials.md).
 3. **Find out what it is.** Sentinel asks the device and shows its maker,
@@ -169,8 +169,8 @@ You can add, change and remove checks later on
 
 ## Where it goes
 
-- **Folder:** the host takes its settings from here, such as how often to
-  check. See [Folders and sites](folders-and-sites.md).
+- **Site**, then the **Folder** at that site: the host takes its settings from
+  here, such as how often to check. See [Folders and sites](folders-and-sites.md).
 - **Tags:** leave them, and Sentinel fills in what it can. See
   [Tags and labels](tags-and-labels.md).
 

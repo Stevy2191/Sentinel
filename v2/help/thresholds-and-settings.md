@@ -42,7 +42,7 @@ off", "Expired"), what each rule gave it, and where every value came from.
 
 | Condition | Matches |
 | --- | --- |
-| **Folder** | Hosts in the folder, with or without its subfolders |
+| **Folder** | Hosts in the site or folder you pick, with or without its subfolders |
 | **Tag** | Hosts whose tag (such as *Role* or *Site*) is that choice |
 | **Label** | Hosts with the label, or with that label value |
 | **Host group** | Hosts in the [host group](host-groups.md) (offered once there is one) |

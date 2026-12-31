@@ -128,7 +128,7 @@ test('changing the folder keeps what was found, and saving looks first', async (
 
   await page.getByRole('button', { name: 'Find out what it is' }).click()
   await expect(page.getByText('It answers to ups-ro')).toBeVisible()
-  await page.getByLabel('Folder').selectOption({ index: 1 })
+  await page.getByLabel('Site', { exact: true }).selectOption({ index: 1 })
   await expect(page.getByText('It answers to ups-ro')).toBeVisible()
   await expect(page.getByRole('checkbox', { name: 'CPU' })).toBeChecked()
 

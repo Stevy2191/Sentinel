@@ -2,10 +2,11 @@ import { useState } from 'react'
 import { useMutation, useQueries, useQueryClient } from '@tanstack/react-query'
 import { ApiError, api } from '../api/client'
 import { modelText, offerKey, recommended, toCheck, type Detected } from '../devices/devices'
+import { FolderPicker } from '../folders/FolderPicker'
 import type { HostKind } from '../host/host-kinds'
 import { hostKind } from '../host/host-kinds'
-import { folderPath, useFolders } from '../inventory/queries'
-import { Button, Checkbox, Modal, STICKY_HEAD, Select, cx, useToast } from '../ui'
+import { useFolders } from '../inventory/queries'
+import { Button, Checkbox, Modal, STICKY_HEAD, cx, useToast } from '../ui'
 import { OFFERED, toService } from './picks'
 
 export interface Candidate {
@@ -161,7 +162,7 @@ export function AddSeveralDialog({ candidates, folder: start, onAdded, onClose }
           </table>
         </div>
         <div className="grid items-end gap-4 sm:grid-cols-2">
-          <Select label="Folder for all of them" value={String(folder)} onChange={(e) => setFolder(Number(e.target.value))} options={(folders.data ?? []).map((f) => ({ value: String(f.id), label: folderPath(f) }))} help="Its SNMP credentials are tried on each." />
+          <FolderPicker folders={folders.data} label="Folder for all of them" siteLabel="Site for all of them" value={String(folder)} onChange={(v) => setFolder(Number(v))} help="Its SNMP credentials are tried on each." />
           <div className="sm:pb-6">
             <Checkbox label="Watch what Sentinel recommends for each" checked={watch} onChange={(e) => setWatch(e.target.checked)} />
           </div>

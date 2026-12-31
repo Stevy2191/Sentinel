@@ -6,8 +6,9 @@ import type { Server } from '../agents/server'
 import { Uninstall } from '../agents/Uninstall'
 import { fieldError } from '../api/field-error'
 import { FormError } from '../feedback/FormError'
-import { folderPath, useFolders } from '../inventory/queries'
-import { Button, Modal, Select, TextInput, useToast } from '../ui'
+import { FolderPicker } from '../folders/FolderPicker'
+import { useFolders } from '../inventory/queries'
+import { Button, Modal, TextInput, useToast } from '../ui'
 import type { Host } from './host'
 import { fromDraft, toDraft } from './host-draft'
 import { HostFields } from './HostFields'
@@ -59,13 +60,7 @@ export function EditHostDialog({ host, onClose }: DialogProps) {
         }}
       >
         <HostFields value={draft} onChange={setDraft} error={save.error} />
-        <Select
-          label="Folder"
-          value={folder}
-          onChange={(e) => setFolder(e.target.value)}
-          options={(folders.data ?? []).map((f) => ({ value: String(f.id), label: folderPath(f) }))}
-          help="It takes its settings and tags from here."
-        />
+        <FolderPicker folders={folders.data} value={folder} onChange={setFolder} help="It takes its settings and tags from here." />
         <FormError error={save.error} shown={['name', 'kind', 'address', 'dns_name', 'addresses', 'check_mode', 'check_port', 'check_target', 'notes', 'links']} />
       </form>
     </Modal>

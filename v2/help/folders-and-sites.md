@@ -11,6 +11,12 @@ it and below it. Choose a folder to see what it gives its hosts, and
 another. The tree and every menu with folders are in alphabetical order, so a
 new one goes to its place by itself.
 
+Wherever you choose a folder, for a new host for example, you first pick the
+**Site** and then a **Folder** at that site. **Directly in** the site means in none of its
+folders. A site without folders has no second menu. **No site** holds **All hosts** and
+the folders outside every site. While you have no sites, there is one menu
+with all folders.
+
 ## Sites
 
 A **site** is a folder that stands for a place: HQ, Annex, a data center.

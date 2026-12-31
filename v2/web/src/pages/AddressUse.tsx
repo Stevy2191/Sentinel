@@ -146,7 +146,7 @@ export function AddressUse() {
     </Button>
   )
   const tab = (to: boolean, name: string) => (
-    <button type="button" aria-pressed={looking === to} onClick={() => setParams(to ? { show: 'look' } : {}, { replace: true })} className={cx('h-9 px-4 text-sm', looking === to ? 'bg-nav-active' : 'text-muted hover:text-fg')}>
+    <button type="button" aria-pressed={looking === to} onClick={() => setParams(to ? { show: 'look' } : {}, { replace: true, flushSync: true })} className={cx('h-9 px-4 text-sm', looking === to ? 'bg-nav-active' : 'text-muted hover:text-fg')}>
       {name}
       {to && count > 0 && <> <span className="ml-1 tabular-nums">{count}</span></>}
     </button>

@@ -74,7 +74,7 @@ export interface SelectProps extends Omit<SelectHTMLAttributes<HTMLSelectElement
   options: Array<{ value: string; label: string }>
 }
 
-export function Select({ label, help, error, required, options, className, ...rest }: SelectProps) {
+export function Select({ label, help, error, required, options, className, 'aria-describedby': alsoBy, ...rest }: SelectProps) {
   return (
     <Field label={label} help={help} error={error} required={required}>
       {({ id, describedBy, invalid }) => (
@@ -83,7 +83,7 @@ export function Select({ label, help, error, required, options, className, ...re
           id={id}
           required={required}
           aria-invalid={invalid || undefined}
-          aria-describedby={describedBy}
+          aria-describedby={[describedBy, alsoBy].filter(Boolean).join(' ') || undefined}
           className={cx(CONTROL, invalid ? 'border-crit' : 'border-line', className)}
         >
           {options.map((o) => (

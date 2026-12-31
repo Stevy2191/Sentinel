@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '../api/client'
-import { folderPath, useEveryTagGroup, useFolders } from '../inventory/queries'
+import { FolderPicker } from '../folders/FolderPicker'
+import { useEveryTagGroup, useFolders } from '../inventory/queries'
 import { Button } from '../ui'
 import type { ConditionDraft } from './rules'
 
@@ -67,13 +68,7 @@ function FolderPick({ value, onChange }: { value: ConditionDraft; onChange: (v: 
   const folders = useFolders()
   return (
     <>
-      <Pick label="Folder" value={value.value} onChange={(v) => onChange({ ...value, value: v })}>
-        {folders.data?.map((f) => (
-          <option key={f.id} value={f.id}>
-            {folderPath(f)}
-          </option>
-        ))}
-      </Pick>
+      <FolderPicker folders={folders.data} bare={CONTROL} required none="Pick one…" value={value.value} onChange={(v) => onChange({ ...value, value: v })} />
       <label className="flex shrink-0 items-center gap-2 text-sm">
         <input type="checkbox" checked={value.subfolders} onChange={(e) => onChange({ ...value, subfolders: e.target.checked })} className="h-4 w-4 accent-brand" />
         and below it

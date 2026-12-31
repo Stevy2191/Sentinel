@@ -4,7 +4,8 @@ import { ApiError, api } from '../api/client'
 import { fieldError } from '../api/field-error'
 import { kindLabel, useCredentialChoices } from '../credentials/credentials'
 import { FormError } from '../feedback/FormError'
-import { folderPath, useFolders } from '../inventory/queries'
+import { FolderPicker } from '../folders/FolderPicker'
+import { useFolders } from '../inventory/queries'
 import { Button, Checkbox, Modal, Select, TextInput, useToast } from '../ui'
 import { Area } from './Area'
 import { DAYS, rangesIn, usePolicies, type Repeat, type Scan } from './discovery'
@@ -166,7 +167,7 @@ export function ScanDialog({ scan, onClose, onStarted }: { scan?: Scan; onClose:
               ]}
               help={d.method === 'neighbors' ? 'Starts with what your devices know (LLDP, CDP, ARP).' : undefined}
             />
-            <Select label="Folder for devices in no site" value={d.folder} onChange={(e) => set({ folder: e.target.value })} options={[{ value: '', label: 'All hosts' }, ...(folders.data ?? []).filter((f) => f.id !== 1).map((f) => ({ value: String(f.id), label: folderPath(f) }))]} error={fieldError(error, 'folder_id')} />
+            <FolderPicker folders={folders.data} label="Folder for devices in no site" siteLabel="Site for devices in no site" value={d.folder || '1'} onChange={(folder) => set({ folder })} error={fieldError(error, 'folder_id')} />
             <TextInput label="Packets a second" type="number" value={d.rate} onChange={(e) => set({ rate: e.target.value })} error={fieldError(error, 'rate')} />
           </div>
         </details>

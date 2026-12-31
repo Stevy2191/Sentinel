@@ -2,8 +2,9 @@ import { useState } from 'react'
 import { ApiError } from '../api/client'
 import { fieldError } from '../api/field-error'
 import { FormError } from '../feedback/FormError'
-import { folderPath, useFolders } from '../inventory/queries'
-import { Button, Checkbox, Modal, Select, TextInput } from '../ui'
+import { FolderPicker } from '../folders/FolderPicker'
+import { useFolders } from '../inventory/queries'
+import { Button, Checkbox, Modal, TextInput } from '../ui'
 import { requestOf, useForgetSubnet, useSaveSubnet, type Subnet, type SubnetRequest } from './addresses'
 
 const NEW: SubnetRequest = { network: '', name: '', vlan: null, folder_id: null, dhcp_first: null, dhcp_last: null, hidden: false }
@@ -52,11 +53,11 @@ export function SubnetDialog({ subnet, onClose, onGone }: { subnet?: Subnet; onC
           <TextInput label="Name" maxLength={100} placeholder={found || 'Office'} value={draft.name} onChange={(e) => set({ name: e.target.value })} error={fieldError(save.error, 'name')} />
           <TextInput label="VLAN" type="number" min={1} max={4094} placeholder={subnet?.vlan_from !== 'person' && subnet?.vlan ? String(subnet.vlan) : ''} value={vlan} onChange={(e) => setVlan(e.target.value)} error={fieldError(save.error, 'vlan')} />
         </div>
-        <Select
-          label="Site or folder"
+        <FolderPicker
+          folders={folders.data}
+          none={subnet?.folder && !subnet.folder_set ? `As found: ${subnet.folder}` : 'As found'}
           value={String(draft.folder_id ?? '')}
-          onChange={(e) => set({ folder_id: e.target.value ? Number(e.target.value) : null })}
-          options={[{ value: '', label: subnet?.folder && !subnet.folder_set ? `As found: ${subnet.folder}` : 'As found' }, ...(folders.data ?? []).map((f) => ({ value: String(f.id), label: folderPath(f) }))]}
+          onChange={(v) => set({ folder_id: v ? Number(v) : null })}
           error={fieldError(save.error, 'folder_id')}
         />
         <fieldset className="space-y-2">

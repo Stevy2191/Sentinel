@@ -4,7 +4,7 @@ When you have a list of devices, you can add them all at once. Go to
 **Monitor > Hosts > Add host** and choose **Several (paste or CSV)**.
 
 1. **Your list:** type or paste it, or upload a file.
-2. Choose the **folder** for hosts whose site is not known.
+2. Choose the **site** and **folder** for hosts whose site is not known.
 3. Choose **Look at them**. Sentinel looks at each device and asks it what it is.
    Nothing is saved yet.
 4. **Check the groups.** Devices that are alike are in one group, and one box

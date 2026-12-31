@@ -58,7 +58,7 @@ export function Tags() {
         label="Tags and labels"
         fill={tab === 'fields'}
         value={tab}
-        onChange={(key) => setParams(key === 'tags' ? {} : { tab: key }, { replace: true })}
+        onChange={(key) => setParams(key === 'tags' ? {} : { tab: key }, { replace: true, flushSync: true })}
         items={[
           { key: 'tags', label: 'Tags and labels' },
           { key: 'fields', label: 'Custom fields' },

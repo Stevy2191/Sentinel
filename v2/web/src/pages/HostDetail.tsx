@@ -94,7 +94,7 @@ function Detail({ host }: { host: Host }) {
   const services = useHostServices(host.id)
   const problems = useProblems(host.id)
   const tab = TABS.find((t) => t === params.get('tab')) ?? 'overview'
-  const setTab = (t: string) => setParams(t === 'overview' ? {} : { tab: t }, { replace: true })
+  const setTab = (t: string) => setParams(t === 'overview' ? {} : { tab: t }, { replace: true, flushSync: true })
   const list = services.data?.items
   // What it says of itself over SNMP, when it is read that way.
   const device = useDevice(host.id, isDevice(host.kind)).data

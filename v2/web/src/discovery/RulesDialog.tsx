@@ -4,7 +4,8 @@ import { api } from '../api/client'
 import { fieldError } from '../api/field-error'
 import { useMe } from '../auth/session'
 import { FormError } from '../feedback/FormError'
-import { folderPath, useFolders } from '../inventory/queries'
+import { FolderPicker } from '../folders/FolderPicker'
+import { useFolders } from '../inventory/queries'
 import { Button, Checkbox, Modal, Select, TextInput, cx } from '../ui'
 import { Area } from './Area'
 import { count, rangesIn, useRules, type Rule } from './discovery'
@@ -153,13 +154,7 @@ export function RulesDialog({ onClose }: { onClose: () => void }) {
                 )}
               </div>
             </fieldset>
-            <Select
-              label="Folder"
-              value={d.folder}
-              onChange={(e) => set({ folder: e.target.value })}
-              options={[{ value: '', label: 'As proposed in the inbox' }, ...(folders.data ?? []).map((f) => ({ value: String(f.id), label: folderPath(f) }))]}
-              error={fieldError(error, 'folder_id')}
-            />
+            <FolderPicker folders={folders.data} none="As proposed in the inbox" value={d.folder} onChange={(folder) => set({ folder })} error={fieldError(error, 'folder_id')} />
             <TextInput label="At most, in 24 hours" type="number" min={1} max={500} value={d.daily_limit} onChange={(e) => set({ daily_limit: e.target.value })} error={fieldError(error, 'daily_limit')} help="The others wait in the inbox." />
             <div className="sm:col-span-2">
               <Checkbox label={d.tell && d.tell.id !== me.user.id ? `Email ${d.tell.name} what it added` : 'Email me what it added'} checked={d.tell !== null} onChange={(e) => set({ tell: e.target.checked ? { id: me.user.id, name: me.user.display_name } : null })} />

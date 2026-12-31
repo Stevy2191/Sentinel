@@ -11,11 +11,12 @@ import { offerKey, recommended } from '../devices/devices'
 import { OfferList } from '../devices/OfferList'
 import { FormError } from '../feedback/FormError'
 import { UnsavedGuard } from '../feedback/UnsavedGuard'
+import { FolderPicker } from '../folders/FolderPicker'
 import { helpPath } from '../help/data'
 import type { Host } from '../host/host'
-import { folderPath, useFolders } from '../inventory/queries'
+import { useFolders } from '../inventory/queries'
 import { APPS, factsText, hostOf, toChoose, toMediaChecks, type MediaFound } from '../media/media'
-import { Button, Card, Checkbox, PasswordInput, Select, TextInput, buttonClass, cx, useToast } from '../ui'
+import { Button, Card, Checkbox, PasswordInput, TextInput, buttonClass, cx, useToast } from '../ui'
 import { Chip } from '../ui/Chip'
 
 /** Where a media server is and with which key, what it says, and then what to
@@ -198,11 +199,10 @@ export function AddMedia({ back }: { back: string }) {
           <Card title="Where it goes">
             <div className="space-y-4">
               <TextInput label="Name" required value={shownName} onChange={(e) => setName(e.target.value)} error={fieldError(save.error, 'name') ?? taken} />
-              <Select
-                label="Folder"
+              <FolderPicker
+                folders={folders.data}
                 value={String(folderId ?? '')}
-                onChange={(e) => setFolder(e.target.value)}
-                options={(folders.data ?? []).map((f) => ({ value: String(f.id), label: folderPath(f) }))}
+                onChange={setFolder}
                 help="It takes its settings and who gets its alerts from here."
                 error={fieldError(save.error, 'folder_id')}
               />

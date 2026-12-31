@@ -56,18 +56,12 @@ test("a host's services are sorted and filtered", async ({ page }) => {
   await expect.poll(() => names.allTextContents()).toEqual([...up].reverse())
 })
 
-test('folders and sites are in alphabetical order, the top one first', async ({ page }) => {
+test('sites are in alphabetical order, after “No site”', async ({ page }) => {
   await page.goto('/config/hosts/new?what=device')
-  const menu = page.getByRole('combobox', { name: 'Folder' })
-  await expect(menu.locator('option').nth(3)).toBeAttached()
+  const menu = page.getByRole('combobox', { name: 'Site' })
+  await expect(menu.locator('option').nth(2)).toBeAttached()
   const names = (await menu.locator('option').allTextContents()).map((n) => n.trim()).filter((n) => !/^(Pick|Choose)/.test(n))
-  const inOrder = [...names.slice(1)].sort((a, b) => {
-    const [x, y] = [a.split(' / '), b.split(' / ')]
-    for (const [i, part] of x.entries()) {
-      const c = part.localeCompare(y[i] ?? '', 'en-US', { numeric: true })
-      if (c !== 0) return c
-    }
-    return x.length - y.length
-  })
+  expect(names[0]).toBe('No site')
+  const inOrder = [...names.slice(1)].sort((a, b) => a.localeCompare(b, 'en-US', { numeric: true }))
   expect(names.slice(1)).toEqual(inOrder)
 })

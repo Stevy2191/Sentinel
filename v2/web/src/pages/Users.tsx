@@ -54,7 +54,7 @@ export function Users() {
       <Tabs
         label="Users and roles"
         value={tab}
-        onChange={(key) => setParams(key === 'people' ? {} : { tab: key }, { replace: true })}
+        onChange={(key) => setParams(key === 'people' ? {} : { tab: key }, { replace: true, flushSync: true })}
         items={[
           { key: 'people', label: 'People', count: people.data?.length },
           { key: 'roles', label: 'Roles', count: roles.data?.length },

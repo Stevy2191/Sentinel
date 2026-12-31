@@ -37,7 +37,7 @@ test('a host is cloned, changed, paused and deleted', async ({ page }) => {
   await dialog.getByLabel('IP address').fill('10.20.63.99')
   await dialog.getByText('Advanced').click()
   await dialog.getByLabel('Notes').fill('Spare **unit**')
-  await dialog.getByLabel('Folder').selectOption({ label: 'Annex' })
+  await dialog.getByLabel('Site', { exact: true }).selectOption({ label: 'Annex' })
   await dialog.getByRole('button', { name: 'Save' }).click()
   await expect(dialog).toBeHidden()
   await expect(page.getByRole('region', { name: 'About' }).locator('strong')).toHaveText('unit')

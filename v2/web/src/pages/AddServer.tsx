@@ -10,9 +10,10 @@ import { api } from '../api/client'
 import { fieldError } from '../api/field-error'
 import { PageHeader } from '../app/PageHeader'
 import { FormError } from '../feedback/FormError'
+import { FolderPicker } from '../folders/FolderPicker'
 import { helpPath } from '../help/data'
 import type { Host } from '../host/host'
-import { folderPath, useFolders } from '../inventory/queries'
+import { useFolders } from '../inventory/queries'
 import { Button, Card, Select, Tabs, buttonClass } from '../ui'
 
 type System = 'linux' | 'windows'
@@ -71,11 +72,10 @@ export function AddServer({ back, on }: { back: string; on?: Host }) {
               <p className="text-sm">The host keeps its history, checks and settings. The checks of the agent come on top.</p>
             ) : (
               <div className="grid gap-4 sm:grid-cols-2 xl:max-w-3xl">
-                <Select
-                  label="Folder"
+                <FolderPicker
+                  folders={folders.data}
                   value={folderId}
-                  onChange={(e) => setFolder(e.target.value)}
-                  options={(folders.data ?? []).map((f) => ({ value: String(f.id), label: folderPath(f) }))}
+                  onChange={setFolder}
                   help="It takes its settings and who gets its alerts from here."
                   error={fieldError(make.error, 'folder_id')}
                 />

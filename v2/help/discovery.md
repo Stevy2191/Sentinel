@@ -83,8 +83,8 @@ With the devices you want:
 
 The form is filled in already, so you can also add the devices as they are.
 
-- **Name**, **Folder** and **Type** of each. **Folder for all** and **Type for
-  all** set every row at once; correct single rows after that. **✕** leaves a
+- **Name**, **Folder** (first its site) and **Type** of each. **Site for all**,
+  **Folder for all** and **Type for all** set every row at once; correct single rows after that. **✕** leaves a
   device out.
 - **Tags**, such as the role. **Folder or automatic** fills them in as for every
   new host, see [Tags and labels](tags-and-labels.md).
@@ -117,7 +117,7 @@ you.
    the **maker's** name, or what their **name looks like**, with `*` for
    anything. A device must fit everything you fill in. **Try on the inbox** shows
    what fits now, and adds nothing.
-3. Choose the **folder**, or leave it to the site of their address.
+3. Choose the **site** and **folder**, or leave it to the site of their address.
 4. Set how many hosts it may add **in 24 hours**. The others wait in the inbox.
 
 When a scan is done, the rules that are on add what it found, with the checks
