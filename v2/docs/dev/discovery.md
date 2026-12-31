@@ -94,7 +94,9 @@ its own when HTTPS has one.
 ## The inbox (E4)
 
 `api::found`, for everyone who may change hosts; people limited to some sites see
-what would go there. Rows whose address a host has by now are left out.
+what would go there. Rows whose address a host has by now are left out. `store::host_addresses` says which these
+are, for scans as well: what people entered, and the addresses of a router's own ports
+(`interface_addresses`) while the port is up and no other host has the same one.
 
 - **Add** makes each device a host of its own transaction, with the checks it was
   proposed for, and deletes its row. One that fails does not hold up the others.

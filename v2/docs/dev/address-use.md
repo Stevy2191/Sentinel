@@ -58,13 +58,23 @@ these, and not at once.
 
 `elsewhere` lists addresses whose DNS name leads only to others. Left out are those where the
 name leads to another address of the same host (`interface_addresses` and `hosts.address`):
-a router has an address in every subnet, and often one name for all.
+a router has an address in every subnet, and often one name for all. Also left out, as
+nobody could clean them up:
+
+- a name that three or more addresses have that are no host's: "iphone", or what a maker
+  calls all of its devices,
+- a device with a made-up MAC address (the second digit is 2, 6, A or E): phones change it.
+  Not `52:54:00`, which KVM gives its guests,
+- a name that leads to 127.0.0.0/8, as Debian writes it into `/etc/hosts`,
+- a device with two connections: the address that the name leads to is in use and has the
+  same name. If the device there had this address before, it moved, and the entry is old.
 
 ## DHCP
 
 No device tells which range is how full: `fgDhcpLeaseUsage` of a FortiGate is one percentage
-for a virtual domain, without saying which server or subnet. That one is a check of the
-profile. For a subnet a person enters the range, and the addresses in use in it in the last
+for each DHCP server, by its virtual domain and its number in the configuration
+(`config system dhcp server`, `edit 3`). Nothing over SNMP says which subnet that is. It is a
+check of the profile, called by that number. For a subnet a person enters the range, and the addresses in use in it in the last
 24 hours are counted, which comes close to the leases. The Windows DHCP server follows with
 the agent (phase 5).
 

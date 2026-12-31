@@ -458,17 +458,28 @@ pub async fn purge(conn: &mut PgConnection, at: i64) -> Result<(), StoreError> {
     Ok(())
 }
 
-/// Every address of every host, with the host.
+/// The addresses of hosts, each with its host: those that people gave, and
+/// those that a router told are its own ports'. What a person gave goes
+/// first. An address of a port counts while the port is up and no other host
+/// has it: many firewalls keep the same factory address on an unused port.
 pub async fn host_addresses(conn: &mut PgConnection) -> Result<BTreeMap<String, i64>, StoreError> {
-    Ok(sqlx::query!(
+    let own = sqlx::query!(
+        r#"SELECT min(a.host_id) AS "id!", host(a.address) AS "address!"
+           FROM interface_addresses a JOIN interfaces i ON i.id = a.interface_id
+           WHERE i.gone_at IS NULL AND i.oper_status = 'up' AND NOT a.address <<= '127.0.0.0/8'
+           GROUP BY host(a.address) HAVING count(DISTINCT a.host_id) = 1"#
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    let mut all: BTreeMap<String, i64> = own.into_iter().map(|r| (r.address, r.id)).collect();
+    let given = sqlx::query!(
         r#"SELECT h.id, host(a.address) AS "address!" FROM hosts h
            CROSS JOIN LATERAL unnest(h.addresses || h.address) AS a (address) WHERE a.address IS NOT NULL"#
     )
     .fetch_all(&mut *conn)
-    .await?
-    .into_iter()
-    .map(|r| (r.address, r.id))
-    .collect())
+    .await?;
+    all.extend(given.into_iter().map(|r| (r.address, r.id)));
+    Ok(all)
 }
 
 /// The MAC address of each address, from the ARP tables of routers. Not for
@@ -653,19 +664,25 @@ pub async fn found(conn: &mut PgConnection, which: &Which<'_>) -> Result<Vec<Row
            WHERE ($1::BIGINT[] IS NULL OR f.id = ANY($1))
              AND ($2 OR f.address = ANY($3::TEXT[]::INET[]) OR f.addresses && $3::TEXT[]::INET[]
                   OR f.mac = $4::TEXT::MACADDR OR f.serial = $5 OR f.chassis = $6)
-             AND NOT ($7 AND EXISTS (SELECT 1 FROM hosts h WHERE h.address = f.address OR f.address = ANY(h.addresses)))
            ORDER BY f.first_seen DESC, f.address"#,
         which.ids,
         which.like.is_none(),
         &addresses,
         like.mac,
         like.serial,
-        like.chassis,
-        which.open
+        like.chassis
     )
     .fetch_all(&mut *conn)
     .await?;
-    Ok(rows.into_iter().map(Row::from).collect())
+    let taken = if which.open {
+        host_addresses(conn).await?
+    } else {
+        BTreeMap::new()
+    };
+    let rows = rows.into_iter().map(Row::from);
+    Ok(rows
+        .filter(|r| !taken.contains_key(&r.found.is.address))
+        .collect())
 }
 
 /// Hosts that could be this device, with what tells them from others. One

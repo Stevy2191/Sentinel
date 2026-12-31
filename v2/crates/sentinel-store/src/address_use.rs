@@ -265,21 +265,44 @@ pub struct Elsewhere {
     pub points_to: Vec<String>,
 }
 
-/// All of these. A device with several addresses, such as a router, often has
-/// one name for all of them, so names that stay on the same device are left out.
+/// Those that a person can do something about. Left out are names
+/// - that stay on the same device: a router often has one for all of its
+///   addresses;
+/// - that three or more addresses have that are no host's, such as "iphone"
+///   or a name that a maker gives all of its devices: nobody's entry is old;
+/// - of a device with a made-up MAC address (a phone; not a KVM guest), which
+///   is another one tomorrow;
+/// - that lead to the asking server itself (127.0.0.0/8);
+/// - of a device with two connections: the address that the name leads to is
+///   in use and has the same name. When the device there had this address
+///   before, it moved and the entry is old, which is told.
 pub async fn elsewhere(conn: &mut PgConnection) -> Result<Vec<Elsewhere>, StoreError> {
     Ok(sqlx::query!(
         r#"WITH has AS (
                SELECT a.host_id, host(a.address) AS address FROM interface_addresses a
                JOIN interfaces i ON i.id = a.interface_id WHERE i.gone_at IS NULL
                UNION SELECT id, host(address) FROM hosts WHERE address IS NOT NULL),
+           common AS (
+               SELECT lower(dns) AS dns FROM station_names n
+               WHERE dns IS NOT NULL AND NOT EXISTS (SELECT 1 FROM has h WHERE h.address = host(n.address))
+               GROUP BY 1 HAVING count(*) >= 3),
            away AS (
-               SELECT host(address) AS address, dns, ARRAY(SELECT host(p) FROM unnest(points_to) AS p) AS points_to
+               SELECT address AS at, host(address) AS address, dns, ARRAY(SELECT host(p) FROM unnest(points_to) AS p) AS points_to
                FROM station_names WHERE dns IS NOT NULL AND cardinality(points_to) > 0
-                 AND NOT (address = ANY(points_to)) AND family(address) = 4)
+                 AND NOT (address = ANY(points_to)) AND family(address) = 4
+                 AND NOT EXISTS (SELECT 1 FROM unnest(points_to) AS p WHERE p <<= '127.0.0.0/8'))
            SELECT address AS "address!", dns AS "name!", points_to AS "points_to!" FROM away
            WHERE NOT EXISTS (SELECT 1 FROM has a JOIN has b ON b.host_id = a.host_id
-                             WHERE a.address = away.address AND b.address = ANY(away.points_to))"#
+                             WHERE a.address = away.address AND b.address = ANY(away.points_to))
+             AND (lower(dns) NOT IN (SELECT dns FROM common)
+                  OR EXISTS (SELECT 1 FROM has h WHERE h.address = away.address))
+             AND NOT EXISTS (SELECT 1 FROM arp_stays s WHERE s.address = away.at AND s.until IS NULL
+                             AND s.mac::TEXT ~ '^.[26ae]' AND s.mac::TEXT NOT LIKE '52:54:00:%')
+             AND NOT EXISTS (
+                 SELECT 1 FROM station_names o JOIN arp_stays t ON t.address = o.address AND t.until IS NULL
+                 WHERE host(o.address) = ANY(away.points_to) AND lower(o.dns) = lower(away.dns)
+                   AND NOT EXISTS (SELECT 1 FROM arp_stays e
+                                   WHERE e.address = away.at AND e.mac = t.mac AND e.until IS NOT NULL))"#
     )
     .fetch_all(&mut *conn)
     .await?
