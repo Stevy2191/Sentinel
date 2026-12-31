@@ -887,3 +887,316 @@ async fn what_is_said_of_a_new_device_stays() -> Result<()> {
     assert_eq!(links, 1);
     Ok(db.drop_db().await?)
 }
+
+/// Two firewalls with a tunnel between their second lines, and what is read
+/// from them. Both lines have two health checks.
+struct Lines {
+    hq: i64,
+    annex: i64,
+}
+
+async fn firewall(c: &mut Client, db: &TestDb, name: &str, wan2: &str) -> Result<i64> {
+    let fw = host(c, name, &[]).await?;
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+        "INSERT INTO interfaces (host_id, key, name, if_index, admin_status, oper_status)
+         VALUES ({fw}, 'wan1', 'wan1', 1, 'up', 'up'), ({fw}, 'wan2', 'wan2', 2, 'up', 'up');
+         INSERT INTO interface_addresses (host_id, address, interface_id, at)
+         SELECT {fw}, '{wan2}/24', id, now() FROM interfaces WHERE host_id = {fw} AND name = 'wan2';
+         INSERT INTO services (host_id, name, kind, params)
+         SELECT {fw}, v.name, 'snmp', jsonb_build_object('part', 'health', 'metric', v.metric, 'instance', v.instance)
+         FROM (VALUES ('Line 1', 'sdwan_line_state', 'Internet, wan1'), ('Line 2', 'sdwan_line_state', 'Internet, wan2'),
+                      ('Line 2 mail', 'sdwan_line_state', 'Mail, wan2')) v (name, metric, instance);
+         INSERT INTO services (host_id, name, kind, params)
+         SELECT {fw}, 'Port 2', 'snmp', jsonb_build_object('part', 'port', 'instance', id::TEXT)
+         FROM interfaces WHERE host_id = {fw} AND name = 'wan2';"
+    )))
+    .execute(db.store.pool())
+    .await?;
+    Ok(fw)
+}
+
+async fn tunnel(db: &TestDb, fw: i64, name: &str, local: &str, gateway: &str) -> Result<()> {
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+        "INSERT INTO device_values (host_id, metric, instance, kind, text, at)
+         VALUES ({fw}, 'tunnel_local', '{name}', 'text', '{local}', now()),
+                ({fw}, 'tunnel_gateway', '{name}', 'text', '{gateway}', now());
+         INSERT INTO services (host_id, name, kind, params) VALUES ({fw}, 'VPN {name}', 'snmp',
+             jsonb_build_object('part', 'health', 'metric', 'tunnel_state', 'instance', '{name}'));"
+    )))
+    .execute(db.store.pool())
+    .await?;
+    Ok(())
+}
+
+async fn lines(c: &mut Client, db: &TestDb, hq: &str, annex: &str) -> Result<Lines> {
+    let l = Lines {
+        hq: firewall(c, db, "fw-hq-01", hq).await?,
+        annex: firewall(c, db, "fw-annex-01", annex).await?,
+    };
+    tunnel(db, l.hq, "to-annex", hq, annex).await?;
+    tunnel(db, l.annex, "to-hq", annex, hq).await?;
+    for (fw, vpn) in [(l.hq, "VPN to-annex"), (l.annex, "VPN to-hq")] {
+        up(db, fw, T0).await?;
+        for s in ["Line 1", "Line 2", "Line 2 mail", "Port 2", vpn] {
+            result(db, fw, s, T0, Verdict::Service(ServiceState::Ok)).await?;
+        }
+    }
+    downtime::tick(&db.store, T0, T0 + 1).await?;
+    Ok(l)
+}
+
+/// Open problems with their cause, as `service < service of the cause`.
+async fn causes(db: &TestDb) -> Result<Vec<String>> {
+    Ok(sqlx::query_scalar(
+        "SELECT h.name || ' ' || p.service || coalesce(' < ' || rh.name || ' ' || r.service, '')
+         FROM problems p JOIN hosts h ON h.id = p.host_id
+         LEFT JOIN problems r ON r.id = p.root_id LEFT JOIN hosts rh ON rh.id = r.host_id
+         WHERE p.closed_at IS NULL ORDER BY 1",
+    )
+    .fetch_all(db.store.pool())
+    .await?)
+}
+
+async fn needs(c: &mut Client, db: &TestDb, host: i64, service: &str, side: &str) -> Result<Vec<String>> {
+    let service: i64 = sqlx::query_scalar("SELECT id FROM services WHERE host_id = $1 AND name = $2")
+        .bind(host)
+        .bind(service)
+        .fetch_one(db.store.pool())
+        .await?;
+    let v = c
+        .ok("GET", &format!("/api/v2/services/{service}/dependencies"), None)
+        .await?;
+    let all = v[side].as_array().cloned().unwrap_or_default();
+    let text = |v: &Value| v.as_str().unwrap_or_default().to_owned();
+    Ok(all
+        .iter()
+        .map(|d| format!("{} {}", text(&d["host"]), text(&d["name"])))
+        .collect())
+}
+
+const BAD: Verdict = Verdict::Service(ServiceState::Critical);
+const GOOD: Verdict = Verdict::Service(ServiceState::Ok);
+
+/// The lines of a firewall as the next poll reads them, all fine but these.
+async fn poll(db: &TestDb, fw: i64, at: i64, bad: &[&str]) -> Result<()> {
+    up(db, fw, at).await?;
+    for s in ["Port 2", "Line 1", "Line 2", "Line 2 mail"] {
+        result(db, fw, s, at, if bad.contains(&s) { BAD } else { GOOD }).await?;
+    }
+    Ok(())
+}
+
+/// An internet line that is down is one problem, with its tunnels as
+/// symptoms, at both ends.
+#[tokio::test]
+async fn tunnels_are_symptoms_of_their_line() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let l = lines(&mut c, &db, "198.51.100.2", "203.0.113.20").await?;
+    let both = [
+        "fw-annex-01 Line 2",
+        "fw-annex-01 Line 2 mail",
+        "fw-annex-01 Port 2",
+        "fw-hq-01 Line 2",
+        "fw-hq-01 Line 2 mail",
+        "fw-hq-01 Port 2",
+    ];
+    assert_eq!(needs(&mut c, &db, l.hq, "VPN to-annex", "lines").await?, both);
+    assert_eq!(needs(&mut c, &db, l.annex, "VPN to-hq", "lines").await?, both);
+    assert_eq!(
+        needs(&mut c, &db, l.hq, "Line 2", "over_line").await?,
+        [
+            "fw-annex-01 VPN to-hq",
+            "fw-hq-01 Line 2 mail",
+            "fw-hq-01 VPN to-annex"
+        ]
+    );
+    assert!(needs(&mut c, &db, l.hq, "Line 1", "over_line").await?.is_empty());
+
+    // The other end is found first. It waits, and headquarters is asked.
+    result(&db, l.annex, "VPN to-hq", T0 + 60, BAD).await?;
+    assert!(told(&db).await?.is_empty());
+    assert!(waiting(&db, T0 + 61).await?.contains(&l.hq));
+    // One poll reads the port, which is up, as well.
+    result(&db, l.hq, "Port 2", T0 + 62, GOOD).await?;
+    for fw in [l.hq, l.annex] {
+        up(&db, fw, T0 + 62).await?;
+    }
+    // The line lost its address with it.
+    sqlx::query("DELETE FROM interface_addresses WHERE host_id = $1")
+        .bind(l.hq)
+        .execute(db.store.pool())
+        .await?;
+    for s in ["VPN to-annex", "Line 2 mail", "Line 2"] {
+        result(&db, l.hq, s, T0 + 62, BAD).await?;
+    }
+    downtime::tick(&db.store, T0 + 62, T0 + 75).await?;
+    let said = told(&db).await?;
+    assert_eq!(said, ["fw-hq-01 / Line 2"]);
+    assert_eq!(
+        causes(&db).await?,
+        [
+            "fw-annex-01 VPN to-hq < fw-hq-01 Line 2",
+            "fw-hq-01 Line 2",
+            "fw-hq-01 Line 2 mail < fw-hq-01 Line 2",
+            "fw-hq-01 VPN to-annex < fw-hq-01 Line 2",
+        ]
+    );
+    for t in [T0 + 400, T0 + 86_400] {
+        assert_eq!(downtime::tick(&db.store, t - 15, t).await?, 0);
+    }
+
+    // The line works again. A tunnel that is still down has a fault of its own.
+    let back = T0 + 90_000;
+    for s in ["Line 2", "Line 2 mail", "VPN to-annex"] {
+        result(&db, l.hq, s, back, GOOD).await?;
+    }
+    downtime::tick(&db.store, back, back + 5).await?;
+    assert_eq!(told(&db).await?, said);
+    result(&db, l.annex, "VPN to-hq", back + 10, BAD).await?;
+    poll(&db, l.annex, back + 10, &[]).await?;
+    assert_eq!(told(&db).await?, said, "the other end is asked first");
+    assert!(waiting(&db, back + 11).await?.contains(&l.hq));
+    poll(&db, l.hq, back + 12, &[]).await?;
+    downtime::tick(&db.store, back + 5, back + 15).await?;
+    assert_eq!(causes(&db).await?, ["fw-annex-01 VPN to-hq"]);
+    assert!(told(&db).await?.contains(&"fw-annex-01 / VPN to-hq".to_owned()));
+    Ok(db.drop_db().await?)
+}
+
+/// The port of the line is down: that explains the health checks too.
+#[tokio::test]
+async fn a_port_that_is_down_explains_its_line_and_tunnels() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let l = lines(&mut c, &db, "198.51.100.2", "203.0.113.20").await?;
+    sqlx::query("UPDATE interfaces SET oper_status = 'down' WHERE host_id = $1 AND name = 'wan2'")
+        .bind(l.hq)
+        .execute(db.store.pool())
+        .await?;
+    for s in ["Port 2", "Line 2", "Line 2 mail", "VPN to-annex"] {
+        result(&db, l.hq, s, T0 + 60, BAD).await?;
+    }
+    result(&db, l.annex, "VPN to-hq", T0 + 70, BAD).await?;
+    for fw in [l.hq, l.annex] {
+        up(&db, fw, T0 + 71).await?;
+    }
+    downtime::tick(&db.store, T0 + 60, T0 + 75).await?;
+    assert_eq!(told(&db).await?, ["fw-hq-01 / Port 2"]);
+    let all = causes(&db).await?;
+    assert_eq!(all.len(), 5);
+    assert_eq!(
+        all.iter().filter(|p| p.ends_with("< fw-hq-01 Port 2")).count(),
+        4,
+        "{all:?}"
+    );
+    Ok(db.drop_db().await?)
+}
+
+/// What is not the line's fault is told.
+#[tokio::test]
+async fn a_tunnel_with_a_fault_of_its_own_is_told() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let l = lines(&mut c, &db, "198.51.100.2", "203.0.113.20").await?;
+    // Leads to the wrong address: that of nobody.
+    tunnel(&db, l.annex, "wrong", "203.0.113.99", "198.51.100.77").await?;
+    result(&db, l.annex, "VPN wrong", T0 + 5, GOOD).await?;
+    downtime::tick(&db.store, T0 + 1, T0 + 10).await?;
+    assert!(
+        needs(&mut c, &db, l.annex, "VPN wrong", "lines")
+            .await?
+            .is_empty()
+    );
+
+    for s in ["Line 2", "Line 2 mail"] {
+        result(&db, l.hq, s, T0 + 60, BAD).await?;
+    }
+    result(&db, l.annex, "VPN wrong", T0 + 61, BAD).await?;
+    // Partly up: what is missing is not for want of a line.
+    result(
+        &db,
+        l.annex,
+        "VPN to-hq",
+        T0 + 61,
+        Verdict::Service(ServiceState::Warning),
+    )
+    .await?;
+    result(&db, l.hq, "Port 2", T0 + 62, GOOD).await?;
+    result(&db, l.annex, "Port 2", T0 + 62, GOOD).await?;
+    for fw in [l.hq, l.annex] {
+        up(&db, fw, T0 + 62).await?;
+    }
+    downtime::tick(&db.store, T0 + 61, T0 + 75).await?;
+    let now = causes(&db).await?;
+    assert_eq!(
+        now,
+        [
+            "fw-annex-01 VPN to-hq",
+            "fw-annex-01 VPN wrong",
+            "fw-hq-01 Line 2",
+            "fw-hq-01 Line 2 mail < fw-hq-01 Line 2",
+        ]
+    );
+    assert_eq!(told(&db).await?.len(), 3);
+
+    // One health check gets through: the line works, so the tunnel is told.
+    result(&db, l.hq, "Line 2 mail", T0 + 120, GOOD).await?;
+    result(&db, l.hq, "VPN to-annex", T0 + 121, BAD).await?;
+    poll(&db, l.hq, T0 + 122, &["Line 2"]).await?;
+    poll(&db, l.annex, T0 + 122, &[]).await?;
+    downtime::tick(&db.store, T0 + 120, T0 + 135).await?;
+    assert!(told(&db).await?.contains(&"fw-hq-01 / VPN to-annex".to_owned()));
+
+    // Set up anew with another address: not that line any more.
+    sqlx::query("UPDATE device_values SET text = '198.51.100.200' WHERE metric = 'tunnel_gateway' AND instance = 'to-hq'")
+        .execute(db.store.pool())
+        .await?;
+    downtime::tick(&db.store, T0 + 135, T0 + 150).await?;
+    let own = needs(&mut c, &db, l.annex, "VPN to-hq", "lines").await?;
+    assert!(
+        own.iter().all(|s| s.starts_with("fw-annex-01")) && own.len() == 3,
+        "{own:?}"
+    );
+    Ok(db.drop_db().await?)
+}
+
+/// A private address is used at many places, so it says nothing alone.
+#[tokio::test]
+async fn a_private_address_needs_both_ends() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let l = lines(&mut c, &db, "10.20.1.2", "10.20.2.2").await?;
+    assert_eq!(needs(&mut c, &db, l.hq, "VPN to-annex", "lines").await?.len(), 6);
+    sqlx::query(
+        "UPDATE device_values SET text = '10.20.9.9' WHERE instance = 'to-hq' AND metric = 'tunnel_gateway'",
+    )
+    .execute(db.store.pool())
+    .await?;
+    downtime::tick(&db.store, T0, T0 + 15).await?;
+    assert_eq!(needs(&mut c, &db, l.hq, "VPN to-annex", "lines").await?.len(), 3);
+    // A person cannot make a loop with what was found.
+    let ids: Vec<i64> = sqlx::query_scalar(
+        "SELECT id FROM services WHERE host_id = $1 AND name IN ('Line 2', 'VPN to-annex') ORDER BY name",
+    )
+    .bind(l.hq)
+    .fetch_all(db.store.pool())
+    .await?;
+    let r = c
+        .send(
+            "PUT",
+            &format!("/api/v2/services/{}/dependencies", ids[0]),
+            Some(json!({"depends_on": [ids[1]]})),
+        )
+        .await?;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+    Ok(db.drop_db().await?)
+}

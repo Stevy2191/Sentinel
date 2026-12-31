@@ -39,10 +39,32 @@ stop: Sentinel keeps the history and the state goes on being shown.
 A tunnel that was taken out of the firewall leaves the list. If it was watched, "SNMP
 answers" on the firewall says that it is missing.
 
+## When the internet line is down
+
+Sentinel works out which internet line each tunnel runs over, from the public addresses of
+both ends. While that line is down there is **one** problem, the one of the line. The
+tunnels are listed under it as [symptoms](one-outage-one-alert.md), at both ends when both
+firewalls are in Sentinel. Nobody is told about them. When the line is back, a tunnel that
+is still down gets its own alert.
+
+- **You need a check of the line.** Best is **SD-WAN line**: it asks through the line, so it
+  sees a line that is dead behind a port that is up. The check of the port helps when the
+  cable or the modem is gone. Without SD-WAN, a **link monitor** counts when it has the name
+  of its port, such as `wan2`.
+- **Several health checks on one line:** the line is only down when all of them fail.
+- **Only tunnels that are down** count as symptoms. One that is **Partly up** gets through,
+  so its trouble is its own.
+- **A tunnel that goes to a wrong address** is not on the line, so it is told as before.
+- A tunnel that had a fault of its own before the line went down is listed under the line
+  too, and told again when the line is back.
+
+The page of the tunnel's check shows what was found in **Depends on**, with the note
+"Found by Sentinel". For a line that Sentinel cannot match, such as a link monitor with
+another name, set it there by hand.
+
 ## A tunnel is down
 
-1. Look at the other end first. If its firewall or internet line is down too, that is the
-   cause.
+1. Look at the other end first. If its firewall is down too, that is the cause.
 2. If only the tunnel is down, both ends are reached, but do not agree: compare the phase 1
    and phase 2 settings, or see what changed last.
 3. Some tunnels come up with the first packet. A [ping](network-tools.md) to a host

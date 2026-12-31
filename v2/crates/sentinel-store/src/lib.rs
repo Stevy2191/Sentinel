@@ -51,6 +51,7 @@ pub mod ip_sla;
 pub mod jacks;
 pub mod labels;
 pub mod latency;
+pub mod lines;
 pub mod links;
 pub mod links_between;
 pub mod locks;

@@ -12,7 +12,7 @@ use std::time::Duration;
 use sentinel_store::audit::{self, Actor, AuditEvent, Origin, Outcome};
 use sentinel_store::downtimes::{self as store, Cover, Downtime, Filter, Target};
 use sentinel_store::host_groups::Condition;
-use sentinel_store::{Store, StoreError, downtime_series, folders, hosts, services, telling};
+use sentinel_store::{Store, StoreError, downtime_series, folders, hosts, lines, services, telling};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::PgConnection;
@@ -513,10 +513,11 @@ pub async fn refresh(conn: &mut PgConnection, now: i64) -> Result<(), StoreError
     Ok(())
 }
 
-/// Matches hosts again, and lets go of problems people should hear of now,
+/// Finds the lines of VPN tunnels, matches hosts again, and lets go of problems people should hear of now,
 /// such as those whose downtime is over (#23). `since` is the last time this
 /// ran. Returns how many were let go.
 pub async fn tick(store_: &Store, since: i64, now: i64) -> Result<usize, StoreError> {
+    lines::refresh(store_).await?;
     let mut tx = store_.pool().begin().await?;
     refresh(&mut tx, now).await?;
     let released = telling::settle(&mut tx, None, now).await?;

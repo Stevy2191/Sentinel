@@ -42,6 +42,30 @@ traffic series.
 tunnel with both addresses the other way around. Nothing else, such as a name that looks
 alike, counts. A host outside the person's sites is left out.
 
+## The line below
+
+Migration 0280, `sentinel_store::lines`; tests in `tests/telling.rs`. `line_links` says which
+check needs a line and which check tells of that line. The view `service_links` has these rows,
+with `line_id`, so causes, waiting and the check for loops work as for any dependency
+([one-outage-one-alert.md](one-outage-one-alert.md)).
+
+`lines::refresh` runs with every `downtime::tick` (15 s) and only writes what changed.
+
+- **This end:** the port of the same host with `tunnel_local` as its address.
+- **The other end:** the port of another host with `tunnel_gateway` as its address. A private
+  address is used at many places, so then that host has to tell of the same tunnel.
+- **Checks of a line:** `sdwan_line_state` whose label ends with the name of the port,
+  `link_monitor_state` that is called like the port (the MIB does not say which port one is
+  for), and the check of the port.
+- **A line that is down can lose its address** (DHCP, PPPoE). What was found stays while the
+  tunnel keeps its addresses and the port has lost its own.
+- The port explains the health checks of its line, and the first health check the others. An
+  SD-WAN health check through a tunnel depends on the line as the tunnel does.
+
+`line_is_down` is asked before a line counts as a cause: its port is down, or at least one
+health check fails and none gets through. The check that needs the line has to be CRITICAL itself: a
+tunnel that is partly up has a fault of its own.
+
 ## Offered, not recommended
 
 Whether a tunnel should be up all day cannot be read, so nobody is alerted until somebody

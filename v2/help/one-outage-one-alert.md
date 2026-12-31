@@ -52,6 +52,9 @@ A website may need a database on another server. Say so on the website's
 page (**Depends on** > **Change**), and while the database is **critical** nobody is
 told about the website.
 
+For the VPN tunnels of a FortiGate, Sentinel finds the internet line by itself: see
+[VPN tunnels](vpn-tunnels.md#when-the-internet-line-is-down).
+
 ## Hosts you do not want to hear about
 
 Turn **alerts off** for a host, such as one in a lab: open it, then **More** >

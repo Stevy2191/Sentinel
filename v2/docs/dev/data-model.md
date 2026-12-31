@@ -86,7 +86,8 @@ every host.
 | `problem_events` | A problem's timeline ([problems.md](problems.md)) | The database itself writes `opened`, `severity` and `closed` |
 | `comments` | Notes on a host (`service_id` NULL) or a service | |
 | `service_dependencies` | The services a service depends on, on any host | As `host_parents` |
-| `service_links` (view) | Those, and the ones that go without saying: checks read over SNMP depend on "SNMP answers", those of an agent on "Agent reports" | Read this one for causes |
+| `service_links` (view) | Those, and the ones that go without saying: checks read over SNMP depend on "SNMP answers", those of an agent on "Agent reports", tunnels on their line | Read this one for causes |
+| `line_links` | Which internet line a VPN tunnel runs over, and the check of that line ([vpn-tunnels.md](vpn-tunnels.md#the-line-below)) | Sentinel fills it in. Rows with `line_id` in `service_links` only count while `line_is_down` |
 | `host_parents` | The hosts a host is reached through ([one-outage-one-alert.md](one-outage-one-alert.md)) | No loops: refused under an advisory lock |
 | `first_at_site` | The first device at a site, where finding parents begins ([connections.md](connections.md#parents-from-links-b5)) | Goes with its host |
 | `downtimes`, `downtime_targets` | Planned downtime and what people picked for it ([downtime.md](downtime.md)) | Targets have no foreign key: history survives a deletion |

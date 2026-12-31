@@ -43,7 +43,8 @@ links of that site count instead (`parents_now`, `runs_within`;
 service another one depends on is CRITICAL, on any host, problems of the
 other are its symptoms (#73). Any one of them is enough. Loops are refused.
 Clone host does not copy them. Checks read from a device depend on its "SNMP
-answers" by themselves (view `service_links`, [devices.md](devices.md)).
+answers" by themselves (view `service_links`, [devices.md](devices.md)), and VPN tunnels on
+the internet line below them ([vpn-tunnels.md](vpn-tunnels.md#the-line-below)).
 
 `hosts.alerts` (`PUT /hosts/{id}/alerts`): off means checked, counted and
 usable as a parent, but `problems_held` leaves the host out, so nobody is
