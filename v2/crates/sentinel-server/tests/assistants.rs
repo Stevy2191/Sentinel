@@ -860,6 +860,32 @@ async fn what_a_step_found_out_is_told_without_secrets() -> Result<()> {
 }
 
 #[tokio::test]
+async fn a_long_text_is_searched() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let (_, mut noc, host) = ready(&db).await?;
+    let mut claude = assistant(&mut noc, false).await?;
+    let notes = "config vpn ipsec\n    edit \"to-annex\"\nend\nconfig router\n    edit 1\nend";
+    let path = format!("/hosts/{host}");
+    sqlx::query("UPDATE hosts SET notes = $1 WHERE id = $2")
+        .bind(notes)
+        .bind(host)
+        .execute(db.store.pool())
+        .await?;
+    let vpn = claude.good("read", json!({"path": path, "find": "VPN"})).await?;
+    let vpn = vpn.to_string();
+    assert!(vpn.contains("to-annex") && !vpn.contains("router"), "{vpn}");
+    claude
+        .bad(
+            "read",
+            json!({"path": "/hosts", "query": {"limit": 1}, "fields": ["id"], "find": "zz"}),
+        )
+        .await?;
+    Ok(())
+}
+
+#[tokio::test]
 async fn an_assistant_takes_back_only_its_own_plan() -> Result<()> {
     let Some(db) = TestDb::migrated().await? else {
         return Ok(());

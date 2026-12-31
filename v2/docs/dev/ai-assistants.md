@@ -75,6 +75,10 @@ our own OpenAPI description (`assistants/spec.rs`), and requests go through the
 router like any other (`assistants/dispatch.rs`), so permissions, sites, checks
 and "every change waits for review" hold without a second copy.
 
+A text that is longer than one answer (60,000 bytes), such as the configuration of a firewall,
+comes in parts: `read` takes `from_line`, and `find` for only the sections with
+some words. Both work on what the API answered, so secrets are hidden already.
+
 **A new endpoint has to be put in a class** in `assistants/catalog.rs`; a test
 fails until it is. When in doubt: `Explain`.
 
