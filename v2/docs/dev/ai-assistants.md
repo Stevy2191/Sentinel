@@ -81,8 +81,8 @@ fails until it is. When in doubt: `Explain`.
 | Class | |
 | --- | --- |
 | `Look` | Reads. By itself |
-| `Test` | Asks a device something now, changes nothing. By itself; a DNS name that Sentinel does not know is refused, since a lookup can carry data out |
-| `Change` | Waits for a yes, small things such as a comment too. There is no setting that lets any of them go |
+| `Test` | Asks a device something now, changes nothing. By itself; a DNS name that Sentinel does not know, or an IPv6 address of the internet, is refused, since asking can carry data out |
+| `Change` | Waits for a yes (a step with characters that cannot be seen is refused), small things such as a comment too. There is no setting that lets any of them go |
 | `Explain` | Refused: deleting, people, sign-ins, secrets, backups, server settings, who watches what |
 
 `assistants/instructions.md` is what an assistant is told on connecting,

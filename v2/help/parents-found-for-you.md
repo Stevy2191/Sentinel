@@ -73,4 +73,5 @@ What you say under **How it is connected** still moves along when a cable moves,
 it is against what the links say: then it is your own choice too.
 
 You need the **Edit inventory** permission for the lists, and **Manage settings** for
-**Sentinel is plugged into**.
+**Sentinel is plugged into**. That one covers every site, so people who are limited to some
+sites do not see it.

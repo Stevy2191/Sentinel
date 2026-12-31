@@ -29,8 +29,9 @@ take `Caller` instead (see `roles.md`).
 - `HttpOnly; SameSite=Strict; Path=/; Max-Age=30 days`. Over HTTPS
   (`ClientInfo::https`, so behind a trusted proxy too) the name is
   `__Host-sentinel_session` and `Secure`; over plain HTTP it is
-  `sentinel_session` without `Secure` (browsers would drop it). Both names
-  are read; sign-out clears both.
+  `sentinel_session` without `Secure` (browsers would drop it). Only the name
+  that fits the connection is read (another server of the same domain can set the
+  plain one, but never a `__Host-` one); sign-out clears both.
 - `SameSite=Strict` is fine for a single-page app: links from email open
   the page without the cookie, and its API calls (same site) carry it.
 - Login CSRF is covered by `csrf_layer` (A5): sign-in is a POST.

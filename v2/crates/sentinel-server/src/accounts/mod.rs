@@ -460,7 +460,11 @@ impl Accounts {
             let new = self.hasher.hash(password).await?;
             users::upgrade_password_hash(&mut *connect().await?, user.id, &stored, &new).await?;
         }
-        users::record_sign_in(&mut *connect().await?, user.id).await?;
+        if !users::record_sign_in(&mut *connect().await?, user.id).await? {
+            self.audit_sign_in(&actor, origin, Outcome::Denied, "locked", json!({}))
+                .await?;
+            return Ok(PasswordSignIn::Locked(LOCK_SECONDS));
+        }
         self.audit_sign_in(&actor, origin, Outcome::Success, "password", json!({}))
             .await?;
         Ok(PasswordSignIn::Ok(user))
@@ -529,8 +533,12 @@ impl Accounts {
                     ));
                 }
                 let mut conn = self.store.pool().acquire().await.map_err(StoreError::from)?;
-                users::record_sign_in(&mut conn, user.id).await?;
+                let counts = users::record_sign_in(&mut conn, user.id).await?;
                 drop(conn);
+                if !counts {
+                    denied(&user, "locked").await?;
+                    return Ok(PasswordSignIn::Locked(LOCK_SECONDS));
+                }
                 self.audit_sign_in(
                     &who(&user),
                     origin,

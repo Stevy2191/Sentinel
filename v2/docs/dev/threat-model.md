@@ -74,7 +74,7 @@ and physical access.
   per host; checks run in the handler before any change and are tested
   in `tests/roles.rs` and friends.
 - What shows or changes every site at once (alert channels and actions,
-  earlier versions, the Nagios import and comparison) also refuses people
+  earlier versions, the Nagios import and comparison, the device Sentinel is plugged into) also refuses people
   who are limited to some sites: `Caller::require_all_sites`. Server
   settings, time periods, tag groups and Help articles belong to the whole
   install, so *Manage settings* reaches them whatever the person's sites
@@ -537,6 +537,31 @@ Checked and found sound in phase 1: auth on every route, permission and scope
 checks, cookie flags, CSRF layer, CSP, token storage (hashes only, shown
 once), token randomness (OS RNG), key file permissions, no process
 spawning, probe input limits, audit chain.
+
+## J6 security testing, first part (2026-12-30)
+
+Done on a test copy with made-up devices. **J6 is not finished.**
+
+| # | Finding | Severity | Status |
+| --- | --- | --- | --- |
+| 1 | Over HTTPS the session and Microsoft sign-in cookies were also read under their plain name, which another server of the same domain can set | Low | Fixed; test in `api/auth.rs` |
+| 2 | Tries at the second step sent at the same time were looked at before the earlier ones counted, and a sign-in in flight could lift a lock | Low | Fixed; test in `mfa.rs` |
+| 3 | Someone limited to some sites, with *Manage settings*, could see and change the device Sentinel is plugged into | Low | Fixed; test in `grants.rs` |
+| 4 | Text of a proposal, and the name of an app that signs in, could hold characters that cannot be seen | Low | Fixed, with tests |
+| 5 | An assistant could ping any IPv6 address of the internet by itself, which can carry data out | Low | Fixed: it waits for a yes; test in `assistants.rs` |
+| 6 | The addresses tools never ask were not refused when written inside an IPv6 address | Very low | Fixed, with a test |
+
+Tested: what people who are signed out, waiting for the second step, or limited can
+reach; a list of attempts at becoming administrator; the second step under repeated and
+simultaneous tries; whether saved passwords come back in API answers, to an assistant,
+in the audit log or in the database; which operations an assistant may use and that a
+change waits for a yes; a scan of packages (Rust, web, `Dockerfile`) for known holes
+and secrets; a ZAP baseline scan while signed out.
+
+Not tested yet: the sign-in of AI apps (OAuth), Active Directory sign-in, what agents
+send, requests Sentinel makes to other systems, text from devices shown in the browser,
+whether a scan can be tricked into giving away a credential, restoring a harmful
+backup, ZAP signed in and against the API description, the built container image.
 
 ## Before each later phase
 

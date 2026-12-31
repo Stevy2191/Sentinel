@@ -333,7 +333,7 @@ after phase 3.
 | J3 | Phase security review: scans, SSH, stored configurations, map text from devices, AD, backups, the migrator. Every finding is fixed, or written down with the reason | all | 4A part done, see [threat-model.md](../dev/threat-model.md); AD and the migrator with round 4B |
 | J4 | Scale: phase 3's 500 devices with neighbor and MAC tables, 20,000 end devices, a /16 scan and nightly config backup at the same time, poll lag under 10 seconds | all of B, E, G | 4A part done: 0.3 s at worst, with 20,000 services on top (PR #347) |
 | J5 | Owner sign-off, once per round; update the "Phases" line in `v2/CLAUDE.md` | J1 to J4, J6 | todo |
-| J6 | Security testing before production, on a test install with made-up data (see "Testing security without an outside company") | J3 | todo |
+| J6 | Security testing before production, on a test install with made-up data (see "Testing security without an outside company") | J3 | first part done, see [threat-model.md](../dev/threat-model.md) |
 
 ## Order and parallel work
 

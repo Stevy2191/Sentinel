@@ -544,7 +544,18 @@ impl Accounts {
         let changed = key.update_credential(&result).unwrap_or(false);
         let updated = if changed { Some(to_json(&key)?) } else { None };
         store::record_use(&mut conn, key_id, updated.as_ref()).await?;
-        users::record_sign_in(&mut conn, user.id).await?;
+        if !users::record_sign_in(&mut conn, user.id).await? {
+            audit_passkey(
+                &mut conn,
+                &actor,
+                origin,
+                Outcome::Denied,
+                "auth.passkey_sign_in",
+                "locked",
+            )
+            .await?;
+            return Ok(PasswordSignIn::Locked(super::LOCK_SECONDS));
+        }
         audit_passkey(
             &mut conn,
             &actor,

@@ -539,6 +539,8 @@ async fn people_limited_to_a_site_stay_out_of_what_covers_all() -> Result<()> {
         ("POST", "/api/v2/config-versions/1/preview"),
         ("POST", "/api/v2/nagios/compare"),
         ("GET", "/api/v2/alert-actions"),
+        ("GET", "/api/v2/system/place"),
+        ("PUT", "/api/v2/system/place"),
     ];
     for (scope, refused) in [(json!([hq]), true), (json!([]), false)] {
         let r = noc
@@ -547,9 +549,7 @@ async fn people_limited_to_a_site_stay_out_of_what_covers_all() -> Result<()> {
         assert_eq!(r.status, StatusCode::OK, "{}", r.body);
         let mut l = sign_in(&state, "lead").await?;
         for (method, path) in all {
-            let r = l
-                .send(method, path, (method == "POST").then(|| json!({})))
-                .await?;
+            let r = l.send(method, path, (method != "GET").then(|| json!({}))).await?;
             assert_eq!(
                 r.status == StatusCode::FORBIDDEN,
                 refused,

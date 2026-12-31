@@ -598,7 +598,8 @@ impl Assistant<'_> {
             self.note("assistant.refused", Outcome::Denied, NETWORK_TOOL)
                 .await?;
             return Err(Said::no(
-                "You may test hosts in Sentinel and plain addresses by yourself. For another name, put the same \
+                "You may test hosts in Sentinel and plain addresses by yourself. For another name, or another IPv6 \
+                 address of the internet, put the same \
                  request into propose_changes, and read /tools/runs/{id} after the yes.",
             ));
         }
@@ -617,14 +618,23 @@ impl Assistant<'_> {
         Ok(Said::ok(shown(answer.body, &[])))
     }
 
-    /// A name that nobody gave Sentinel. Looking it up tells whoever owns it,
+    /// A name (or an IPv6 address of the internet) that nobody gave
+    /// Sentinel. Looking it up tells whoever owns it,
     /// so a text from a device could make an assistant tell them anything.
     async fn asks_a_stranger(&self, body: Option<&Value>) -> bool {
         let target = body.and_then(|b| b["target"].as_str()).unwrap_or_default().trim();
         let server = body.and_then(|b| b["options"]["server"].as_str());
         for name in [Some(target), server].into_iter().flatten() {
-            if name.parse::<IpAddr>().is_ok() {
-                continue;
+            // Half of an IPv6 address on the internet is free to choose, so
+            // it can tell its owner something, as a name can.
+            match name.parse::<IpAddr>().map(|ip| ip.to_canonical()) {
+                Ok(IpAddr::V4(_)) => continue,
+                Ok(IpAddr::V6(ip))
+                    if ip.is_loopback() || ip.is_unique_local() || ip.is_unicast_link_local() =>
+                {
+                    continue;
+                }
+                _ => {}
             }
             let found = ask(self.state, self.caller, &Ask::get("/hosts").with("q", name)).await;
             let known = found

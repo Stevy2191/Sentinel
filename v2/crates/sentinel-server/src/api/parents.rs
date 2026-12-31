@@ -226,11 +226,11 @@ pub async fn decline(
     get, path = "/api/v2/system/place", tag = "system",
     responses(
         (status = 200, description = "Where Sentinel is", body = PlaceView),
-        (status = 403, description = "Needs Manage settings", body = super::ErrorBody),
+        (status = 403, description = "Needs Manage settings, for every site", body = super::ErrorBody),
     )
 )]
 pub async fn place(State(state): State<AppState>, caller: Caller) -> Result<Json<PlaceView>, ApiError> {
-    caller.require(Permission::SettingsManage)?;
+    caller.require_all_sites(Permission::SettingsManage)?;
     let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
     let p = store::place(&mut conn).await.map_err(ApiError::internal)?;
     let (host, found_by) = p
@@ -252,7 +252,7 @@ pub async fn place(State(state): State<AppState>, caller: Caller) -> Result<Json
     request_body = PlaceRequest,
     responses(
         (status = 200, description = "Where Sentinel is", body = PlaceView),
-        (status = 403, description = "Needs Manage settings", body = super::ErrorBody),
+        (status = 403, description = "Needs Manage settings, for every site", body = super::ErrorBody),
         (status = 422, description = "No such host", body = super::ErrorBody),
     )
 )]
@@ -261,7 +261,7 @@ pub async fn set_place(
     caller: Caller,
     ApiJson(body): ApiJson<PlaceRequest>,
 ) -> Result<Json<PlaceView>, ApiError> {
-    caller.require(Permission::SettingsManage)?;
+    caller.require_all_sites(Permission::SettingsManage)?;
     let mut tx = state.store.pool().begin().await.map_err(ApiError::internal)?;
     sentinel_store::host_parents::lock(&mut tx)
         .await

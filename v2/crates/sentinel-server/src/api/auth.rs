@@ -74,15 +74,18 @@ fn new_token() -> Result<String, ApiError> {
     Ok(URL_SAFE_NO_PAD.encode(bytes))
 }
 
-/// The session token from the `Cookie` header, if any.
-fn cookie_token(headers: &HeaderMap) -> Option<String> {
+/// The session token from the `Cookie` header, if any. Over HTTPS only the
+/// `__Host-` name counts: another server of the same domain can set a cookie
+/// with the plain name, but never that one.
+fn cookie_token(headers: &HeaderMap, https: bool) -> Option<String> {
+    let wanted = if https { COOKIE_SECURE } else { COOKIE_PLAIN };
     headers
         .get_all(COOKIE)
         .iter()
         .filter_map(|v| v.to_str().ok())
         .flat_map(|v| v.split(';'))
         .filter_map(|pair| pair.trim().split_once('='))
-        .find(|(name, value)| (*name == COOKIE_SECURE || *name == COOKIE_PLAIN) && !value.is_empty())
+        .find(|(name, value)| *name == wanted && !value.is_empty())
         .map(|(_, value)| value.to_owned())
 }
 
@@ -185,7 +188,8 @@ pub(super) async fn load_session(
     extensions: &axum::http::Extensions,
     state: &AppState,
 ) -> Result<(ActiveSession, ClientInfo), ApiError> {
-    let token = cookie_token(headers).ok_or(ApiError::Unauthorized)?;
+    let client = client(extensions);
+    let token = cookie_token(headers, client.https).ok_or(ApiError::Unauthorized)?;
     let session = state
         .store
         .active_session(&token_hash(&token), idle_seconds(state).await?)
@@ -202,7 +206,7 @@ pub(super) async fn load_session(
             .await
             .map_err(ApiError::internal)?;
     }
-    Ok((session, client(extensions)))
+    Ok((session, client))
 }
 
 impl<S> FromRequestParts<S> for SignedIn
@@ -1256,16 +1260,17 @@ mod tests {
             COOKIE,
             HeaderValue::from_static("theme=dark; sentinel_session=abc; x=y"),
         );
-        assert_eq!(cookie_token(&h).as_deref(), Some("abc"));
+        assert_eq!(cookie_token(&h, false).as_deref(), Some("abc"));
+        assert_eq!(cookie_token(&h, true), None, "anyone in the domain can set it");
         let mut h = HeaderMap::new();
         h.append(COOKIE, HeaderValue::from_static("__Host-sentinel_session=def"));
-        assert_eq!(cookie_token(&h).as_deref(), Some("def"));
+        assert_eq!(cookie_token(&h, true).as_deref(), Some("def"));
         let mut h = HeaderMap::new();
         h.append(
             COOKIE,
             HeaderValue::from_static("sentinel_session=; other_sentinel_session=zzz"),
         );
-        assert_eq!(cookie_token(&h), None);
+        assert_eq!(cookie_token(&h, false), None);
     }
 
     #[test]
