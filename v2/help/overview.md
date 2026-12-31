@@ -10,6 +10,10 @@ right?
   without a host check counts as up when its services are OK.
   [Outside services](outside-services.md) have a panel of their own, if you
   added any.
+- **Nothing turns red at the first failed check.** Sentinel looks again first.
+  Until it is sure, a host or service counts as it was before, here, on the
+  sites and on the maps. The lists of hosts and services show the last answer
+  at once.
 - **The names below the bars** are the worst three, with what is wrong and for
   how long. **acknowledged** means that somebody is on it, **1 of 2
   acknowledged** that they have taken one of its two services. When a host is

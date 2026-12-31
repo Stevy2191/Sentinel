@@ -360,7 +360,9 @@ pub async fn set_watch(conn: &mut PgConnection, host: i64, id: i64, watch: bool)
 }
 
 /// Ports with one of these roles that have no check, unless a person did
-/// not want one. A port of a bundle is watched with the bundle.
+/// not want one. A port of a bundle is watched with the bundle. One that is
+/// down gets its check when it comes up: what was down before anybody watched
+/// it is no news.
 pub async fn unwatched(
     conn: &mut PgConnection,
     host: i64,
@@ -369,7 +371,7 @@ pub async fn unwatched(
     Ok(sqlx::query!(
         "SELECT id, name, long_name, description FROM interfaces i
          WHERE host_id = $1 AND role = ANY($2) AND if_index IS NOT NULL AND watch IS NOT false
-           AND admin_status <> 'down' AND bundle_id IS NULL
+           AND admin_status <> 'down' AND down_since IS NULL AND bundle_id IS NULL
            AND NOT EXISTS (SELECT 1 FROM services s WHERE s.host_id = $1 AND s.kind = 'snmp'
                            AND s.params ->> 'part' = 'port' AND s.params ->> 'instance' = i.id::TEXT)
          ORDER BY if_index",

@@ -48,6 +48,10 @@ const NAME: [u32; 11] = [1, 3, 6, 1, 2, 1, 31, 1, 1, 1, 1];
 /// Most default routes that are named.
 const MAX_ROUTES: usize = 8;
 
+/// A bundle that is down this long (seconds) has lost a port that is up: the
+/// other end does not bundle, and the port works alone.
+const ALONE_AFTER: i64 = 3_600;
+
 /// A port that is down this long (seconds) is not used.
 const UNUSED_AFTER: i64 = 7 * 86_400;
 
@@ -319,12 +323,13 @@ fn network(h: &Heard) -> bool {
 /// What each port is for, and its bundle: those that change.
 pub fn decide(a: &Around<'_>, at: i64) -> Vec<Place> {
     let up = |p: &Interface| matches!(p.seen.oper_status.as_str(), "up" | "unknown");
-    let id_of = |n: &u32| a.ports.get(n).map(|p| p.id);
     let bundle_of: BTreeMap<i64, i64> = a
         .ports
         .iter()
         .filter_map(|(n, p)| {
-            let now = a.bundles.get(n).and_then(id_of);
+            let bundle = a.bundles.get(n).and_then(|b| a.ports.get(b));
+            let dead = |b: &Interface| b.down_since.is_some_and(|d| at - d >= ALONE_AFTER);
+            let now = bundle.filter(|b| !(up(p) && dead(b))).map(|b| b.id);
             // A port that is down leaves its bundle, but is meant for it.
             let was = p
                 .bundle_id
@@ -675,6 +680,29 @@ mod tests {
         a.ways.out.insert(5);
         a.ways.forwards = true;
         assert_eq!(links(short_roles(&a)), [(1, "network_link"), (5, "uplink")]);
+    }
+
+    /// The other end does not bundle: the bundle is down and its port is up.
+    #[test]
+    fn a_port_whose_bundle_is_dead_works_alone() {
+        let all = [heard(1, "core", "switch")];
+        let mut a = Around {
+            ports: switch(),
+            bundles: BTreeMap::from([(1, 20)]),
+            heard: &all,
+            ..Around::default()
+        };
+        let mut bundle_of = |since: i64| {
+            if let Some(b) = a.ports.get_mut(&20) {
+                b.seen.oper_status = "down".to_owned();
+                b.down_since = Some(NOW - since);
+            }
+            let got = decide(&a, NOW);
+            got.iter().find(|p| p.id == 101).map(|p| (p.role, p.bundle_id))
+        };
+        // It may only be starting.
+        assert_eq!(bundle_of(60), Some(("uplink", Some(120))));
+        assert_eq!(bundle_of(86_400), Some(("uplink", None)));
     }
 
     #[test]

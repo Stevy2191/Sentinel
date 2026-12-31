@@ -45,6 +45,12 @@ They count hosts and services the way `GET /overview` does (`IN_REACH`,
 `counted_services`, `counted_host` in `store/overview.rs`). Change those, and
 both change.
 
+A bad result that is still being confirmed (`state_type` is `soft`) does not
+count: `CONFIRMED` in `store/status.rs` gives the state from before it, and
+since when. The Overview, the boxes, the sites, the surveillance page and the
+maps all read it, so they agree with the list of problems. The lists of hosts
+and services show the last result.
+
 With 396 hosts and 1,196 services all parts together took 0.25 s in a debug
 build, so nothing is cached.
 

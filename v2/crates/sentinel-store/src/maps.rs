@@ -7,7 +7,7 @@ use sqlx::types::Json;
 use sqlx::{AssertSqlSafe, PgConnection};
 
 use crate::StoreError;
-use crate::status::PLACES;
+use crate::status::{CONFIRMED, PLACES};
 
 /// A host that may be on a map.
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -29,7 +29,8 @@ pub struct Candidate {
     /// That site's name.
     pub site: Option<String>,
     /// `up`, `down`, `unreachable`, `pending`, `paused`, `disabled`, or
-    /// `none` when it is not checked.
+    /// `none` when it is not checked. While a change is being confirmed it is
+    /// the one before, as in the list of problems.
     pub state: String,
     /// Since when (Unix seconds).
     pub since: Option<i64>,
@@ -45,9 +46,9 @@ pub async fn candidates(conn: &mut PgConnection, folder: i64) -> Result<Vec<Cand
                      WHEN h.check_mode = 'none' THEN 'none'
                      ELSE lower(coalesce(cs.state, 'PENDING')) END AS state,
                 CASE WHEN h.state <> 'enabled' THEN extract(epoch FROM h.state_since)::BIGINT
-                     ELSE (cs.status->>'last_change')::BIGINT END AS since
+                     ELSE cs.since_s END AS since
          FROM hosts h JOIN places p ON p.id = h.folder_id
-         LEFT JOIN check_status cs ON cs.host_id = h.id AND cs.service = ''
+         LEFT JOIN {CONFIRMED} cs ON cs.host_id = h.id AND cs.service = ''
          WHERE h.check_mode <> 'self' AND $1::BIGINT[] IS NULL
          ORDER BY h.id"
     );

@@ -1564,6 +1564,44 @@ async fn a_link_to_a_host_we_know_as_a_gateway_gets_alerts() -> Result<()> {
     Ok(lab.db.drop_db().await?)
 }
 
+/// What was down before anybody watched it is no news.
+#[tokio::test]
+async fn a_port_that_is_down_gets_its_check_when_it_comes_up() -> Result<()> {
+    use sentinel_simdevice::Value as V;
+    let Some(lab) = Lab::new().await? else {
+        return Ok(());
+    };
+    let credential = lab.credential("site", "site-ro").await?;
+    let mut spec = lab.spec(&[credential]);
+    if let Some(d) = spec.device.as_mut().and_then(Arc::get_mut) {
+        d.watch = vec!["uplink".to_owned()];
+    }
+    let set = |v: i32| {
+        let oid = "1.3.6.1.2.1.2.2.1.8.48";
+        lab.sim.device.set(oid, Cell::Fixed(V::Integer(v)))
+    };
+    let checks = async || -> Result<i64> {
+        let count =
+            "SELECT count(*) FROM services s JOIN interfaces i ON s.params ->> 'instance' = i.id::TEXT
+                     WHERE s.host_id = $1 AND s.params ->> 'part' = 'port' AND i.if_index = 48";
+        let count = sqlx::query_scalar(count).bind(lab.host);
+        Ok(count.fetch_one(lab.db.store.pool()).await?)
+    };
+    set(2)?;
+    lab.collector().collect(&spec, LIMIT).await;
+    // It is an uplink, as a bundle is by a port of it.
+    let role = "UPDATE interfaces SET role = 'uplink' WHERE if_index = 48";
+    sqlx::query(role).execute(lab.db.store.pool()).await?;
+    lab.collector().collect(&spec, LIMIT).await;
+    let role = "SELECT role FROM interfaces WHERE if_index = 48";
+    let role: String = sqlx::query_scalar(role).fetch_one(lab.db.store.pool()).await?;
+    assert_eq!((role.as_str(), checks().await?), ("uplink", 0));
+    set(1)?;
+    lab.collector().collect(&spec, LIMIT).await;
+    assert_eq!(checks().await?, 1);
+    Ok(lab.db.drop_db().await?)
+}
+
 #[tokio::test]
 async fn uplinks_get_a_check_that_says_it_all() -> Result<()> {
     use sentinel_simdevice::Value as V;
