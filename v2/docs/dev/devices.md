@@ -222,7 +222,8 @@ and saves them with `POST /hosts`, three at once; those that fail stay with the 
 | `unused` | A port with a connector, down for 7 days. `ifLastChange` tells that at the first look |
 | `access` | Everything else |
 
-- A bundle and its ports share a role.
+- A bundle and its ports share a role. A port that is up while its bundle is down for an hour
+  works alone, and is a port like any other.
 - A next hop that begins with 0 is left out of the default route: a FortiGate says `0.0.0.1`
   where a provider or SD-WAN decides.
 - A port that goes down keeps its role: that is when it matters most. Only access
@@ -264,7 +265,8 @@ port in trouble is one problem, whatever is wrong with it. `port_check::judge` s
 `ports.watch` (uplinks, network links and WAN unless a rule or folder says
 otherwise) get a check by themselves, named "Interface" and the port's name, by the
 system in the audit log. Not those shut down, nor a port of a bundle: the bundle
-speaks for them. No check is ever taken away when a role changes. Deleting one sets
+speaks for them. One that is down gets its check when it comes up, so that a cable that was
+gone before the switch was added opens no problem. No check is ever taken away when a role changes. Deleting one sets
 `interfaces.watch` to false, so it stays away; adding one by hand sets it to true.
 A clone of a host gets no port checks, as ports are of one device.
 

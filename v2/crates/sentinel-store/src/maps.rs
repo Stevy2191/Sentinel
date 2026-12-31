@@ -29,7 +29,8 @@ pub struct Candidate {
     /// That site's name.
     pub site: Option<String>,
     /// `up`, `down`, `unreachable`, `pending`, `paused`, `disabled`, or
-    /// `none` when it is not checked.
+    /// `none` when it is not checked. While a change is being confirmed it is
+    /// the one before, as in the list of problems.
     pub state: String,
     /// Since when (Unix seconds).
     pub since: Option<i64>,
@@ -43,8 +44,10 @@ pub async fn candidates(conn: &mut PgConnection, folder: i64) -> Result<Vec<Cand
                 h.folder_id IN (SELECT id FROM below) AS inside, p.site_id, p.site,
                 CASE WHEN h.state <> 'enabled' THEN h.state
                      WHEN h.check_mode = 'none' THEN 'none'
-                     ELSE lower(coalesce(cs.state, 'PENDING')) END AS state,
+                     ELSE lower(coalesce(CASE WHEN cs.state_type = 'soft' THEN cs.status->>'hard_state' END,
+                                         cs.state, 'PENDING')) END AS state,
                 CASE WHEN h.state <> 'enabled' THEN extract(epoch FROM h.state_since)::BIGINT
+                     WHEN cs.state_type = 'soft' THEN (cs.status->>'last_hard_change')::BIGINT
                      ELSE (cs.status->>'last_change')::BIGINT END AS since
          FROM hosts h JOIN places p ON p.id = h.folder_id
          LEFT JOIN check_status cs ON cs.host_id = h.id AND cs.service = ''

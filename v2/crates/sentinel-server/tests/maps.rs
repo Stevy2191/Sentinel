@@ -1152,6 +1152,24 @@ async fn the_geographic_map_knows_the_links_between_sites() -> Result<()> {
     .bind(m.hosts[ANNEX])
     .execute(db.store.pool())
     .await?;
+    // Not while the second look at it is still to come.
+    let soft = async |kind: &str| -> Result<()> {
+        sqlx::query("UPDATE check_status SET state_type = $1, status = '{\"hard_state\": \"UP\"}'")
+            .bind(kind)
+            .execute(db.store.pool())
+            .await?;
+        Ok(())
+    };
+    let path = format!("/api/v2/maps/{}", m.annex);
+    let shown = |v: &Value| {
+        let mut all = v["devices"].as_array().into_iter().flatten();
+        all.find(|d| d["id"] == m.hosts[ANNEX])
+            .map(|d| d["state"].clone())
+    };
+    soft("soft").await?;
+    assert_eq!(shown(&c.ok("GET", &path, None).await?), Some(json!("up")));
+    soft("hard").await?;
+    assert_eq!(shown(&c.ok("GET", &path, None).await?), Some(json!("down")));
     let list = c.ok("GET", "/api/v2/maps", None).await?;
     let down = |id: i64| {
         let all = list.as_array().unwrap();
