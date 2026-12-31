@@ -10,14 +10,13 @@ use async_snmp::{
     Client, CommandContext, EngineCache, Error, ErrorStatus, Oid, Retry, RunningUdpEndpoint, UdpEndpoint,
     WalkAbortReason, WalkMethod, WalkOptions,
 };
-use tokio::sync::{OnceCell, OwnedSemaphorePermit, Semaphore};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use crate::login::Version;
 use crate::{Login, SYSTEM, SnmpError, Value};
 
-/// Room for the answers of a few hundred devices at once. The kernel gives
-/// what it allows (`net.core.rmem_max`).
-const RECEIVE_BUFFER: usize = 4 << 20;
+/// Room for a few answers of one device, the longest there are.
+const RECEIVE_BUFFER: usize = 256 << 10;
 
 /// `hrSystemUptime.0`.
 const HR_UPTIME: [u32; 10] = [1, 3, 6, 1, 2, 1, 25, 1, 1, 0];
@@ -62,15 +61,18 @@ impl Limits {
     }
 }
 
-/// The SNMP side of Sentinel: one socket for each kind of address, shared by
-/// every device. Cheap to clone; nothing is opened before the first use.
+/// The SNMP side of Sentinel. Cheap to clone; nothing is opened before a device
+/// is read.
+///
+/// Every poll has a socket, and so a source port, of its own. With one that
+/// stays, a firewall that sent it the wrong way during an outage goes on doing
+/// so for as long as polls keep that session alive: the device is back and
+/// still does not answer.
 #[derive(Clone, Default)]
 pub struct Snmp(Arc<Shared>);
 
 #[derive(Default)]
 struct Shared {
-    v4: OnceCell<RunningUdpEndpoint>,
-    v6: OnceCell<RunningUdpEndpoint>,
     engines: Arc<EngineCache>,
     /// Devices being read. One poll at a time each.
     busy: Mutex<HashMap<SocketAddr, Arc<Semaphore>>>,
@@ -82,24 +84,17 @@ impl std::fmt::Debug for Snmp {
     }
 }
 
-impl Snmp {
-    async fn socket(&self, to: SocketAddr) -> Result<&RunningUdpEndpoint, SnmpError> {
-        let (cell, bind) = if to.is_ipv4() {
-            (&self.0.v4, "0.0.0.0:0")
-        } else {
-            (&self.0.v6, "[::]:0")
-        };
-        cell.get_or_try_init(|| async {
-            UdpEndpoint::builder()
-                .bind(bind)
-                .recv_buffer_size(RECEIVE_BUFFER)
-                .spawn()
-                .await
-        })
+/// A new socket for one device.
+async fn socket(to: SocketAddr) -> Result<RunningUdpEndpoint, SnmpError> {
+    UdpEndpoint::builder()
+        .bind(if to.is_ipv4() { "0.0.0.0:0" } else { "[::]:0" })
+        .recv_buffer_size(RECEIVE_BUFFER)
+        .spawn()
         .await
         .map_err(|e| SnmpError::Setup(e.to_string()))
-    }
+}
 
+impl Snmp {
     /// A turn with the device.
     async fn turn(&self, addr: SocketAddr, wait: Duration) -> Result<OwnedSemaphorePermit, SnmpError> {
         let slot = {
@@ -121,9 +116,11 @@ impl Snmp {
     /// yet.
     pub async fn device(&self, addr: SocketAddr, login: &Login, limits: Limits) -> Result<Device, SnmpError> {
         let turn = self.turn(addr, limits.deadline).await?;
+        let socket = socket(addr).await?;
         let mut device = Device {
             snmp: self.clone(),
-            client: self.client(addr, login, &limits, None).await?,
+            client: self.client(&socket, addr, login, &limits, None).await?,
+            socket,
             addr,
             login: login.clone(),
             limits,
@@ -137,6 +134,7 @@ impl Snmp {
 
     async fn client(
         &self,
+        socket: &RunningUdpEndpoint,
         addr: SocketAddr,
         login: &Login,
         limits: &Limits,
@@ -151,9 +149,7 @@ impl Snmp {
         if let Some(name) = context {
             b = b.command_context(CommandContext::authoritative(name));
         }
-        b.build_with(self.socket(addr).await?)
-            .await
-            .map_err(|e| setup(e.to_string()))
+        b.build_with(socket).await.map_err(|e| setup(e.to_string()))
     }
 
     /// Tries a sign-in: reads the device's name and description. Says as
@@ -212,6 +208,8 @@ pub struct Table {
 pub struct Device {
     snmp: Snmp,
     client: Client<UdpHandle>,
+    /// Closes with the device.
+    socket: RunningUdpEndpoint,
     addr: SocketAddr,
     login: Login,
     limits: Limits,
@@ -504,6 +502,7 @@ impl Device {
         self.client = self
             .snmp
             .client(
+                &self.socket,
                 self.addr,
                 login.as_ref().unwrap_or(&self.login),
                 &self.limits,
@@ -519,7 +518,9 @@ impl Device {
             retries: 0,
             ..self.limits
         };
-        let Ok(client) = self.snmp.client(self.addr, &Login::nobody(), &limits, None).await else {
+        let nobody = Login::nobody();
+        let client = self.snmp.client(&self.socket, self.addr, &nobody, &limits, None);
+        let Ok(client) = client.await else {
             return false;
         };
         let name = Oid::from_slice(&SYSTEM).child(5).child(0);

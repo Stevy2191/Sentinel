@@ -188,6 +188,23 @@ async fn a_device_is_read_by_one_poll_at_a_time() -> Result<()> {
     Ok(())
 }
 
+/// A firewall can keep a source port on the wrong way after an outage.
+#[tokio::test]
+async fn every_poll_comes_from_a_port_of_its_own() -> Result<()> {
+    let there = tokio::net::UdpSocket::bind(any()).await?;
+    let (snmp, login) = (Snmp::default(), Login::v2c("public"));
+    let mut from = std::collections::BTreeSet::new();
+    for _ in 0..3 {
+        let mut d = snmp.device(there.local_addr()?, &login, limits()).await?;
+        assert!(d.hello().await.is_err());
+        let mut buffer = [0; 1500];
+        from.insert(there.recv_from(&mut buffer).await?.1);
+    }
+    // The system picks at random, so it may hit on the same one twice.
+    assert!(from.len() > 1, "{from:?}");
+    Ok(())
+}
+
 #[tokio::test]
 async fn lost_messages_are_asked_for_again() -> Result<()> {
     let s = sim(SWITCH).await?;

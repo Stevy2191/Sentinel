@@ -34,7 +34,7 @@ file, so `/etc/hosts` is read first. New probes must use `resolve` or
 
 ## ICMP
 
-surge-ping, one shared socket per IP version (opened on first use). It
+surge-ping, one socket per ping (`Pinger::client`). It
 tries an unprivileged datagram socket first (Linux `ping_group_range`),
 then a raw socket (`CAP_NET_RAW`); if both fail, `PingError::NoPermission`
 explains the fix and the check is UNKNOWN. With a datagram socket the
@@ -46,6 +46,25 @@ consecutive round trips (RFC 3550, unsmoothed).
 
 Host check: only "no replies" is CRITICAL (DOWN); thresholds apply to ping
 *services*.
+
+### Sockets do not outlive a check
+
+A firewall keeps a session for each ping identifier and each UDP source port. When a VPN
+goes down, it sends what was for the other site to the internet, and with address
+translation. As long as packets of that session come, it stays, also after the VPN is back,
+and a check sends them every minute. Until 2026-12-31 all pings and all SNMP went out of
+one socket each, so a site stayed down until Sentinel was restarted, while anything that
+opened a new connection got through.
+
+So a ping with an unprivileged socket and an SNMP poll each open one and close it. A raw
+socket is shared: there each packet has an identifier of its own (`PingIdentifier`), and
+each such socket gets the answers to all others.
+
+To see it: three network namespaces with a router in between that has two ways out, one of
+them with `snat to`. Take the good route away, run `conntrack -F`, ping, put the route back.
+
+That takes more files at once, so `room_for_sockets` lifts the soft limit of open files to
+the hard one at start; Docker's own soft limit can be 1,024.
 
 ### Latency
 

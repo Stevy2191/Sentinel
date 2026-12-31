@@ -50,6 +50,19 @@ pub async fn resolve(target: &str, timeout: Duration) -> Result<IpAddr, ResolveE
         .ok_or_else(|| fail("no addresses".to_owned()))
 }
 
+/// Lets this process have as many open files as the system permits. Every
+/// check has a socket of its own, and Docker may start a container with a
+/// limit of 1,024 that the process itself can raise. Gives the limit there is
+/// now.
+pub fn room_for_sockets() -> std::io::Result<u64> {
+    use nix::sys::resource::{Resource, getrlimit, setrlimit};
+    let (soft, hard) = getrlimit(Resource::RLIMIT_NOFILE)?;
+    if soft < hard {
+        setrlimit(Resource::RLIMIT_NOFILE, hard, hard)?;
+    }
+    Ok(hard)
+}
+
 /// Milliseconds as a float, for measured times.
 pub fn millis(d: Duration) -> f64 {
     d.as_secs_f64() * 1000.0
@@ -58,6 +71,13 @@ pub fn millis(d: Duration) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn there_is_room_for_sockets() {
+        use nix::sys::resource::{Resource, getrlimit};
+        let most = room_for_sockets().expect("a limit");
+        assert_eq!(getrlimit(Resource::RLIMIT_NOFILE).expect("a limit"), (most, most));
+    }
 
     #[tokio::test]
     async fn addresses_pass_through_and_names_resolve() {
