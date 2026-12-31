@@ -15,6 +15,9 @@ pub mod password;
 pub mod preferences;
 pub mod totp;
 
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, PoisonError};
+
 use secrecy::{ExposeSecret, SecretString};
 use sentinel_store::audit::{self, Actor, ActorKind, AuditEvent, Change, ChangeAction, Origin, Outcome};
 use sentinel_store::users::{self, EMAIL_TAKEN, NewLocalUser, USERNAME_TAKEN, User};
@@ -157,6 +160,25 @@ fn nobody(typed: &str) -> Actor {
     }
 }
 
+/// Whose password is being looked at. One try at a time for an account:
+/// tries sent at once would otherwise all be looked at before the first wrong
+/// one counts. Waiting holds no database connection.
+#[derive(Debug, Clone, Default)]
+struct Turns(Arc<Mutex<HashMap<i64, Arc<tokio::sync::Mutex<()>>>>>);
+
+impl Turns {
+    async fn take(&self, user: i64) -> tokio::sync::OwnedMutexGuard<()> {
+        let one = self
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .entry(user)
+            .or_default()
+            .clone();
+        one.lock_owned().await
+    }
+}
+
 /// The account service.
 #[derive(Debug, Clone)]
 pub struct Accounts {
@@ -166,6 +188,7 @@ pub struct Accounts {
     breach: BreachChecker,
     mailer: Mailer,
     addresses: AddressLimit,
+    turns: Turns,
     microsoft: Microsoft,
     directory: ActiveDirectory,
 }
@@ -187,6 +210,7 @@ impl Accounts {
             breach,
             mailer: Mailer::default(),
             addresses: AddressLimit::default(),
+            turns: Turns::default(),
         }
     }
 
@@ -420,7 +444,12 @@ impl Accounts {
         };
         let user = record.user;
         let actor = Actor::user(user.id, &user.username);
-        if let Some(seconds) = record.locked_for_seconds {
+        // The lock is read again once it is this try's turn: the tries
+        // before it may have locked the account.
+        let turn = self.turns.take(user.id).await;
+        let locked = users::locked_for_seconds(&mut *connect().await?, user.id).await?;
+        if let Some(seconds) = locked {
+            drop(turn);
             // Same time as a wrong password, so a lockout does not show
             // that the name exists.
             self.hasher.verify_dummy(password).await?;
@@ -438,6 +467,7 @@ impl Accounts {
                 LOCK_SECONDS,
             )
             .await?;
+            drop(turn);
             self.audit_sign_in(&actor, origin, Outcome::Failure, "wrong_password", json!({}))
                 .await?;
             if let Some(seconds) = count.locked_for_seconds {
@@ -446,6 +476,7 @@ impl Accounts {
             }
             return Ok(PasswordSignIn::Failed);
         }
+        drop(turn);
         if user.disabled {
             self.audit_sign_in(&actor, origin, Outcome::Denied, "disabled", json!({}))
                 .await?;

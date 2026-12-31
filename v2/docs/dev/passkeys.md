@@ -62,7 +62,7 @@ the user id and name are never in the credential.
   inside the transaction, so racing requests cannot both pass.
 - The last second step cannot be removed (row lock again).
 - A failed passkey check counts toward the same MFA lockout (5 in a row,
-  `users.failed_mfa`) as wrong codes; a locked account cannot sign in with
+  `users.failed_mfa`) as wrong codes, one try at a time (row lock); a locked account cannot sign in with
   a passkey either.
 - A passkey alone is both steps (possession plus the device's own user
   verification), so passwordless sign-in starts a full session.

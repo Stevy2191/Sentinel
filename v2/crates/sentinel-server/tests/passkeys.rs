@@ -316,6 +316,50 @@ async fn a_passkey_can_be_the_second_step() -> Result<()> {
 }
 
 #[tokio::test]
+async fn passkey_answers_sent_at_once_count_one_by_one() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let state = setup(&db).await?;
+    let mut key = SoftPasskey::new(true);
+    enroll(&state, &mut key).await?;
+    let (_, pending) = sign_in(&state).await?;
+    let start = api(
+        &state,
+        "POST",
+        "/api/v2/auth/mfa/passkey/start",
+        Some(&pending),
+        None,
+    )
+    .await?;
+    let options: RequestChallengeResponse = serde_json::from_value(start.body["options"].clone())?;
+    let credential = key
+        .do_authentication(site()?, options)
+        .map_err(|e| anyhow!("authenticator: {e:?}"))?;
+    // An answer to a question that was never asked.
+    let tries = (0..20).map(|_| {
+        api(
+            &state,
+            "POST",
+            "/api/v2/auth/mfa/passkey/finish",
+            Some(&pending),
+            Some(json!({"ceremony": "not-asked", "credential": credential})),
+        )
+    });
+    for r in futures_util::future::join_all(tries).await {
+        assert_ne!(r?.status, StatusCode::OK);
+    }
+    let looked_at: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM audit_log WHERE action = 'auth.mfa' AND detail->>'reason' = 'not_verified'",
+    )
+    .fetch_one(db.store.pool())
+    .await?;
+    assert_eq!(looked_at, 5);
+    db.drop_db().await?;
+    Ok(())
+}
+
+#[tokio::test]
 async fn each_challenge_is_answered_once() -> Result<()> {
     let Some(db) = TestDb::migrated().await? else {
         return Ok(());

@@ -550,6 +550,7 @@ Done on a test copy with made-up devices. **J6 is not finished.**
 | 4 | Text of a proposal, and the name of an app that signs in, could hold characters that cannot be seen | Low | Fixed, with tests |
 | 5 | An assistant could ping any IPv6 address of the internet by itself, which can carry data out | Low | Fixed: it waits for a yes; test in `assistants.rs` |
 | 6 | The addresses tools never ask were not refused when written inside an IPv6 address | Very low | Fixed, with a test |
+| 7 | Passwords, and passkey answers, sent at the same time were looked at before the earlier ones counted | Low | Fixed; tests in `accounts.rs` and `passkeys.rs` |
 
 Tested: what people who are signed out, waiting for the second step, or limited can
 reach; a list of attempts at becoming administrator; the second step under repeated and
