@@ -2,7 +2,8 @@ import { useId, useState } from 'react'
 import { ApiError } from '../api/client'
 import { fieldError } from '../api/field-error'
 import { FormError } from '../feedback/FormError'
-import { folderPath, useFolders } from '../inventory/queries'
+import { FolderPicker } from '../folders/FolderPicker'
+import { useFolders } from '../inventory/queries'
 import { StateBadge } from '../status/StateBadge'
 import { Button, Field, Modal, Select, TextInput } from '../ui'
 import { useToast } from '../ui/toast-context'
@@ -132,7 +133,7 @@ export function AddOutside({ onClose }: { onClose: () => void }) {
             </Field>
             <div className="grid gap-4 sm:grid-cols-2">
               <TextInput label="What needs it here" maxLength={200} placeholder="Phones" value={draft.affects} onChange={(e) => set({ affects: e.target.value })} error={fieldError(wrong, 'affects')} />
-              <Select label="Folder" value={draft.folder} onChange={(e) => set({ folder: e.target.value })} options={(folders.data ?? []).map((f) => ({ value: String(f.id), label: folderPath(f) }))} />
+              <FolderPicker folders={folders.data} value={draft.folder} onChange={(folder) => set({ folder })} />
             </div>
           </>
         )}

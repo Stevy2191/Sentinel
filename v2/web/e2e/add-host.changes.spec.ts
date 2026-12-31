@@ -37,7 +37,7 @@ test('a device is added with its checks', async ({ page }) => {
   await expect(page.getByText('Look at the settings of SSH. Nothing was added yet.')).toBeVisible()
   await expect(ssh.getByLabel('Port', { exact: false }).first()).toHaveAttribute('aria-invalid', 'true')
   await ssh.getByLabel('Port', { exact: false }).first().fill('22')
-  await page.getByLabel('Folder').selectOption({ label: 'Annex' })
+  await page.getByLabel('Site', { exact: true }).selectOption({ label: 'Annex' })
   await page.getByRole('button', { name: 'Save', exact: true }).click()
 
   const dialog = page.getByRole('dialog')

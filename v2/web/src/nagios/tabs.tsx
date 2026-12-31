@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
-import { folderPath, type Folder } from '../inventory/queries'
+import { FolderPicker } from '../folders/FolderPicker'
+import { type Folder } from '../inventory/queries'
 import type { Person } from '../users/access'
 import { ScrollBox, STICKY_HEAD, cx } from '../ui'
 import { OutcomeChip } from './OutcomeChip'
@@ -74,14 +75,7 @@ export function GroupsTab({ plan, folders, onFolder }: { plan: Plan; folders: Fo
           </td>
           <td className={cx(CELL, 'tabular-nums')}>{g.hosts}</td>
           <td className={CELL}>
-            <select aria-label={`Folder for ${g.name}`} className={SELECT} value={g.folder_id ?? ''} onChange={(e) => onFolder(g.name, e.target.value ? Number(e.target.value) : null)}>
-              <option value="">The usual folder</option>
-              {folders.map((f) => (
-                <option key={f.id} value={f.id}>
-                  {folderPath(f)}
-                </option>
-              ))}
-            </select>
+            <FolderPicker folders={folders} bare={SELECT} label={`Folder for ${g.name}`} siteLabel={`Site for ${g.name}`} none="The usual folder" value={String(g.folder_id ?? '')} onChange={(v) => onFolder(g.name, v ? Number(v) : null)} />
           </td>
           <td className={cx(CELL, 'text-right')}>
             <OutcomeChip outcome={g.outcome} />

@@ -13,6 +13,7 @@ import { useCredentialChoices } from '../credentials/credentials'
 import { count, inParts, usePolicies } from '../discovery/discovery'
 import { FormError } from '../feedback/FormError'
 import { UnsavedGuard } from '../feedback/UnsavedGuard'
+import { FolderPicker } from '../folders/FolderPicker'
 import { folderPath, useFolders } from '../inventory/queries'
 import { save as saveFile } from '../graphs/export'
 import { Button, Card, Select, cx, useToast } from '../ui'
@@ -169,7 +170,7 @@ export function AddSeveral() {
               Download template
             </Button>
           </div>
-          <Select label="Folder for those without a site" value={String(folder)} onChange={(e) => setPicked(e.target.value)} options={(folders.data ?? []).map((f) => ({ value: String(f.id), label: folderPath(f) }))} />
+          <FolderPicker folders={folders.data} label="Folder for those without a site" siteLabel="Site for those without one" value={String(folder)} onChange={setPicked} />
           {!!policies.data?.policies.length && <Select label="Look for" value={policy} onChange={(e) => setPolicy(e.target.value)} options={[{ value: '', label: 'Everything' }, ...policies.data.policies.map((p) => ({ value: String(p.id), label: p.name }))]} />}
           <FormError error={read.error} shown={['text']} />
           <Button variant={rows ? 'secondary' : 'primary'} type="submit" busy={read.isPending} disabled={!text.trim() || waiting > 0}>

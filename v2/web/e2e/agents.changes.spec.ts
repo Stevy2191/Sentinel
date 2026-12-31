@@ -20,7 +20,7 @@ test('a server is added with the agent, and chosen what to watch', async ({ page
   await page.getByRole('link', { name: 'Add host' }).click()
   await page.getByRole('list', { name: 'What to monitor' }).getByRole('link', { name: /^Server/ }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'Add a server' })).toBeVisible()
-  await page.getByLabel('Folder').selectOption({ label: 'HQ' })
+  await page.getByLabel('Site', { exact: true }).selectOption({ label: 'HQ' })
   await page.getByRole('button', { name: 'Show the command' }).click()
   await expect(page.getByText(/^curl -fsS http\S+\/install\.sh \| sudo sh -s -- --token snta_\S+$/)).toBeVisible()
   await page.getByRole('button', { name: 'Without sudo' }).click()

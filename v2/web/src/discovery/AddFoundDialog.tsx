@@ -2,10 +2,11 @@ import { memo, useCallback, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '../api/client'
 import { FormError } from '../feedback/FormError'
+import { FolderPicker } from '../folders/FolderPicker'
 import { HOST_KINDS, isDevice, type HostKind } from '../host/host-kinds'
 import type { EffectiveSetting } from '../host/settings-source'
 import { parseLabels } from '../inventory/labels'
-import { folderPath, useFolders, useTagGroups } from '../inventory/queries'
+import { useFolders, useTagGroups, type Folder } from '../inventory/queries'
 import { SettingField } from '../inventory/SettingDialog'
 import { Picker } from '../list/Picker'
 import { Button, Checkbox, Modal, STICKY_HEAD, Select, TextInput, cx } from '../ui'
@@ -23,7 +24,6 @@ interface Option {
 const KINDS: Option[] = HOST_KINDS.filter((k) => isDevice(k.kind)).map((k) => ({ value: k.kind, label: k.title }))
 const MIXED = ''
 const FIELD = 'h-9 w-full min-w-0 rounded-md border border-line bg-bg px-2.5 text-sm aria-[invalid=true]:border-crit'
-const NO_FOLDERS: Option[] = []
 
 interface AddFoundDialogProps {
   devices: Found[]
@@ -41,10 +41,10 @@ export function AddFoundDialog({ devices, errors, busy, onAdd, onClose }: AddFou
   const folders = useFolders()
   const [drafts, setDrafts] = useState<Draft[]>(() => devices.map((f) => draftOf(f, errors.get(f.id))))
   const [shared, setShared] = useState<Shared>(NOTHING)
-  const places = folders.data?.map((f) => ({ value: String(f.id), label: folderPath(f) })) ?? NO_FOLDERS
   const change = useCallback((id: number, part: Partial<Draft>) => setDrafts((all) => all.map((d) => (d.found.id === id ? { ...d, ...part, error: null } : d))), [])
   const leaveOut = useCallback((id: number) => setDrafts((all) => all.filter((d) => d.found.id !== id)), [])
   const all = (part: Partial<Draft>) => setDrafts((now) => now.map((d) => ({ ...d, ...part })))
+  const folder = common(drafts.map((d) => d.folder))
   const [one] = drafts
   // One that is left of many stays in the table.
   const single = devices.length === 1 ? one : undefined
@@ -81,14 +81,14 @@ export function AddFoundDialog({ devices, errors, busy, onAdd, onClose }: AddFou
             <div className="grid gap-4 sm:grid-cols-3">
               <TextInput label="Name" required value={single.name} onChange={(e) => change(single.found.id, { name: e.target.value })} />
               <Select label="Type" value={single.kind} onChange={(e) => change(single.found.id, { kind: e.target.value as HostKind })} options={KINDS} />
-              <Select label="Folder" value={String(single.folder)} onChange={(e) => change(single.found.id, { folder: Number(e.target.value) })} options={places} />
+              <FolderPicker folders={folders.data} value={String(single.folder)} onChange={(v) => change(single.found.id, { folder: Number(v) })} />
             </div>
             <FactList facts={factsOf(single.found)} />
           </>
         ) : (
           <>
             <div className="grid gap-4 sm:grid-cols-2">
-              <ForAll label="Folder for all" value={common(drafts.map((d) => String(d.folder)))} mixed="Different folders" options={places} onChange={(v) => all({ folder: Number(v) })} />
+              <FolderPicker folders={folders.data} label="Folder for all" siteLabel="Site for all" none={folder === null ? 'Different folders' : undefined} value={String(folder ?? MIXED)} onChange={(v) => v !== MIXED && all({ folder: Number(v) })} />
               <ForAll label="Type for all" value={common(drafts.map((d) => d.kind))} mixed="Different types" options={KINDS} onChange={(v) => all({ kind: v as HostKind })} />
             </div>
             <div className="max-h-80 overflow-auto">
@@ -106,14 +106,14 @@ export function AddFoundDialog({ devices, errors, busy, onAdd, onClose }: AddFou
                 </thead>
                 <tbody>
                   {drafts.map((d) => (
-                    <DraftRow key={d.found.id} draft={d} twice={twice.has(d.name.trim().toLowerCase())} places={places} onChange={change} onLeaveOut={leaveOut} />
+                    <DraftRow key={d.found.id} draft={d} twice={twice.has(d.name.trim().toLowerCase())} folders={folders.data} onChange={change} onLeaveOut={leaveOut} />
                   ))}
                 </tbody>
               </table>
             </div>
           </>
         )}
-        <SharedOptions value={shared} onChange={setShared} folder={common(drafts.map((d) => d.folder)) ?? undefined} />
+        <SharedOptions value={shared} onChange={setShared} folder={folder ?? undefined} />
         <fieldset>
           <legend className="mb-2 text-sm font-semibold">Will monitor</legend>
           {offered.every((o) => o.checks.length === 0) ? (
@@ -155,13 +155,13 @@ function ForAll({ label, value, mixed, options, onChange }: { label: string; val
 interface DraftRowProps {
   draft: Draft
   twice: boolean
-  places: Option[]
+  folders: Folder[] | undefined
   onChange: (id: number, part: Partial<Draft>) => void
   onLeaveOut: (id: number) => void
 }
 
-/** Kept as it is while others change: there can be hundreds, each with every folder. */
-const DraftRow = memo(function DraftRow({ draft: d, twice, places, onChange, onLeaveOut }: DraftRowProps) {
+/** Kept as it is while others change: there can be hundreds. */
+const DraftRow = memo(function DraftRow({ draft: d, twice, folders, onChange, onLeaveOut }: DraftRowProps) {
   const { id, address } = d.found
   const problem = d.error ?? (twice ? 'Another host in the list has this name.' : null)
   const what = whatText(d.found)
@@ -176,7 +176,7 @@ const DraftRow = memo(function DraftRow({ draft: d, twice, places, onChange, onL
         {what && <span className="block text-xs text-muted">{what}</span>}
       </td>
       <td className="py-1.5 pr-3">
-        <RowSelect label={`Folder of ${address}`} value={String(d.folder)} options={places} onChange={(v) => onChange(id, { folder: Number(v) })} />
+        <FolderPicker folders={folders} bare={FIELD} label={`Folder of ${address}`} siteLabel={`Site of ${address}`} value={String(d.folder)} onChange={(v) => onChange(id, { folder: Number(v) })} />
       </td>
       <td className="py-1.5 pr-3">
         <RowSelect label={`Type of ${address}`} value={d.kind} options={KINDS} onChange={(v) => onChange(id, { kind: v as HostKind })} />

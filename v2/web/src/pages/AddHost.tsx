@@ -19,11 +19,12 @@ import { ErrorState } from '../feedback/ErrorState'
 import { FormError } from '../feedback/FormError'
 import { Loading } from '../feedback/Loading'
 import { UnsavedGuard } from '../feedback/UnsavedGuard'
+import { FolderPicker } from '../folders/FolderPicker'
 import { AroundTable } from '../host/AroundTable'
 import { NO_CHOICE, candidates, connections, putBehind, toSend, type Around } from '../host/around'
 import { useHost, type CheckMode, type Host } from '../host/host'
 import { hostKind, isDevice, readsSnmp } from '../host/host-kinds'
-import { folderPath, useFolders, useTagGroups } from '../inventory/queries'
+import { useFolders, useTagGroups } from '../inventory/queries'
 import { KINDS, kindDef } from '../service/kinds'
 import { PushUrlsDialog } from '../service/PushUrlsDialog'
 import { ServiceFields } from '../service/ServiceFields'
@@ -253,16 +254,15 @@ function AddForm({ what }: { what: What }) {
   const wrong = [...going.map(titleOf), ...read.map((o) => o.name)].filter((_, n) => errorOf(save.error, n))
   const mainError = main ? errorOf(save.error, 0) : null
   const where = (
-    <Select
-      label="Folder"
+    <FolderPicker
+      folders={folders.data}
       value={String(folderId ?? '')}
-      onChange={(e) => {
-        setFolder(e.target.value)
+      onChange={(v) => {
+        setFolder(v)
         // What answered stays; what did not can with this folder's credentials.
         if (!found?.ok) onFound(null)
         detect.look.reset()
       }}
-      options={(folders.data ?? []).map((f) => ({ value: String(f.id), label: folderPath(f) }))}
       help="It takes its settings, such as how often to check, from here."
       error={fieldError(save.error, 'folder_id')}
     />

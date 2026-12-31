@@ -4,9 +4,10 @@ import { useNavigate } from 'react-router'
 import { api } from '../api/client'
 import { fieldError } from '../api/field-error'
 import { FormError } from '../feedback/FormError'
-import { folderPath, type Folder } from '../inventory/queries'
+import { FolderPicker } from './FolderPicker'
+import { type Folder } from '../inventory/queries'
 import { pair } from '../map/geo'
-import { Button, Checkbox, Field, Modal, Select, TextInput } from '../ui'
+import { Button, Checkbox, Field, Modal, TextInput } from '../ui'
 import { AddressField } from './AddressField'
 import { moveTargets } from './tree'
 
@@ -77,11 +78,12 @@ export function FolderDialog({ folders, folder, parent, site, onClose }: FormPro
       >
         <TextInput label="Name" required maxLength={128} value={name} onChange={(e) => setName(e.target.value)} error={fieldError(save.error, 'name')} />
         {!folder && (
-          <Select
+          <FolderPicker
+            folders={folders}
+            allow={(f) => places(isSite).includes(f)}
             label="Inside"
             value={into}
-            onChange={(e) => setInto(e.target.value)}
-            options={places(isSite).map((f) => ({ value: String(f.id), label: folderPath(f) }))}
+            onChange={setInto}
             error={fieldError(save.error, 'parent_id')}
           />
         )}
@@ -183,7 +185,7 @@ export function MoveFolderDialog({ folders, folder, onClose }: { folders: Folder
           <p>There is no other folder it can go into. A site cannot be inside another site.</p>
         ) : (
           <>
-            <Select label="Into" value={into} onChange={(e) => setInto(e.target.value)} options={targets.map((f) => ({ value: String(f.id), label: folderPath(f) }))} />
+            <FolderPicker folders={folders} allow={(f) => targets.includes(f)} label="Into" value={into} onChange={setInto} />
             <p className="text-muted">Everything inside moves along. Its hosts then take the settings and tags of the new place, unless they are set on this folder or on the host.</p>
           </>
         )}

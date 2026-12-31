@@ -128,6 +128,9 @@ good for the second step. An unfinished setup (`GET /setup` says
   A tab or another parameter of the page changes with `withParam`, which keeps
   the filters.
 - `useFolders` gives folders by path (`byPath`): never sort them again in a menu.
+- To choose a folder, use `folders/FolderPicker.tsx`, never a `Select` of all
+  folders: it asks for the site first, then for a folder there. `bare` is its form
+  for the row of a table, `none` the choice of no folder, `allow` leaves folders out.
 - On a phone (under 768 px, `useNarrow`, Tailwind's `md:`) only the page
   scrolls, never a box in it. So write a list's height limit as
   `md:max-h-…` and a page's as `md:h-full`, or use `ScrollBox`, which ends a

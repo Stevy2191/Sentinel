@@ -9,7 +9,7 @@ test('a folder is added, given settings and tags, moved and deleted', async ({ p
   await expect(page.getByText('100 Main Street')).toBeVisible()
 
   await page.getByRole('button', { name: '+ Folder' }).click()
-  await expect(dialog.getByLabel('Inside')).toHaveValue(/\d+/)
+  await expect(dialog.getByLabel('Site', { exact: true })).toHaveValue(/\d+/)
   await dialog.getByRole('textbox', { name: 'Name' }).fill('Server / room')
   await dialog.getByRole('button', { name: 'Add folder' }).click()
   await expect(dialog.getByRole('textbox', { name: 'Name' })).toHaveAttribute('aria-invalid', 'true')
@@ -37,7 +37,7 @@ test('a folder is added, given settings and tags, moved and deleted', async ({ p
   await expect(settings.getByRole('row', { name: /^Check every/ })).toContainText(/5 min\s*set here/)
 
   await page.getByRole('button', { name: 'Move' }).click()
-  await dialog.getByLabel('Into').selectOption({ label: 'Annex' })
+  await dialog.getByLabel('Site', { exact: true }).selectOption({ label: 'Annex' })
   await dialog.getByRole('button', { name: 'Move' }).click()
   await expect(page.getByRole('heading', { name: 'Annex / Server room' })).toBeVisible()
   await expect(settings.getByRole('row', { name: /^Time zone/ })).toContainText('inherited from All hosts')
@@ -62,6 +62,40 @@ test('a folder is added, given settings and tags, moved and deleted', async ({ p
   await dialog.getByLabel('Environment').selectOption({ label: 'Not set here' })
   await dialog.getByRole('button', { name: 'Save' }).click()
   await expect(settings.getByRole('row', { name: /^Tags/ })).not.toContainText('Environment')
+})
+
+test('a host goes into a folder of the site that is picked', async ({ page }) => {
+  const make = async (path: string, data: object) => {
+    const res = await page.request.post(`/api/v2${path}`, { data })
+    expect(res.ok(), await res.text()).toBe(true)
+    return ((await res.json()) as { id: number }).id
+  }
+  const place = { address: null, latitude: null, longitude: null, networks: [] }
+  const depot = await make('/folders', { parent_id: 1, name: 'Picker depot', site: place })
+  const floor = await make('/folders', { parent_id: depot, name: 'Floor 2', site: null })
+  const closet = await make('/folders', { parent_id: floor, name: 'Closet', site: null })
+  const bare = await make('/folders', { parent_id: 1, name: 'Picker garage', site: place })
+
+  await page.goto('/config/hosts/new?what=device')
+  const site = page.getByLabel('Site', { exact: true })
+  const folder = page.getByLabel('Folder', { exact: true })
+  await expect(site.locator('option').first()).toHaveText('No site')
+  await expect(site).not.toContainText('Floor 2')
+  await site.selectOption('Picker depot')
+  await expect(folder.locator('option')).toHaveText(['Directly in Picker depot', 'Floor 2', 'Floor 2 / Closet'])
+  await folder.selectOption('Floor 2 / Closet')
+  await expect(site.locator('option:checked')).toHaveText('Picker depot')
+  // Another site starts at its top, and one without folders has nothing more to pick.
+  await site.selectOption('Picker garage')
+  await expect(folder).toBeHidden()
+  await site.selectOption('Picker depot')
+  await expect(folder).toHaveValue(String(depot))
+
+  // A link that names a folder shows both.
+  await page.goto(`/config/hosts/new?what=device&folder=${closet}`)
+  await expect(site.locator('option:checked')).toHaveText('Picker depot')
+  await expect(folder).toHaveValue(String(closet))
+  for (const id of [bare, closet, floor, depot]) expect((await page.request.delete(`/api/v2/folders/${id}`)).ok()).toBe(true)
 })
 
 test('a site is deleted with its folders, once nothing is in the way', async ({ page }) => {

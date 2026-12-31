@@ -3,10 +3,11 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api/client'
 import { fieldError } from '../api/field-error'
 import { FormError } from '../feedback/FormError'
-import { folderPath, useFolders } from '../inventory/queries'
+import { FolderPicker } from '../folders/FolderPicker'
+import { useFolders } from '../inventory/queries'
 import { Picker } from '../list/Picker'
 import type { Picked } from '../list/picking'
-import { Button, Modal, Select, TextInput, useToast } from '../ui'
+import { Button, Modal, TextInput, useToast } from '../ui'
 import { placeOf, reasonOf, type Agent } from './agents'
 
 type Place = 'same' | 'new' | 'other'
@@ -76,7 +77,7 @@ export function ApproveDialog({ agent, asNew, onClose }: { agent: Agent; asNew?:
         {place === 'new' && (
           <div className="grid gap-4 sm:grid-cols-2">
             <TextInput label="Name" required value={name} onChange={(e) => setName(e.target.value)} error={fieldError(save.error, 'name')} />
-            <Select label="Folder" value={folder || String(folders.data?.[0]?.id ?? '')} onChange={(e) => setFolder(e.target.value)} options={(folders.data ?? []).map((f) => ({ value: String(f.id), label: folderPath(f) }))} error={fieldError(save.error, 'folder_id')} />
+            <FolderPicker folders={folders.data} value={folder || String(folders.data?.[0]?.id ?? '')} onChange={setFolder} error={fieldError(save.error, 'folder_id')} />
           </div>
         )}
         {place === 'other' && <Picker of="hosts" label="Search hosts" picked={host ? [host] : []} most={1} onChange={([one]) => setHost(one)} />}

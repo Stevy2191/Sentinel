@@ -6,13 +6,14 @@ import { PageHeader } from '../app/PageHeader'
 import { ErrorState } from '../feedback/ErrorState'
 import { FormError } from '../feedback/FormError'
 import { Loading } from '../feedback/Loading'
-import { folderPath, useFolders, type Folder } from '../inventory/queries'
+import { FolderPicker } from '../folders/FolderPicker'
+import { useFolders, type Folder } from '../inventory/queries'
 import { FileChooser } from '../nagios/FileChooser'
 import { HostsTab } from '../nagios/HostsTab'
 import { count, noChoices, nothingToDo, type Choices, type ImportFile, type Plan } from '../nagios/plan'
 import { CommandsTab, GroupsTab, PeopleTab, PeriodsTab, UnreadTab } from '../nagios/tabs'
 import { usePeople } from '../users/access'
-import { Button, Card, Checkbox, Modal, Select, Tabs, buttonClass, cx } from '../ui'
+import { Button, Card, Checkbox, Modal, Tabs, buttonClass, cx } from '../ui'
 
 interface Files {
   /** Tells one choice of files from the next. */
@@ -97,7 +98,7 @@ function Import({ folders, top }: { folders: Folder[]; top: number }) {
           <Totals plan={p} />
           <Card title="How">
             <div className="grid gap-x-8 gap-y-4 lg:grid-cols-[minmax(0,20rem)_1fr]">
-              <Select label="Put new hosts in" value={String(choices.folder_id)} onChange={(e) => change({ folder_id: Number(e.target.value) })} options={folders.map((f) => ({ value: String(f.id), label: folderPath(f) }))} />
+              <FolderPicker folders={folders} label="Folder for new hosts" siteLabel="Put new hosts in" value={String(choices.folder_id)} onChange={(v) => change({ folder_id: Number(v) })} />
               <div className="grid content-start gap-3 sm:grid-cols-2">
                 <Checkbox label="Make its host groups" checked={choices.host_groups} onChange={(e) => change({ host_groups: e.target.checked })} />
                 <Checkbox label="Make user groups of its contact groups" checked={choices.user_groups} onChange={(e) => change({ user_groups: e.target.checked })} />

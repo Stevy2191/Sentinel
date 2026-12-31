@@ -2,9 +2,10 @@ import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api/client'
 import { FormError } from '../feedback/FormError'
+import { FolderPicker } from '../folders/FolderPicker'
 import { Button, Modal, Select, TextInput } from '../ui'
 import { parseLabels } from './labels'
-import { folderPath, useFolders, useTagGroups } from './queries'
+import { useFolders, useTagGroups } from './queries'
 import { SettingField } from './SettingDialog'
 import { SETTINGS, parseSetting, settingName } from './settings'
 
@@ -137,12 +138,7 @@ export function BulkEditDialog({ hosts, onClose, onDone }: BulkEditDialogProps) 
           }}
         >
           <FormError error={preview.error} />
-          <Select
-            label="Move to folder"
-            value={folder}
-            onChange={(e) => setFolder(e.target.value)}
-            options={[{ value: KEEP, label: 'Leave where they are' }, ...(folders.data ?? []).map((f) => ({ value: String(f.id), label: folderPath(f) }))]}
-          />
+          <FolderPicker folders={folders.data} label="Move to folder" siteLabel="Move to site" none="Leave where they are" value={folder} onChange={setFolder} />
           <fieldset>
             <legend className="mb-2 text-sm font-semibold">Tags</legend>
             <div className="grid gap-3 sm:grid-cols-2">

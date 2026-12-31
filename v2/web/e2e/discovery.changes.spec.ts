@@ -40,7 +40,7 @@ test('what a scan found is reviewed, added or ignored', async ({ page }) => {
   await page.getByRole('button', { name: 'Add 2 hosts' }).click()
   const two = page.getByRole('dialog', { name: 'Add 2 hosts' })
   await expect(two.getByLabel('Type for all')).toHaveValue('')
-  await two.getByLabel('Folder for all').selectOption('Annex')
+  await two.getByLabel('Site for all').selectOption('Annex')
   await two.getByLabel('Role', { exact: true }).selectOption({ index: 1 })
   await two.getByLabel('Add a setting').selectOption('Check every')
   await expect(two.getByLabel('Check every (seconds)')).toHaveValue('60')

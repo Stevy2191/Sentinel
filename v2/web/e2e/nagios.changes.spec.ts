@@ -75,7 +75,7 @@ test('hosts and checks come over from Nagios after a look', async ({ page }) => 
   await expect(page.getByRole('row', { name: /check_nrpe/ })).toContainText('1 of 1')
   await page.screenshot({ path: 'test-results/nagios-commands.png', fullPage: true })
   await page.getByRole('tab', { name: /Host groups/ }).click()
-  await page.getByLabel('Folder for moved-network').selectOption({ index: 2 })
+  await page.getByLabel('Site for moved-network').selectOption({ index: 2 })
   await page.getByRole('tab', { name: /People/ }).click()
   await expect(page.getByLabel('Account of nobody-here')).toHaveValue('')
   await page.getByRole('tab', { name: /Not read/ }).click()

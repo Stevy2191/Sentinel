@@ -25,7 +25,7 @@ test('rules are added, put in order, found, turned off and deleted', async ({ pa
 
   await page.getByRole('button', { name: '+ Rule' }).click()
   await dialog.getByRole('button', { name: '+ Condition' }).click()
-  await dialog.getByRole('group', { name: 'Condition 1' }).getByLabel('Folder').selectOption({ label: 'HQ' })
+  await dialog.getByRole('group', { name: 'Condition 1' }).getByLabel('Site', { exact: true }).selectOption({ label: 'HQ' })
   await dialog.getByRole('button', { name: '+ Condition' }).click()
   await dialog.getByRole('group', { name: 'Condition 2' }).getByLabel('Kind').selectOption('label')
   await dialog.getByRole('group', { name: 'Condition 2' }).getByLabel('Label').fill('rack')

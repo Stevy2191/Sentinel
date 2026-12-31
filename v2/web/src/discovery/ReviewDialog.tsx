@@ -1,6 +1,7 @@
 import { useState } from 'react'
+import { FolderPicker } from '../folders/FolderPicker'
 import { HOST_KINDS, isDevice, type HostKind } from '../host/host-kinds'
-import { folderPath, useFolders } from '../inventory/queries'
+import { useFolders } from '../inventory/queries'
 import { FormError } from '../feedback/FormError'
 import { Button, Checkbox, Modal, Select, TextInput } from '../ui'
 import type { FoundCheck } from './discovery'
@@ -51,7 +52,7 @@ export function ReviewDialog({ title, facts, start, checks, action, busy, error,
         <div className="grid gap-4 sm:grid-cols-3">
           <TextInput label="Name" required value={r.name} onChange={(e) => setR({ ...r, name: e.target.value })} />
           <Select label="Type" value={r.kind} onChange={(e) => setR({ ...r, kind: e.target.value as HostKind })} options={HOST_KINDS.filter((k) => isDevice(k.kind)).map((k) => ({ value: k.kind, label: k.title }))} />
-          <Select label="Folder" value={String(r.folder)} onChange={(e) => setR({ ...r, folder: Number(e.target.value) })} options={(folders.data ?? []).map((f) => ({ value: String(f.id), label: folderPath(f) }))} />
+          <FolderPicker folders={folders.data} value={String(r.folder)} onChange={(v) => setR({ ...r, folder: Number(v) })} />
         </div>
         <FactList facts={facts} />
         <fieldset>

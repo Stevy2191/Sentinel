@@ -48,7 +48,7 @@ The page shows how many hosts and checks are:
 
 Then say how you want it. Each change shows at once what it does:
 
-- **Put new hosts in** a folder. To spread hosts over folders, open
+- **Put new hosts in** a site, and a folder there. To spread hosts over folders, open
   **Host groups** and pick a folder for a group. A host in more than one
   goes with the first, by name.
 - **Hosts:** clear the box of a host to leave it out. Choose its name to
