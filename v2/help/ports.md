@@ -16,7 +16,7 @@ closer. **Show** changes what is drawn:
 | --- | --- |
 | **Bits per second** | What came in and went out |
 | **Percent of its speed** | The same, compared with the speed the port has now |
-| **Errors and discards** | Packets that arrived broken, and packets the device had to drop. Errors often mean a bad cable or optic, discards a port that is too busy |
+| **Errors and discards** | Packets that arrived broken, and packets the device had to drop. Errors often mean a bad cable or optic, discards a port that is too busy, all the time or in short bursts |
 | **Packets per second** | Normal, multicast and broadcast packets, for ports that are read often |
 | **Light of the optic** | How much light the optic gets and sends, in dBm. Closer to 0 is more light: -20 is much less than -5 |
 | **Temperature of the optic** | How warm it is |
@@ -33,6 +33,11 @@ For a fiber port with an optic that measures itself: the light it gets
 (**Light in**) and sends (**Light out**), and its temperature. Next to each is
 the range its maker calls fine, when the device tells it. EdgeSwitch and other
 switches with Broadcom's software do not tell the range.
+
+Some optics leave it out on other switches too. When the switch says what kind
+of optic it is, such as 10GBASE-LR, Sentinel then uses the least light that kind
+is made for, and says so: **Its type needs -14.4 dBm or more**. That is a figure
+from Cisco's data sheets, not something the switch reported.
 
 | What you see | What to look at |
 | --- | --- |

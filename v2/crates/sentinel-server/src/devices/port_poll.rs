@@ -16,6 +16,7 @@ use super::iftable::{self, Port, Quick};
 use super::neighbors;
 use super::port_check::{DISCARDS, ERRORS, Flaps, PortNow, USED};
 use super::port_extras::{Place, Places};
+use super::port_hour::{Flow, counts_bytes};
 use super::ports;
 use super::roles::{self, Around};
 use super::traffic::{COUNTED, Counts, Rates, Read, Track, restarted, utilization};
@@ -161,6 +162,7 @@ impl Ports {
             }
             self.all = Some(started);
         }
+        let bytes = hello.description.as_deref().is_some_and(counts_bytes);
         for (n, q) in &quick {
             // Read a moment ago as another one: the next poll knows.
             if self.moved(*n, q) {
@@ -181,7 +183,7 @@ impl Ports {
                     hello.uptime,
                 );
                 if watched.contains(&k.id) {
-                    out.now.insert(k.id, Some(now(&k, &rates, changes)));
+                    out.now.insert(k.id, Some(now(&k, &rates, changes, bytes)));
                 }
             }
         }
@@ -455,7 +457,7 @@ async fn first_down(
 }
 
 /// How a port is that a check looks at.
-fn now(k: &Known, rates: &Rates, changes: usize) -> PortNow {
+fn now(k: &Known, rates: &Rates, changes: usize, counts_bytes: bool) -> PortNow {
     let used = |n: usize| rates[n].and_then(|r| utilization(r, k.seen.speed_bps));
     let used = if k.seen.kind == Kind::Virtual {
         None
@@ -474,6 +476,12 @@ fn now(k: &Known, rates: &Rates, changes: usize) -> PortNow {
         usual_bps: k.usual,
         members: None,
         trouble: Vec::new(),
+        flow: Flow::of(
+            rates,
+            k.seen.speed_bps.filter(|_| k.seen.kind != Kind::Virtual),
+            counts_bytes,
+        ),
+        counts_bytes,
     }
 }
 

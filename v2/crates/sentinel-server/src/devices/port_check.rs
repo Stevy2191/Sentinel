@@ -11,6 +11,7 @@ use sentinel_state::{ServiceState, Timestamp};
 use sentinel_store::interfaces::{Kind, Seen};
 use serde_json::Value;
 
+use super::port_hour::{Flow, Hour};
 use super::trend::{self, Past};
 use crate::folders::resolve::InheritedDef;
 use crate::rules;
@@ -21,8 +22,15 @@ pub const USED: &str = "port_used";
 pub const ERRORS: &str = "port_errors";
 /// Per second, both directions.
 pub const DISCARDS: &str = "port_discards";
+/// Damaged packets that it gets, per second in most of the last hour.
+pub const DAMAGED: &str = "port_damaged";
+/// Percent of its packets that it drops in most of the last hour.
+pub const DROPPED: &str = "port_dropped";
 /// What a check of a port has levels for.
-pub const METRICS: [&str; 3] = [USED, ERRORS, DISCARDS];
+pub const METRICS: [&str; 5] = [USED, ERRORS, DISCARDS, DAMAGED, DROPPED];
+/// What is seen over an hour, and the same at a poll. Who sets levels for the
+/// second alone has said what is a problem: the first has none then.
+pub const OVER_AN_HOUR: [(&str, &str); 2] = [(DAMAGED, ERRORS), (DROPPED, DISCARDS)];
 
 /// Changes are counted for this long.
 const FLAPS_FOR: Duration = Duration::from_secs(600);
@@ -45,6 +53,10 @@ pub struct PortNow {
     pub members: Option<(usize, usize)>,
     /// What is wrong with its optic or the power it gives, in words.
     pub trouble: Vec<String>,
+    /// What it lost since the poll before.
+    pub flow: Flow,
+    /// Its device counts the bytes that it drops, not the packets.
+    pub counts_bytes: bool,
 }
 
 /// When a port went up and down.
@@ -129,6 +141,7 @@ pub fn judge(
     levels: &BTreeMap<String, Limits>,
     memory: &mut HashMap<String, Memory>,
     mut past: Option<&mut Past>,
+    hour: &mut Hour,
 ) -> Option<(ServiceState, String)> {
     let Some(now) = now else {
         let text = "The device does not have this port any more.";
@@ -183,18 +196,38 @@ pub fn judge(
     if recalled.is_some() && now.values.is_empty() && wrong.is_empty() {
         return None;
     }
+    if !now.values.is_empty() {
+        hour.add(at, &now.flow);
+    }
+    let levels_of = |metric: &str| {
+        let own = levels.get(metric).copied().or_else(|| usual_levels(metric));
+        own.unwrap_or_default()
+    };
+    let full = levels_of(USED).high.and_then(|p| p.warning.or(p.critical));
     let mut busy = None;
+    let mut told = Vec::new();
     for metric in METRICS {
-        let Some(value) = now.values.get(metric).copied() else {
+        let value = match metric {
+            DAMAGED => hour.damaged(),
+            DROPPED => hour.dropped(full),
+            _ => now.values.get(metric).copied(),
+        };
+        let Some(value) = value else {
             continue;
         };
-        let own = levels.get(metric).copied().or_else(|| usual_levels(metric));
-        let own = own.unwrap_or_default();
+        let own = levels_of(metric);
         let mut limits = own.thresholds("");
         limits.unit = match metric {
             USED => " % used",
-            ERRORS => " errors/s",
+            ERRORS | DAMAGED => " errors/s",
+            DROPPED => " %",
             _ => " discards/s",
+        }
+        .to_owned();
+        limits.label = match metric {
+            DAMAGED => " for most of the last hour",
+            DROPPED => " of its packets dropped for most of the last hour",
+            _ => "",
         }
         .to_owned();
         let sample = Sample {
@@ -210,7 +243,14 @@ pub fn judge(
         let (is, text) = trend::with(said, more);
         if is != ServiceState::Ok {
             state = if is.rank() > state.rank() { is } else { state };
-            wrong.push(text);
+            // Once is enough.
+            let known = OVER_AN_HOUR
+                .iter()
+                .any(|(h, now)| *h == metric && told.contains(now));
+            if !known {
+                wrong.push(text);
+            }
+            told.push(metric);
         } else if metric == USED {
             busy = Some(text);
         }
@@ -262,6 +302,7 @@ mod tests {
             &BTreeMap::new(),
             &mut HashMap::new(),
             None,
+            &mut Hour::default(),
         )
         .expect("it says something")
     }
@@ -314,9 +355,17 @@ mod tests {
             )
         );
         assert_eq!(
-            judge(None, "x", 0, &BTreeMap::new(), &mut HashMap::new(), None)
-                .expect("it says something")
-                .0,
+            judge(
+                None,
+                "x",
+                0,
+                &BTreeMap::new(),
+                &mut HashMap::new(),
+                None,
+                &mut Hour::default()
+            )
+            .expect("it says something")
+            .0,
             ServiceState::Unknown
         );
     }
@@ -327,7 +376,16 @@ mod tests {
         p.values = BTreeMap::from([(USED, 91.0), (ERRORS, 0.0), (DISCARDS, 40.0)]);
         let mut memory = HashMap::new();
         let mut at = |minutes: i64, p: &PortNow, levels: &BTreeMap<String, Limits>| {
-            judge(Some(p), "Interface 1", minutes * 60, levels, &mut memory, None).expect("it says something")
+            judge(
+                Some(p),
+                "Interface 1",
+                minutes * 60,
+                levels,
+                &mut memory,
+                None,
+                &mut Hour::default(),
+            )
+            .expect("it says something")
         };
         let none = BTreeMap::new();
         let (state, text) = at(0, &p, &none);
@@ -354,6 +412,42 @@ mod tests {
     }
 
     #[test]
+    fn what_is_lost_all_the_time() {
+        // 143 of 13,000 packets a second, and one damaged every five.
+        let mut rates = [None; 12];
+        (rates[1], rates[2], rates[5], rates[7]) = (Some(130e6), Some(0.2), Some(143.0), Some(13_000.0));
+        let mut p = up();
+        p.flow = Flow::of(&rates, p.seen.speed_bps, false);
+        p.values = BTreeMap::from([(USED, 13.0), (ERRORS, 0.2), (DISCARDS, 143.0)]);
+        let after = |minutes: i64, p: &PortNow, levels: &BTreeMap<String, Limits>| {
+            let (mut memory, mut hour) = (HashMap::new(), Hour::default());
+            let mut said = None;
+            for m in 0..=minutes {
+                said = judge(Some(p), "x", m * 60, levels, &mut memory, None, &mut hour);
+            }
+            said.expect("it says something")
+        };
+        let none = BTreeMap::new();
+        assert_eq!(after(30, &p, &none).0, ServiceState::Ok, "it may be a burst");
+        assert_eq!(
+            after(40, &p, &none),
+            (
+                ServiceState::Warning,
+                "Up, 0.2 errors/s for most of the last hour, WARN at 0.1 errors/s, 1.09 % of its packets \
+                 dropped for most of the last hour, WARN at 0.1 %."
+                    .to_owned()
+            )
+        );
+        // The quick level says it already.
+        p.values.insert(ERRORS, 3.0);
+        let text = after(40, &p, &none).1;
+        assert_eq!(text.matches("errors/s, WARN").count(), 1, "{text}");
+        let never = |m: &str| (m.to_owned(), Limits::default());
+        let quiet = BTreeMap::from([never(ERRORS), never(DAMAGED), never(DROPPED)]);
+        assert_eq!(after(90, &p, &quiet).0, ServiceState::Ok);
+    }
+
+    #[test]
     fn trouble_from_before_a_start_goes_on() {
         let bad = Memory {
             level_state: Some(ServiceState::Warning),
@@ -363,9 +457,29 @@ mod tests {
         let mut memory = HashMap::from([("Interface 1".to_owned(), bad)]);
         let mut p = up();
         let none = BTreeMap::new();
-        assert_eq!(judge(Some(&p), "Interface 1", 0, &none, &mut memory, None), None);
+        assert_eq!(
+            judge(
+                Some(&p),
+                "Interface 1",
+                0,
+                &none,
+                &mut memory,
+                None,
+                &mut Hour::default()
+            ),
+            None
+        );
         p.values.insert(USED, 91.0);
-        let then = judge(Some(&p), "Interface 1", 60, &none, &mut memory, None).expect("it says something");
+        let then = judge(
+            Some(&p),
+            "Interface 1",
+            60,
+            &none,
+            &mut memory,
+            None,
+            &mut Hour::default(),
+        )
+        .expect("it says something");
         assert_eq!(then.0, ServiceState::Warning);
         assert!(memory.keys().all(|k| owner(k) == "Interface 1"));
     }

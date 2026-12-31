@@ -33,7 +33,7 @@ function AnyDialog({ host, service, kind, onClose }: ServiceDialogProps) {
   const [def, setDef] = useState<KindDef | undefined>(() => (service ? kindDef(service.kind, service.params) : kind && kindDef(kind)))
   const [name, setName] = useState(service?.name ?? '')
   const [params, setParams] = useState<ParamDraft>(() => (service && def ? paramsToDraft(def, service.params) : {}))
-  // A value of a device can have levels of its own, and a port has three.
+  // A value of a device can have levels of its own, and a port has several.
   const isPort = service?.kind === 'snmp' && service.params.part === 'port'
   const levelsDefs = !service || !['snmp', 'agent', 'media'].includes(service.kind) ? [] : [...SETTINGS, ...MEDIA_LEVELS].filter((s) => (isPort ? s.key.startsWith('levels.port_') : s.key === `levels.${String(service.params.metric)}`))
   const ownLevels = (key: string) => (isPort ? (service.params.levels as Record<string, unknown> | undefined)?.[key.slice('levels.'.length)] : service?.params.levels)

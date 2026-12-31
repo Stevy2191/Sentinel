@@ -13,6 +13,9 @@ use sentinel_profiles::format::Limits;
 use serde::Serialize;
 use serde_json::{Value, json};
 
+use crate::devices::port_check;
+use crate::rules::levels_key;
+
 /// The kind of value an inherited setting takes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ValueKind {
@@ -83,6 +86,19 @@ const CHANGES: [&str; 5] = [
     "levels.ups_load",
     "levels.port_used",
 ];
+
+/// Levels that are never a problem.
+pub fn never() -> Value {
+    json!({"for_minutes": 0})
+}
+
+/// The setting that silences the default of this one when it is set
+/// ([`port_check::OVER_AN_HOUR`]).
+pub fn silenced_by(key: &str) -> Option<String> {
+    let mut all = port_check::OVER_AN_HOUR.iter();
+    all.find(|(h, _)| levels_key(h) == key)
+        .map(|(_, now)| levels_key(now))
+}
 
 /// Most credentials a host tries. Each wrong one costs a wait.
 const MAX_CREDENTIALS: usize = 5;
@@ -204,8 +220,24 @@ pub static INHERITED: &[InheritedDef] = &[
             min: 0,
             max: 1_000_000,
         },
-        // A full port drops some: that it is full says more.
-        default: || json!({"for_minutes": 0}),
+        // A burst drops some, and is over soon. What goes on is below.
+        default: never,
+    },
+    // Over the last hour. A good link has next to none: Ethernet allows about
+    // one damaged packet in ten seconds at the most.
+    InheritedDef {
+        key: "levels.port_damaged",
+        kind: ValueKind::Levels {
+            min: 0,
+            max: 1_000_000,
+        },
+        default: || json!({"high": {"warning": 0.1, "ok": 0.05}, "for_minutes": 0}),
+    },
+    // One in a thousand slows down copies of files, long before a port is full.
+    InheritedDef {
+        key: "levels.port_dropped",
+        kind: ValueKind::Levels { min: 0, max: 100 },
+        default: || json!({"high": {"warning": 0.1, "ok": 0.05}, "for_minutes": 0}),
     },
     InheritedDef {
         key: "ports.watch",

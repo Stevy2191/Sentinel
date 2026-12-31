@@ -14,6 +14,7 @@ use sqlx::PgConnection;
 
 use super::health::Sample;
 use super::port_check;
+use super::port_hour::Hour;
 use super::trend::Past;
 
 /// Something is gone when so many polls in a row did not find it, though
@@ -33,6 +34,8 @@ pub struct Remembered {
     pub missing: HashMap<String, u32>,
     /// What was before, for those that compare with it.
     pub past: HashMap<String, Past>,
+    /// The last hour of the ports.
+    pub hours: HashMap<String, Hour>,
 }
 
 impl Remembered {
@@ -59,6 +62,7 @@ impl Remembered {
             levels: memory.collect(),
             missing: gone.into_iter().map(|g| (g.name, SURE)).collect(),
             past: HashMap::new(),
+            hours: HashMap::new(),
         })
     }
 
@@ -75,6 +79,9 @@ impl Remembered {
         }
         if let Some(p) = self.past.remove(old) {
             self.past.insert(new.to_owned(), p);
+        }
+        if let Some(h) = self.hours.remove(old) {
+            self.hours.insert(new.to_owned(), h);
         }
     }
 }

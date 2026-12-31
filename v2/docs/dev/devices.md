@@ -253,7 +253,7 @@ port in trouble is one problem, whatever is wrong with it. `port_check::judge` s
 | OK, "Shut down on the device" | `ifAdminStatus` is down: someone did that |
 | CRITICAL | Down, or a part of it is missing |
 | WARNING | Some ports of a bundle are down; 3 or more changes in 10 minutes; half duplex; slower than usual |
-| By levels | `levels.port_used` (percent, the busier direction), `levels.port_errors` and `levels.port_discards` (per second) |
+| By levels | `levels.port_used` (percent, the busier direction), `levels.port_errors` and `levels.port_discards` (per second), and over an hour `levels.port_damaged` (per second) and `levels.port_dropped` (percent) |
 
 - **Changes** (`Flaps`) count what two polls see, and `ifLastChange` for what
   happened between them: the same state with another time is there and back. A
@@ -268,6 +268,26 @@ port in trouble is one problem, whatever is wrong with it. `port_check::judge` s
   halfway, or a list of ports that was cut short.
 - `DeviceCheck.levels` is by metric, and so are a port's own levels:
   `"levels": {"port_used": {"high": {"warning": 90}}}`.
+
+**Losing a little all day** (`port_hour`). `Hour` keeps the last hour of each watched port in
+pieces of five minutes; the value is what at least 7 of the 12 complete ones reached, so a burst or
+a nightly backup of up to half an hour is 0. A piece that is not known counts as good.
+
+- `port_damaged`: `ifInErrors` a second, WARN at 0.1. That is one bit in 10^10 on a full
+  gigabit port, the most Ethernet allows. `ifOutErrors` is left out: some switches count
+  drops there too.
+- `port_dropped`: `ifOutDiscards` as a share of all packets out, WARN at 0.1 %. A share, as 100 a
+  second is nothing at 10 Gbit/s and a lot at 100 Mbit/s. Under 0.1 a second is none. Pieces in
+  which the port was as full as its level of `port_used` count as good. `ifInDiscards` is left
+  out: many devices count there what was never meant for them.
+- Catalyst 3650, 3850 and 9000 count **bytes** in `ifOutDiscards` before IOS XE 16.9.3
+  (CSCuw50024); `counts_bytes` tells by `sysDescr`, and they are turned into packets by the average
+  size. With `qos queue-stats-frame-count` on such a version the share comes out too low. The
+  graphs show the counter as it is.
+- **Someone's levels win.** Where `port_errors` or `port_discards` is set (check, host, rule or
+  folder) and the one over an hour is not, that has no levels (`resolve::silenced_by`).
+- After a start the hour of a check that was in trouble is read from the graphs, so its problem
+  stays open.
 
 **Which ports.** After each full read, ports whose role is in the setting
 `ports.watch` (uplinks, network links and WAN unless a rule or folder says
@@ -293,7 +313,7 @@ Rules in `thresholds.port` can have `port_roles`.
 `port_extras::Extras` reads them each time all ports are read (every five
 minutes) and gives values of the port: `port.light_in`, `port.light_out` (dBm),
 `port.optic_temp` (°C), each with `_low` and `_high` when the optic names its
-limits, `port.poe` (a word) and `port.poe_power` (W). An error there never costs
+limits, `port.light_in_needs` when it does not (see below), `port.poe` (a word) and `port.poe_power` (W). An error there never costs
 the ports their values. What a device can tell is looked for every 30 minutes and
 when its ports change.
 
@@ -322,6 +342,13 @@ so rather every 15), and the same command in the simulated device. Not built.
 Which port a sensor belongs to: its name has the whole name of the port in it, or
 it is inside a part that `entAliasMappingIdentifier` ties to the port. A sensor
 that does not say "receive" or "transmit" is left out.
+
+**No limit for received light.** A Catalyst 9300 gives none for some optics that the same model
+has in another switch. Then the kind counts (`KINDS`): found in the model, description or name of the
+part, with the least average light from Cisco's data sheets. It is kept as `port.light_in_needs`,
+never as `_low`, so that pages and problems say that it is the kind's and not the device's. Two
+kinds in one port, several lanes, or an unknown name: no limit. FASTPATH does not name the
+kind.
 
 **Better nothing than the wrong port.** FASTPATH does not say that its fiber
 port numbers are those of `ifIndex`. They are used when every one is a physical

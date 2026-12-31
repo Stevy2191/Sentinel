@@ -9,6 +9,8 @@ it('compares an optic with its own limits', () => {
     { name: 'Temperature', value: '41.5 °C', range: 'Fine up to 75 °C', beyond: false },
   ])
   expect(opticOf({ values: { 'port.light_in': -40 } })[0]?.value).toBe('None')
+  // The device names no limit.
+  expect(opticOf({ values: { 'port.light_in': -18.7, 'port.light_in_needs': -14.4 } })[0]).toMatchObject({ range: 'Its type needs -14.4 dBm or more', beyond: true })
   expect(opticOf({ values: { 'port.in': 5 } })).toEqual([])
 })
 

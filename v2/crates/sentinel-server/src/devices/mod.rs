@@ -18,6 +18,7 @@ pub mod neighbors;
 mod parts;
 pub mod port_check;
 pub mod port_extras;
+pub mod port_hour;
 pub mod port_poll;
 pub mod ports;
 pub mod printer;
@@ -36,7 +37,7 @@ pub mod values;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use sentinel_profiles::format::{Limits, State};
@@ -49,7 +50,7 @@ use sentinel_store::snmp_devices::Uptime;
 use sentinel_store::{Store, StoreError, credentials as saved, device_offers, interfaces, snmp_devices};
 use serde_json::{Value, json};
 
-use crate::folders::resolve::InheritedDef;
+use crate::folders::resolve::{self, InheritedDef};
 use crate::ingest::{CheckResult, Measured, Verdict};
 use crate::probes::ParamErrors;
 use crate::rules::{self, Check, Evaluator};
@@ -59,6 +60,7 @@ use crate::services::{ServiceInput, ServiceKind, Services};
 use health::{Health, Sample};
 use port_check::{METRICS, PortNow};
 use port_extras::Extras;
+use port_hour::Hour;
 use port_poll::{Asked, Polled, Ports};
 use remember::{Offered, Remembered, SURE};
 use trend::{Graph, Past};
@@ -187,9 +189,13 @@ pub fn metrics(params: &Value) -> Vec<&str> {
 
 /// The levels that a check has of its own for a metric.
 pub fn own<'a>(params: &'a Value, metric: &str) -> Option<&'a Value> {
+    static NEVER: LazyLock<Value> = LazyLock::new(resolve::never);
     let levels = params.get("levels")?;
     if part(params) == PORT {
-        levels.get(metric)
+        levels.get(metric).or_else(|| {
+            let (_, now) = port_check::OVER_AN_HOUR.iter().find(|(h, _)| *h == metric)?;
+            levels.get(now).map(|_| &*NEVER)
+        })
     } else {
         Some(levels)
     }
@@ -463,6 +469,7 @@ impl Shared {
         self.recall(spec.host_id, at).await;
         self.usual(spec.host_id, &device, &samples).await;
         self.before(spec.host_id, &device, &samples, &ports, at).await;
+        self.hours(spec.host_id, &device, &ports, at).await;
         let mut findings = {
             let mut checks = lock(&self.checks);
             let mem = checks.entry(spec.host_id).or_default();
@@ -470,6 +477,7 @@ impl Shared {
             mem.levels.retain(|key, _| there(port_check::owner(key)));
             mem.missing.retain(|name, _| there(name));
             mem.past.retain(|name, _| there(name));
+            mem.hours.retain(|name, _| there(name));
             let read = Read {
                 samples: &samples,
                 ports: &ports,
@@ -631,6 +639,50 @@ impl Shared {
             due.into_iter()
                 .map(|(name, _, _, past, _)| (name.to_owned(), past)),
         );
+    }
+
+    /// After a start: the last hour of the ports that were in trouble, so that
+    /// a link that loses packets all day is no new problem each time.
+    async fn hours(
+        &self,
+        host: i64,
+        device: &DeviceSpec,
+        ports: &Result<HashMap<i64, Option<PortNow>>, Why>,
+        at: i64,
+    ) {
+        let Ok(ports) = ports else { return };
+        let mut due: Vec<(&str, i64, &PortNow)> = Vec::new();
+        {
+            let checks = lock(&self.checks);
+            let Some(mem) = checks.get(&host) else { return };
+            for c in &device.checks {
+                let now = port_id(&c.params).and_then(|id| Some((id, ports.get(&id)?.as_ref()?)));
+                // Until it was looked at once, this has the name of the check.
+                if let Some((id, now)) = now
+                    && mem.levels.contains_key(&c.name)
+                    && !mem.hours.contains_key(&c.name)
+                {
+                    due.push((&c.name, id, now));
+                }
+            }
+        }
+        if due.is_empty() {
+            return;
+        }
+        let read = async {
+            let mut conn = self.store.pool().acquire().await?;
+            let mut out = Vec::new();
+            for (name, id, now) in due {
+                let speed = now.seen.speed_bps;
+                let hour = Hour::read(&mut conn, host, id, speed, now.counts_bytes, at).await?;
+                out.push((name.to_owned(), hour));
+            }
+            Ok::<_, StoreError>(out)
+        };
+        match read.await {
+            Ok(all) => lock(&self.checks).entry(host).or_default().hours.extend(all),
+            Err(e) => tracing::warn!(error = %e, host_id = host, "reading the last hour of ports failed"),
+        }
     }
 
     /// Before the first poll after a start: a check that was in trouble is
@@ -1143,6 +1195,7 @@ fn judge(
         levels,
         missing,
         past,
+        hours,
     } = mem;
     let samples = read.samples;
     let (answers, others): (Vec<_>, Vec<_>) = device.checks.iter().partition(|c| part(&c.params) == ANSWERS);
@@ -1196,7 +1249,9 @@ fn judge(
                     }
                     let now = now.and_then(Option::as_ref);
                     there = Some(now.is_some() || port_id(&c.params).is_none());
-                    match port_check::judge(now, &c.name, at, &c.levels, levels, past.get_mut(&c.name)) {
+                    let hour = hours.entry(c.name.clone()).or_default();
+                    match port_check::judge(now, &c.name, at, &c.levels, levels, past.get_mut(&c.name), hour)
+                    {
                         Some(said) => said,
                         None => continue,
                     }
