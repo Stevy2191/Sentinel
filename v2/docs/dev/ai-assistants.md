@@ -108,7 +108,11 @@ kept, so the assistant hears about mistakes and not the person:
   it.
 - A `PUT` replaces everything. Fields that the assistant did not mention are
   filled in from what is there now. What cannot be is shown to the person as
-  "May be emptied".
+  "May be emptied". When the step runs, they are filled in again, because an
+  earlier step of the plan may have changed them.
+- Which host is behind which (`PUT /hosts/{id}/relatives`): `links.rs` follows
+  the links through the plan, and the page lists each one that a step takes
+  away. A step that would take away another one when it runs stops.
 - What a host reports (`/devices/offers`, `/hosts/{id}/offers`) has to be there:
   the API skips what is not, and the person would say yes to nothing.
 - What the person reads (what a step does, the names, before and after) comes

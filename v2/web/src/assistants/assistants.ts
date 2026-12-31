@@ -43,6 +43,8 @@ export interface ProposalStep {
   fields: ProposalField[]
   /** What the request could not keep. */
   left_out: ProposalField[]
+  /** Links between hosts, such as `ups-01 behind core-sw-01`. */
+  takes_away: string[]
 }
 
 export interface StepOutcome {
@@ -91,7 +93,7 @@ export const MAY = [
   { value: 'propose', label: 'Look, test and propose' },
 ]
 
-export const useAssistants = () => useQuery({ queryKey: [...KEY, 'state'], queryFn: ({ signal }) => api<Assistants>('GET', '/assistants', undefined, signal), ...often })
+export const useAssistants = (every = often.refetchInterval) => useQuery({ queryKey: [...KEY, 'state'], queryFn: ({ signal }) => api<Assistants>('GET', '/assistants', undefined, signal), refetchInterval: every })
 export const useProposals = () => useQuery({ queryKey: [...KEY, 'proposals'], queryFn: ({ signal }) => api<Proposal[]>('GET', '/assistants/proposals?waiting=true', undefined, signal), ...often })
 export const useActivity = () => useQuery({ queryKey: [...KEY, 'activity'], queryFn: ({ signal }) => api<Activity[]>('GET', '/assistants/activity', undefined, signal), ...often })
 

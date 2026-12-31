@@ -79,7 +79,7 @@ function Step({ step: s, n }: { step: ProposalStep; n: number }) {
         <span className="text-muted">{n}.</span> {s.does.replace(/\.$/, '')}
         {s.about.length > 0 && <>: {s.about.map((a) => `${a.kind} ${a.name}`).join(', ')}</>}
       </p>
-      {(lines.length > 0 || s.left_out.length > 0) && (
+      {(lines.length > 0 || s.left_out.length > 0 || s.takes_away.length > 0) && (
         <dl className="mt-2 grid grid-cols-[minmax(6rem,max-content)_minmax(0,1fr)] gap-x-4 gap-y-1 pl-5">
           {lines.map((f, i) => (
             <div key={i} className="contents">
@@ -102,6 +102,22 @@ function Step({ step: s, n }: { step: ProposalStep; n: number }) {
               </dd>
             </div>
           ))}
+          {s.takes_away.length > 0 && (
+            <div className="contents">
+              <dt>
+                <Chip kind="warn">Takes away</Chip>
+              </dt>
+              <dd>
+                <ul>
+                  {s.takes_away.map((l) => (
+                    <li key={l} className="[overflow-wrap:anywhere]">
+                      {l}
+                    </li>
+                  ))}
+                </ul>
+              </dd>
+            </div>
+          )}
         </dl>
       )}
     </li>

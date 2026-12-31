@@ -140,12 +140,14 @@ type it.
 
 ## Saying yes or no
 
-What an assistant wants to change is under **Waiting for your yes**:
+What an assistant wants to change is under **Waiting for your yes**. While
+something waits, **Integrations** in the menu shows how many:
 
 - its number, such as *Plan 12*, which the assistant knows it by too,
 - its title and reason, in the assistant's words, and
 - each step in **Sentinel's** words: what it does, to what, and what each
-  field is now and will be. Decide by these.
+  field is now and will be. Decide by these. **Takes away** lists the
+  hosts that will no longer be behind another one.
 
 **Yes, do it** runs the steps in order. The audit log has them as yours, since you
 said yes, and says which assistant asked. It stops at the first one

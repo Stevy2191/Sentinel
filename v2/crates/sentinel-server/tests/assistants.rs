@@ -886,6 +886,92 @@ async fn a_long_text_is_searched() -> Result<()> {
 }
 
 #[tokio::test]
+async fn a_plan_keeps_what_its_earlier_steps_did() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let (_, mut noc, sw) = ready(&db).await?;
+    let mut claude = assistant(&mut noc, true).await?;
+    let mut ids = Vec::new();
+    for name in ["fw-01", "ups-01", "ap-01"] {
+        ids.push(
+            noc.id(
+                "POST",
+                "/api/v2/hosts",
+                json!({"name": name, "address": "10.20.0.9", "folder_id": 1}),
+            )
+            .await?,
+        );
+    }
+    let (fw, ups, ap) = (ids[0], ids[1], ids[2]);
+    let links = format!("/hosts/{sw}/relatives");
+    let host = format!("/hosts/{sw}");
+    let decide = |p: &Value| format!("/api/v2/assistants/proposals/{}/approve", p["proposal"]);
+    let of = |v: &Value, side: &str| -> Vec<i64> {
+        let mut ids: Vec<i64> = v[side]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|h| h["id"].as_i64())
+            .collect();
+        ids.sort_unstable();
+        ids
+    };
+
+    // The second and the fourth step name one field each. What the ones
+    // before them did stays.
+    let plan = json!({"title": "a", "why": "b", "steps": [
+        {"method": "PUT", "path": links, "body": {"children": [ups, ap]}},
+        {"method": "PUT", "path": links, "body": {"parents": [fw]}},
+        {"method": "PUT", "path": host, "body": {"notes": "Rack 2"}},
+        {"method": "PUT", "path": host, "body": {"name": "core-sw-02"}},
+    ]});
+    let p = claude.good("propose_changes", plan).await?;
+    assert_eq!(p.get("look_again"), None, "{p}");
+    let r = noc.send("POST", &decide(&p), None).await?;
+    assert_eq!(r.body["state"], "done", "{}", r.body);
+    let r = noc.send("GET", &format!("/api/v2{links}"), None).await?;
+    assert_eq!(
+        (of(&r.body, "parents"), of(&r.body, "children")),
+        (vec![fw], vec![ups, ap])
+    );
+    let r = noc.send("GET", &format!("/api/v2{host}"), None).await?;
+    assert_eq!(
+        (&r.body["name"], &r.body["notes"]),
+        (&json!("core-sw-02"), &json!("Rack 2"))
+    );
+
+    // Each link that goes is shown, those of earlier steps too.
+    let plan = json!({"title": "a", "why": "b", "steps": [
+        {"method": "PUT", "path": format!("/hosts/{ap}/relatives"), "body": {"parents": [sw, fw]}},
+        {"method": "PUT", "path": format!("/hosts/{fw}/relatives"), "body": {"children": [sw]}},
+        {"method": "PUT", "path": links, "body": {"children": [ap]}},
+    ]});
+    let p = claude.good("propose_changes", plan).await?;
+    let again = p["look_again"].to_string();
+    assert!(
+        again.contains("step 2: this takes away ap-01 behind fw-01"),
+        "{p}"
+    );
+    let r = noc
+        .send("GET", "/api/v2/assistants/proposals?waiting=true", None)
+        .await?;
+    let steps = &r.body[0]["steps"];
+    assert_eq!(steps[0]["takes_away"], json!([]));
+    assert_eq!(steps[1]["takes_away"], json!(["ap-01 behind fw-01"]));
+    assert_eq!(steps[2]["takes_away"], json!(["ups-01 behind core-sw-02"]));
+    assert_eq!(steps[2]["fields"][0]["before"], json!(["ap-01", "ups-01"]));
+    let r = noc.send("POST", &decide(&p), None).await?;
+    assert_eq!(r.body["state"], "done", "{}", r.body);
+    let r = noc.send("GET", &format!("/api/v2{links}"), None).await?;
+    assert_eq!(
+        (of(&r.body, "parents"), of(&r.body, "children")),
+        (vec![fw], vec![ap])
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn an_assistant_takes_back_only_its_own_plan() -> Result<()> {
     let Some(db) = TestDb::migrated().await? else {
         return Ok(());

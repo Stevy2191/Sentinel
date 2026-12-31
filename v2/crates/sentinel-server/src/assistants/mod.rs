@@ -23,6 +23,7 @@ pub mod catalog;
 pub(crate) mod dispatch;
 pub mod everyday;
 pub mod help;
+pub mod links;
 pub mod proposals;
 pub mod sign_in;
 pub mod spec;
