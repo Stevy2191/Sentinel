@@ -53,6 +53,21 @@ has talked to lately. It too stays within the ranges.
 Each device in the inbox shows its address, its name, what it says it is, and
 what Sentinel will monitor.
 
+The devices are listed under the scan that saw them last. To get through a long
+list:
+
+- Choose a **Scan**, a **Folder** or a **Type** above the list, or type a part of
+  an address, a name or a maker. **Select all** then takes only what is shown.
+- Click a heading to sort by it, and again to turn the order around.
+- **Group by** puts the devices under their folder or type instead.
+- In **Scans**, the **Inbox** column says how many devices of each scan still
+  wait. Click the number to see only those.
+
+A device that is a host already is not in the inbox. **Last run** in **Scans**
+says how many of those the scan saw, as "known".
+
+With the devices you want:
+
 - Check one or more and choose **Add hosts**. Each gets the checks that are
   shown.
 - **Review** opens one device. You can change its name, type, folder and

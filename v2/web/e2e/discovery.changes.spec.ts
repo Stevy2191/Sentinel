@@ -3,8 +3,26 @@ import { expect, test } from './test'
 test('what a scan found is reviewed, added or ignored', async ({ page }) => {
   await page.goto('/config/discovery')
   const found = page.getByRole('table', { name: 'Found devices' })
-  await expect(found.locator('tbody tr')).toHaveCount(4)
+  await expect(found.locator('tr[data-row]')).toHaveCount(4)
   await expect(found.getByRole('row').filter({ hasText: '10.20.40.14' })).toContainText('Cisco C9200L-24P · IOS XE 17.9Annex8 checks')
+
+  // By scan at first, and by what people choose. The address keeps it.
+  await expect(found).toContainText('Nightly: all offices10.20.0.0/174')
+  const addresses = found.locator('tr[data-row] td:nth-child(2)')
+  await expect(addresses).toHaveText(['10.20.0.33', '10.20.10.57', '10.20.10.88', '10.20.40.14'])
+  await found.getByRole('button', { name: 'Address' }).click()
+  await expect(addresses.first()).toHaveText('10.20.40.14')
+  await page.getByLabel('Folder', { exact: true }).selectOption('Folder: Annex (1)')
+  await expect(addresses).toHaveText(['10.20.40.14'])
+  await page.reload()
+  await expect(addresses).toHaveText(['10.20.40.14'])
+  await page.getByPlaceholder('Address, name or maker').fill('no such thing')
+  await page.getByRole('button', { name: 'Show all devices' }).click()
+  await expect(addresses).toHaveCount(4)
+  await page.getByRole('tab', { name: 'Scans' }).click()
+  await page.getByRole('link', { name: '4 devices' }).click()
+  await expect(page.getByLabel('Scan', { exact: true })).toHaveValue(/^\d+$/)
+  await expect(addresses).toHaveCount(4)
 
   // One, with another name and fewer checks.
   await found.getByRole('button', { name: 'Review annex-acc-04' }).click()
@@ -14,7 +32,7 @@ test('what a scan found is reviewed, added or ignored', async ({ page }) => {
   await one.getByLabel('Fan').uncheck()
   await one.getByRole('button', { name: 'Add host' }).click()
   await expect(page.getByText('1 host was added')).toBeVisible()
-  await expect(found.locator('tbody tr')).toHaveCount(3)
+  await expect(found.locator('tr[data-row]')).toHaveCount(3)
 
   // Nobody wants the camera, and then someone does.
   await found.getByRole('checkbox', { name: 'Select 10.20.10.88' }).check()
@@ -22,17 +40,17 @@ test('what a scan found is reviewed, added or ignored', async ({ page }) => {
   const why = page.getByRole('dialog', { name: 'Ignore 1 device' })
   await why.getByLabel('Why (optional)').fill('Not ours')
   await why.getByRole('button', { name: 'Ignore' }).click()
-  await expect(found.locator('tbody tr')).toHaveCount(2)
+  await expect(found.locator('tr[data-row]')).toHaveCount(2)
   await page.getByRole('tab', { name: 'Ignored' }).click()
   const ignored = page.getByRole('table', { name: 'Ignored devices' })
   await expect(ignored.getByRole('row').filter({ hasText: '10.20.10.88' })).toContainText('Not ours')
   await ignored.getByRole('checkbox', { name: 'Select 10.20.10.88' }).check()
   await page.getByRole('button', { name: 'Do not ignore' }).click()
-  await expect(ignored.locator('tbody tr')).toHaveCount(1)
+  await expect(ignored.locator('tr[data-row]')).toHaveCount(1)
 
   // Off the list, all at once, and nothing of it is ignored.
   await page.getByRole('tab', { name: 'Inbox' }).click()
-  await expect(found.locator('tbody tr')).toHaveCount(3)
+  await expect(found.locator('tr[data-row]')).toHaveCount(3)
   await found.getByRole('checkbox', { name: 'Select 10.20.10.88' }).check()
   await page.getByRole('button', { name: 'Unselect all' }).click()
   await expect(found.getByRole('checkbox', { name: 'Select 10.20.10.88' })).not.toBeChecked()
@@ -42,7 +60,7 @@ test('what a scan found is reviewed, added or ignored', async ({ page }) => {
   await expect(page.getByText('3 devices were removed.')).toBeVisible()
   await expect(page.getByText('Nothing new')).toBeVisible()
   await page.getByRole('tab', { name: 'Ignored' }).click()
-  await expect(ignored.locator('tbody tr')).toHaveCount(1)
+  await expect(ignored.locator('tr[data-row]')).toHaveCount(1)
 })
 
 test('a scan is set up, started and stopped', async ({ page }) => {

@@ -10,6 +10,8 @@ export interface DataColumn<T> {
   render: (row: T) => ReactNode
   /** The server can sort by it; the key is what it calls the column. */
   sortable?: boolean
+  /** What `useSifted` sorts by, for a list that is all in the page. */
+  value?: (row: T) => string | number | null | undefined
   /** Always shown. */
   fixed?: boolean
   /** Its link is what Enter opens; else the row's first link. */
@@ -27,6 +29,8 @@ export interface DataColumn<T> {
 export interface RowGroup {
   key: number | string
   name: ReactNode
+  /** Beside the name, in gray. */
+  about?: ReactNode
   /** Rows in it, on all pages. */
   total: number | null
 }
@@ -192,7 +196,7 @@ function Rows<T>({ columns, rows, rowKey, label, sort, onSort, groupOf, selectio
                 aria-sort={active ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined}
                 className={cx('whitespace-nowrap border-b border-line px-3 xl:px-4 text-left font-medium text-muted', compact ? 'py-2' : 'py-2.5', c.className)}
               >
-                {c.sortable ? (
+                {c.sortable || c.value ? (
                   <button type="button" onClick={() => onSort(c.key)} className="inline-flex group items-center gap-1 hover:text-fg">
                     {c.header}
                     <span aria-hidden className={active ? 'text-fg' : 'opacity-0 group-hover:opacity-50'}>
@@ -265,6 +269,7 @@ function GroupRow({ group, above, span }: { group: RowGroup; above: RowGroup | u
     <tr className="border-b border-line/60 bg-raised/30">
       <th scope="colgroup" colSpan={span} className="px-4 py-2 text-left font-semibold">
         {group.name}
+        {group.about && <span className="ml-3 font-normal text-muted">{group.about}</span>}
         {group.total !== null && <span className="ml-3 font-normal tabular-nums text-muted">{group.total.toLocaleString('en-US')}</span>}
       </th>
     </tr>
@@ -288,6 +293,7 @@ function Cards<T>({ columns, rows, rowKey, label, groupOf, selection }: DataTabl
             {group && (i === 0 || groupOf?.(rows[i - 1]!).key !== group.key) && (
               <p className={cx('mb-2 px-1 font-semibold', i > 0 && 'pt-3')}>
                 {group.name}
+                {group.about && <span className="ml-2 font-normal text-muted">{group.about}</span>}
                 {group.total !== null && <span className="ml-2 font-normal tabular-nums text-muted">{group.total.toLocaleString('en-US')}</span>}
               </p>
             )}
@@ -366,7 +372,7 @@ function Tick({ selection, row }: { selection: Selection; row: number }) {
 /** Among the filters on a phone; a wide list is sorted by its headings. */
 export function ListSort<T>({ columns, sort, onSort }: { columns: DataColumn<T>[]; sort: SortState | null; onSort: (sort: SortState | null) => void }) {
   if (!useNarrow()) return null
-  return <PhoneSort columns={columns.filter((c) => c.sortable)} sort={sort} onSort={onSort} usual />
+  return <PhoneSort columns={columns.filter((c) => c.sortable || c.value)} sort={sort} onSort={onSort} usual />
 }
 
 /** Picks which columns show. */

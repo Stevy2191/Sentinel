@@ -114,6 +114,10 @@ good for the second step. An unfinished setup (`GET /setup` says
   back (a tab, filters) belongs in the address, with `replace: true`.
   `src/app/scroll-memory.ts` brings back how far the page and the lists in it
   were scrolled.
+- A list that is all in the page is sorted, searched, filtered and grouped with
+  `list/use-sifted.ts` and `list/SiftBar.tsx`: give each column a `value`, and name
+  the facets. The inbox of Discovery is the example. A list that the server pages
+  (Hosts) asks the server instead.
 - On a phone (under 768 px, `useNarrow`, Tailwind's `md:`) only the page
   scrolls, never a box in it. So write a list's height limit as
   `md:max-h-…` and a page's as `md:h-full`, or use `ScrollBox`, which ends a
