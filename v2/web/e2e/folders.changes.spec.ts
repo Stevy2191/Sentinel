@@ -64,6 +64,39 @@ test('a folder is added, given settings and tags, moved and deleted', async ({ p
   await expect(settings.getByRole('row', { name: /^Tags/ })).not.toContainText('Environment')
 })
 
+test('a site is deleted with its folders, once nothing is in the way', async ({ page }) => {
+  const make = async (path: string, data: object) => {
+    const res = await page.request.post(`/api/v2${path}`, { data })
+    expect(res.ok(), await res.text()).toBe(true)
+    return ((await res.json()) as { id: number }).id
+  }
+  const site = await make('/folders', { parent_id: 1, name: 'Old depot', site: {} })
+  const servers = await make('/folders', { parent_id: site, name: 'Servers' })
+  await make('/folders', { parent_id: servers, name: 'Backup' })
+  const host = await make('/hosts', { folder_id: servers, name: 'old-depot-01', address: '10.20.90.5' })
+
+  await page.goto(`/config/folders?folder=${site}`)
+  const dialog = page.getByRole('dialog')
+  const open = page.getByRole('button', { name: 'Delete', exact: true })
+  await open.click()
+  await expect(dialog.getByRole('heading')).toHaveText('Old depot cannot be deleted yet')
+  await expect(dialog.getByRole('listitem')).toContainText('1 host is inside')
+  await expect(dialog.getByRole('link', { name: 'See hosts' })).toHaveAttribute('href', `/hosts?folder_id=${site}`)
+  await expect(dialog.getByRole('button', { name: /^Delete/ })).toHaveCount(0)
+  await dialog.getByRole('button', { name: 'Close' }).click()
+
+  expect((await page.request.delete(`/api/v2/hosts/${host}`)).ok()).toBe(true)
+  await open.click()
+  await expect(dialog.getByRole('list', { name: 'Folders inside' }).getByRole('listitem')).toHaveText(['Servers', 'Servers / Backup'])
+  // A folder that came meanwhile is not deleted unseen.
+  await make('/folders', { parent_id: site, name: 'Cameras' })
+  await dialog.getByRole('button', { name: 'Delete site and 2 folders' }).click()
+  await expect(dialog.getByRole('alert')).toContainText('Another folder is inside it now')
+  await dialog.getByRole('button', { name: 'Delete site and 3 folders' }).click()
+  await expect(page.getByRole('heading', { name: 'All hosts' })).toBeVisible()
+  await expect(page.getByRole('navigation', { name: 'Folders' }).getByRole('link', { name: /^Old depot/ })).toBeHidden()
+})
+
 test('the address of a site is searched, and fills in the position', async ({ page }) => {
   // No test asks OpenStreetMap: the answer is made up here.
   const asked: string[] = []

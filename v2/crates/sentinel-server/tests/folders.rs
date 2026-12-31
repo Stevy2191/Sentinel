@@ -562,3 +562,101 @@ async fn the_position_of_an_address_is_found() -> Result<()> {
     assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
     Ok(())
 }
+
+#[tokio::test]
+async fn a_site_is_deleted_with_its_folders_unless_something_uses_one() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let pool = db.store.pool().clone();
+    let site = c.create(1, json!({"name": "Depot", "site": {}})).await?;
+    let servers = c.create(site, json!({"name": "Servers"})).await?;
+    let backup = c.create(servers, json!({"name": "Backup"})).await?;
+    let cameras = c.create(site, json!({"name": "Cameras"})).await?;
+    // Its name starts the same, and it is not inside.
+    let other = c.create(1, json!({"name": "Depot 2"})).await?;
+    let what = format!("/api/v2/folders/{site}/deletion");
+    let all = format!("/api/v2/folders/{site}?with={servers},{backup},{cameras}");
+
+    // Everything that uses any of them is said at once, and stops it.
+    for sql in [
+        format!("INSERT INTO hosts (folder_id, name, check_mode) VALUES ({backup}, 'nas-01', 'none')"),
+        format!("INSERT INTO user_scopes (user_id, folder_id) SELECT id, {cameras} FROM users"),
+        "INSERT INTO host_groups (name) VALUES ('Cameras')".to_owned(),
+        format!(
+            "INSERT INTO host_group_conditions (group_id, kind, folder_id) SELECT id, 'folder', {cameras} FROM host_groups WHERE name = 'Cameras'"
+        ),
+        format!(
+            "INSERT INTO redundancy_groups (folder_id, name, all_down) VALUES ({site}, 'Internet', 'high')"
+        ),
+    ] {
+        sqlx::query(sqlx::AssertSqlSafe(sql)).execute(&pool).await?;
+    }
+    let plan = sentinel_server::folders::Folders::new(db.store.clone())
+        .deletion(&sentinel_server::access::Scope::All, site)
+        .await?;
+    let found: Vec<_> = plan.in_the_way.iter().map(|w| w.text.as_str()).collect();
+    assert_eq!(
+        found,
+        [
+            "1 host is inside. Move or delete it first.",
+            "The redundancy group \"Internet\" belongs to Depot.",
+            "Someone's access is limited to Depot / Cameras.",
+            "The host group \"Cameras\" uses Depot / Cameras.",
+        ]
+    );
+    sqlx::query("DELETE FROM user_scopes").execute(&pool).await?;
+    for (sql, text) in [
+        ("DELETE FROM hosts", "1 host is inside"),
+        ("DELETE FROM redundancy_groups", "redundancy group"),
+        ("DELETE FROM host_groups WHERE name = 'Cameras'", "host group"),
+    ] {
+        let r = c.send("DELETE", &all, None).await?;
+        assert_eq!(r.status, StatusCode::CONFLICT);
+        assert!(r.body.to_string().contains(text), "{text}: {}", r.body);
+        sqlx::query(sql).execute(&pool).await?;
+    }
+
+    // What goes along is listed; folders that were not confirmed stay.
+    sqlx::query("INSERT INTO circuits (folder_id, name) VALUES ($1, 'Fiber')")
+        .bind(site)
+        .execute(&pool)
+        .await?;
+    let r = c.send("GET", &what, None).await?;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(r.body["in_the_way"], json!([]));
+    assert_eq!(r.body["circuits"], json!(["Fiber"]));
+    assert_eq!(
+        r.body["folders"],
+        json!([
+            {"id": cameras, "path": ["Cameras"]},
+            {"id": servers, "path": ["Servers"]},
+            {"id": backup, "path": ["Servers", "Backup"]},
+        ])
+    );
+    for (query, status) in [
+        (String::new(), StatusCode::CONFLICT),
+        (format!("?with={servers},{cameras}"), StatusCode::CONFLICT),
+        ("?with=all".to_owned(), StatusCode::UNPROCESSABLE_ENTITY),
+    ] {
+        let r = c
+            .send("DELETE", &format!("/api/v2/folders/{site}{query}"), None)
+            .await?;
+        assert_eq!(r.status, status, "{query}: {}", r.body);
+    }
+
+    let r = c.send("DELETE", &all, None).await?;
+    assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.body);
+    let left: Vec<i64> = sqlx::query_scalar("SELECT id FROM folders ORDER BY id")
+        .fetch_all(&pool)
+        .await?;
+    assert_eq!(left, [1, other]);
+    let logged: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM config_changes WHERE object_type = 'folder' AND action = 'delete'",
+    )
+    .fetch_one(&pool)
+    .await?;
+    assert_eq!(logged, 4, "one entry for each folder");
+    Ok(())
+}

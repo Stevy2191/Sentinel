@@ -277,17 +277,6 @@ pub async fn count_by_folder(conn: &mut PgConnection) -> Result<Vec<(i64, i64)>,
     .collect())
 }
 
-/// Whether any host lives in this folder.
-pub async fn folder_has_hosts(conn: &mut PgConnection, folder_id: i64) -> Result<bool, StoreError> {
-    let found = sqlx::query_scalar!(
-        r#"SELECT EXISTS (SELECT 1 FROM hosts WHERE folder_id = $1) AS "found!""#,
-        folder_id
-    )
-    .fetch_one(&mut *conn)
-    .await?;
-    Ok(found)
-}
-
 /// Settings overridden on a host: (key, value), by key.
 pub async fn settings(conn: &mut PgConnection, id: i64) -> Result<Vec<(String, Value)>, StoreError> {
     let rows = sqlx::query!(

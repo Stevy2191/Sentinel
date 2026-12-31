@@ -20,8 +20,15 @@ Schema: `migrations/0008_folders.sql`. Tests:
   inside a site**: refused on create, on flagging (an ancestor or
   descendant is a site) and on move. Scopes (B6) are usually sites, and
   each folder has at most one site above it (`FolderView.site_id`).
-- Only empty folders (no folders, no hosts) are deleted; `hosts.folder_id`
-  is `ON DELETE RESTRICT` as well.
+- A folder is deleted together with the folders inside it (`folders/deletion.rs`).
+  `GET /folders/{id}/deletion` says what goes along and what is in the way;
+  `DELETE /folders/{id}?with=3,4` names every folder inside that was confirmed. One that is
+  not named (added meanwhile) refuses it, and without `with` only a folder without folders
+  goes. All or nothing, one audit entry per folder, from the bottom up.
+- In the way: hosts, scopes (users, groups, open invitations), host groups, rules, alert
+  actions, credentials and redundancy groups, in any of the folders. They are never changed
+  or deleted for the caller; most are `ON DELETE RESTRICT` as well. A new table that points
+  at a folder belongs either there or in `folders::along` (what goes along).
 - Every tree change (create, update, move, delete) takes
   `folders::lock_tree` (a transaction advisory lock) first, so two moves at
   once cannot make a cycle. Cycle check: the new parent's chain to the root
@@ -55,6 +62,7 @@ when a global settings page exists (E-tasks) read it there.
 | `GET /folders` | every folder with `path`, `site_id` and `hosts` (in it and below it), as `FolderListing` (flat; the UI builds the tree) |
 | `POST /folders` | `{parent_id, name, notes, site?}`; `site` present makes a site |
 | `GET`, `PUT`, `DELETE /folders/{id}` | `PUT` replaces name, notes and site details |
+| `GET /folders/{id}/deletion` | what deleting it takes along, and what is in the way |
 | `POST /folders/{id}/move` | `{parent_id}` |
 | `GET /folders/{id}/settings` | every inherited setting: value, source, `set_here` |
 | `PUT`, `DELETE /folders/{id}/settings/{key}` | `{value}`; delete makes it inherit again |
@@ -86,7 +94,7 @@ most 5 places. Code: `maps/search.rs`, `api/address_search.rs`; the field is `fo
 
 `web/src/pages/Folders.tsx` with its parts in `web/src/folders/`:
 `tree.ts` (tree, chain, where a folder may move, tags from the chain; unit
-tested), `FolderTree`, `FolderCard`, `FolderDialogs`. The picked folder is
+tested), `FolderTree`, `FolderCard`, `FolderDialogs`, `DeleteFolderDialog`. The picked folder is
 in the address (`?folder=2`). Someone limited to some sites sees those at
 the top of the tree. Tags are read per folder of the chain and combined in
 the browser. `inventory/SettingDialog` sets one setting on a host or a

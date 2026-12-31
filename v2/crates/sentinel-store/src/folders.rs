@@ -1,5 +1,5 @@
 //! Folders, sites and settings set on folders (migration 0008). Tree
-//! rules (no cycles, no site inside a site, only empty folders deleted)
+//! rules (no cycles, no site inside a site, what a deleted folder takes along)
 //! are checked by the server crate while holding [`lock_tree`]. Developer
 //! notes: `v2/docs/dev/folders.md`.
 
@@ -143,17 +143,6 @@ pub async fn subtree_has_site(conn: &mut PgConnection, id: i64) -> Result<bool, 
     Ok(found)
 }
 
-/// Whether `id` has child folders.
-pub async fn has_children(conn: &mut PgConnection, id: i64) -> Result<bool, StoreError> {
-    let found = sqlx::query_scalar!(
-        r#"SELECT EXISTS (SELECT 1 FROM folders WHERE parent_id = $1) AS "found!""#,
-        id
-    )
-    .fetch_one(&mut *conn)
-    .await?;
-    Ok(found)
-}
-
 /// Creates a folder. A name taken among the siblings fails with a unique
 /// violation on [`SIBLING_NAME_TAKEN`].
 pub async fn insert(
@@ -217,6 +206,40 @@ pub async fn delete(conn: &mut PgConnection, id: i64) -> Result<bool, StoreError
         .execute(&mut *conn)
         .await?;
     Ok(done.rows_affected() == 1)
+}
+
+/// What is deleted, or loses its folder, along with some folders: names.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Along {
+    /// Circuits, which are deleted.
+    pub circuits: Vec<String>,
+    /// Install tokens of the agent that still work, which are deleted.
+    pub install_tokens: Vec<String>,
+    /// Scans and rules of Discovery that put devices there.
+    pub discovery: Vec<String>,
+}
+
+/// What goes along with these folders.
+pub async fn along(conn: &mut PgConnection, ids: &[i64]) -> Result<Along, StoreError> {
+    let r = sqlx::query!(
+        r#"SELECT
+             ARRAY(SELECT name FROM circuits WHERE folder_id = ANY($1) ORDER BY lower(name), id)
+                 AS "circuits!",
+             ARRAY(SELECT name FROM agent_tokens
+                   WHERE folder_id = ANY($1) AND revoked_at IS NULL AND expires_at > now()
+                     AND uses < max_uses ORDER BY lower(name), id) AS "install_tokens!",
+             ARRAY(SELECT name FROM scans WHERE folder_id = ANY($1)
+                   UNION SELECT name FROM auto_add_rules WHERE folder_id = ANY($1)
+                   ORDER BY name) AS "discovery!""#,
+        ids
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+    Ok(Along {
+        circuits: r.circuits,
+        install_tokens: r.install_tokens,
+        discovery: r.discovery,
+    })
 }
 
 /// Settings set on the folder and its ancestors, nearest first.

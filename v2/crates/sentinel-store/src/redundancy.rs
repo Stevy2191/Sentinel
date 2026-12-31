@@ -320,6 +320,16 @@ pub async fn delete(conn: &mut PgConnection, id: i64) -> Result<(), StoreError> 
     Ok(())
 }
 
+/// Names of the groups shown at this folder.
+pub async fn at_folder(conn: &mut PgConnection, folder: i64) -> Result<Vec<String>, StoreError> {
+    Ok(sqlx::query_scalar!(
+        "SELECT name FROM redundancy_groups WHERE folder_id = $1 ORDER BY lower(name), id",
+        folder
+    )
+    .fetch_all(&mut *conn)
+    .await?)
+}
+
 /// What a look at a group found.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Found<'a> {

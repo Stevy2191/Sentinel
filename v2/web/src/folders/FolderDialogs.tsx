@@ -6,7 +6,7 @@ import { fieldError } from '../api/field-error'
 import { FormError } from '../feedback/FormError'
 import { folderPath, type Folder } from '../inventory/queries'
 import { pair } from '../map/geo'
-import { Button, Checkbox, Field, Modal, Select, TextInput, useToast } from '../ui'
+import { Button, Checkbox, Field, Modal, Select, TextInput } from '../ui'
 import { AddressField } from './AddressField'
 import { moveTargets } from './tree'
 
@@ -188,42 +188,6 @@ export function MoveFolderDialog({ folders, folder, onClose }: { folders: Folder
           </>
         )}
         <FormError error={move.error} />
-      </div>
-    </Modal>
-  )
-}
-
-export function DeleteFolderDialog({ folder, onClose }: { folder: Folder; onClose: () => void }) {
-  const client = useQueryClient()
-  const navigate = useNavigate()
-  const toast = useToast()
-  const remove = useMutation({
-    mutationFn: () => api('DELETE', `/folders/${folder.id}`),
-    onSuccess: async () => {
-      onClose()
-      await navigate(folder.parent_id === null ? '?' : `?folder=${folder.parent_id}`)
-      await client.invalidateQueries()
-      toast.push({ kind: 'success', title: `${folder.name} was deleted` })
-    },
-  })
-  return (
-    <Modal
-      open
-      onClose={onClose}
-      title={`Delete ${folder.name}?`}
-      size="sm"
-      footer={
-        <>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button variant="danger" busy={remove.isPending} onClick={() => remove.mutate()}>
-            Delete {folder.site ? 'site' : 'folder'}
-          </Button>
-        </>
-      }
-    >
-      <div className="space-y-3 text-sm">
-        <p>Its settings, tags and notes go too. Only an empty folder can be deleted.</p>
-        <FormError error={remove.error} />
       </div>
     </Modal>
   )
