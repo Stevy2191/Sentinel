@@ -20,7 +20,8 @@ let values = device.get(&oids).await?;                 // what it has, by OID
 let ports = device.table(&if_entry, &[2, 8]).await?;   // rows by index
 ```
 
-`Snmp` is made once, is cheap to clone and shares one socket for all devices.
+`Snmp` is made once and is cheap to clone. Every poll has a socket, and so a source
+port, of its own: see [Sockets](probes.md#sockets-do-not-outlive-a-check).
 `Login` takes a few milliseconds to make for SNMPv3 (its keys are stretched
 from the passwords): keep it. A `Device` is one poll. It holds the device's
 only turn, so a second poll of the same address waits; drop it when done.

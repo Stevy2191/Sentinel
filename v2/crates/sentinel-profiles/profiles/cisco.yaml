@@ -75,6 +75,46 @@ checks:
       states: { 1: ok, 2: warning, 3: warning }
       words: { 1: All connected, 2: Down, 3: Turned off }
 
+  # CISCO-VIRTUAL-SWITCH-MIB: two Catalyst 4500 or 6500 that act as one (VSS).
+  # In standalone mode there is one switch, and nothing of this.
+  pair_members:
+    name: "Switch {label} of the pair"
+    metric: vss_member_state
+    recommend: watch
+    lost: critical
+    snmp:
+      value: 1.3.6.1.4.1.9.9.388.1.2.2.1.2
+      label: 1.3.6.1.4.1.9.9.388.1.2.2.1.1
+      only: &paired
+        - oid: 1.3.6.1.4.1.9.9.388.1.1.4.0
+          is: ["2"]
+      states: { 1: critical, 2: ok, 3: ok }
+      words: { 1: Is on its own, 2: Active, 3: Standby }
+  pair_link:
+    name: "Link between the pair {label}"
+    metric: vss_link_state
+    recommend: watch
+    lost: critical
+    snmp:
+      # By the number of the bundle, as in ifName.
+      value: 1.3.6.1.4.1.9.9.388.1.3.1.1.3
+      label: 1.3.6.1.2.1.31.1.1.1.1
+      only: *paired
+      states: { 1: ok, 2: critical }
+      words: { 1: Up, 2: Down }
+  pair_link_ports:
+    name: "Working ports of the link between the pair {label}"
+    metric: vss_link_ports_pct
+    unit: "%"
+    recommend: watch
+    snmp:
+      value: 1.3.6.1.4.1.9.9.388.1.3.1.1.6
+      of: 1.3.6.1.4.1.9.9.388.1.3.1.1.5
+      label: 1.3.6.1.2.1.31.1.1.1.1
+      only: *paired
+    thresholds:
+      low: { warning: 99, critical: 0 }
+
   # CISCO-RTTMON-MIB
   ip_sla:
     name: "IP SLA {label}"

@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH has AS (\n               SELECT a.host_id, host(a.address) AS address FROM interface_addresses a\n               JOIN interfaces i ON i.id = a.interface_id WHERE i.gone_at IS NULL\n               UNION SELECT id, host(address) FROM hosts WHERE address IS NOT NULL),\n           common AS (\n               SELECT lower(dns) AS dns FROM station_names n\n               WHERE dns IS NOT NULL AND NOT EXISTS (SELECT 1 FROM has h WHERE h.address = host(n.address))\n               GROUP BY 1 HAVING count(*) >= 3),\n           away AS (\n               SELECT address AS at, host(address) AS address, dns, ARRAY(SELECT host(p) FROM unnest(points_to) AS p) AS points_to\n               FROM station_names WHERE dns IS NOT NULL AND cardinality(points_to) > 0\n                 AND NOT (address = ANY(points_to)) AND family(address) = 4\n                 AND NOT EXISTS (SELECT 1 FROM unnest(points_to) AS p WHERE p <<= '127.0.0.0/8'))\n           SELECT address AS \"address!\", dns AS \"name!\", points_to AS \"points_to!\" FROM away\n           WHERE NOT EXISTS (SELECT 1 FROM has a JOIN has b ON b.host_id = a.host_id\n                             WHERE a.address = away.address AND b.address = ANY(away.points_to))\n             AND (lower(dns) NOT IN (SELECT dns FROM common)\n                  OR EXISTS (SELECT 1 FROM has h WHERE h.address = away.address))\n             AND NOT EXISTS (SELECT 1 FROM arp_stays s WHERE s.address = away.at AND s.until IS NULL\n                             AND s.mac::TEXT ~ '^.[26ae]' AND s.mac::TEXT NOT LIKE '52:54:00:%')\n             AND NOT EXISTS (\n                 SELECT 1 FROM station_names o JOIN arp_stays t ON t.address = o.address AND t.until IS NULL\n                 WHERE host(o.address) = ANY(away.points_to) AND lower(o.dns) = lower(away.dns)\n                   AND NOT EXISTS (SELECT 1 FROM arp_stays e\n                                   WHERE e.address = away.at AND e.mac = t.mac AND e.until IS NOT NULL))",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "address!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "name!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "station_names",
+            "name": "dns"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "points_to!",
+        "type_info": "TextArray",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null,
+      true,
+      null
+    ]
+  },
+  "hash": "1fb87d59e61bd8460833c9fa211a77b5d16b502774fa4379b7a8b14d9a1de97f"
+}

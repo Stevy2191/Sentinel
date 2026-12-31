@@ -69,8 +69,14 @@ Mostly it is an old entry that nobody deleted. Sentinel asks DNS once a day. A d
 several addresses, such as a router, may have one name for all of them; when Sentinel knows
 that both addresses are on the same device, it does not warn.
 
+Sentinel also leaves out what nobody can clean up: names that three or more addresses share,
+such as "iphone"; phones that make up a new hardware address for each network; and computers
+that are connected twice, by cable and by Wi-Fi.
+
 ## A FortiGate that hands out addresses
 
-A FortiGate tells one number for all of its DHCP servers together, and Sentinel offers it
-as the check **DHCP addresses in use** under **All data** on its
-[page](host-page.md). It warns at 85 % and is critical at 95 %.
+A FortiGate tells for each of its DHCP servers how many percent of the addresses are in use.
+Sentinel offers these as checks under **All data** on its [page](host-page.md), such as
+**DHCP server 3, addresses in use**. The FortiGate does not tell which network that is. The
+number is the one in its configuration: `show system dhcp server` lists them as `edit 3`, each
+with its interface. It warns at 85 % and is critical at 95 %.

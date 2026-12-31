@@ -49,15 +49,17 @@ checks:
     snmp:
       value: 1.3.6.1.4.1.12356.101.4.1.8.0
 
-  # One number for all of its DHCP servers, by virtual domain.
+  # One number for each DHCP server. The row is the virtual domain and the
+  # number of the server in the configuration ("edit 3"); nothing over SNMP
+  # tells its interface or its range.
   dhcp_leases:
-    name: "DHCP addresses in use {label}"
+    name: "DHCP server {label}, addresses in use"
     metric: dhcp_usage
     unit: "%"
     recommend: offer
     snmp:
       value: 1.3.6.1.4.1.12356.101.23.2.1.1.2
-      label: 1.3.6.1.4.1.12356.101.3.2.1.1.2
+      label_index: 2
     thresholds:
       high: { warning: 85, critical: 95 }
 
@@ -91,6 +93,38 @@ checks:
     snmp:
       value: 1.3.6.1.4.1.12356.101.4.8.2.1.4
       label: 1.3.6.1.4.1.12356.101.4.8.2.1.2
+
+  # The health checks of SD-WAN, one row for each line that a check goes
+  # through (fgVWLHealthCheckLinkTable). A line can be dead behind a port that
+  # is up.
+  sdwan_lines:
+    name: "SD-WAN line {label}"
+    metric: sdwan_line_state
+    recommend: watch
+    snmp:
+      value: 1.3.6.1.4.1.12356.101.4.9.2.1.4
+      label: 1.3.6.1.4.1.12356.101.4.9.2.1.2
+      label_second: 1.3.6.1.4.1.12356.101.4.9.2.1.14
+      states: { 0: ok, 1: critical }
+      words: { 0: Alive, 1: Dead }
+  sdwan_latency:
+    name: "Latency of SD-WAN line {label}"
+    metric: sdwan_line_latency
+    unit: ms
+    recommend: graph
+    snmp:
+      value: 1.3.6.1.4.1.12356.101.4.9.2.1.5
+      label: 1.3.6.1.4.1.12356.101.4.9.2.1.2
+      label_second: 1.3.6.1.4.1.12356.101.4.9.2.1.14
+  sdwan_loss:
+    name: "Packet loss of SD-WAN line {label}"
+    metric: sdwan_line_loss
+    unit: "%"
+    recommend: graph
+    snmp:
+      value: 1.3.6.1.4.1.12356.101.4.9.2.1.9
+      label: 1.3.6.1.4.1.12356.101.4.9.2.1.2
+      label_second: 1.3.6.1.4.1.12356.101.4.9.2.1.14
 
   tunnels:
     name: "VPN tunnel {label}"

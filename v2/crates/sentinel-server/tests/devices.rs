@@ -2232,10 +2232,22 @@ async fn a_fortigate_tells_of_itself_and_its_pair() -> Result<()> {
         set(&format!("1.4.3.2.1.4.{n}"), V::Integer(alarm))?;
     }
     set("1.3.2.1.1.2.1", V::from("root"))?;
-    set("1.23.2.1.1.2.1", V::Integer(91))?;
+    // Two DHCP servers of one virtual domain.
+    set("1.23.2.1.1.2.1.1", V::Integer(12))?;
+    set("1.23.2.1.1.2.1.3", V::Integer(91))?;
     set("1.4.8.2.1.2.1", V::from("wan1"))?;
     set("1.4.8.2.1.3.1", V::Integer(0))?;
     set("1.4.8.2.1.4.1", V::from("8.512"))?;
+    // One health check of SD-WAN through two lines, one of them dead.
+    for (n, port, state, latency, loss) in [
+        (1, "wan1", 0, "13.039", "0.000"),
+        (2, "wan2", 1, "0.000", "100.000"),
+    ] {
+        for (column, v) in [(2, "Internet"), (5, latency), (9, loss), (14, port)] {
+            set(&format!("1.4.9.2.1.{column}.{n}"), V::from(v))?;
+        }
+        set(&format!("1.4.9.2.1.4.{n}"), V::Integer(state))?;
+    }
     // Two phase 2 of one tunnel, both down.
     for (n, part) in [(1, "lan"), (2, "phones")] {
         let set = |column: u32, v: V| set(&format!("1.12.2.2.1.{column}.1.{n}"), v);
@@ -2272,7 +2284,12 @@ async fn a_fortigate_tells_of_itself_and_its_pair() -> Result<()> {
         "hardware_state : PS2 Status: Alarm",
         "link_monitor_state wan1: Alive",
         "link_monitor_latency wan1: 8.512",
-        "dhcp_usage root: 91",
+        "sdwan_line_state Internet, wan1: Alive",
+        "sdwan_line_state Internet, wan2: Dead",
+        "sdwan_line_latency Internet, wan1: 13.039",
+        "sdwan_line_loss Internet, wan2: 100",
+        "dhcp_usage 1: 12",
+        "dhcp_usage 3: 91",
         "tunnel_state to-annex: Down",
         "tunnel_gateway to-annex: 203.0.113.20",
         "tunnel_local to-annex: 198.51.100.2",
@@ -2298,7 +2315,7 @@ async fn a_fortigate_tells_of_itself_and_its_pair() -> Result<()> {
         "ha_sync_state fw-01: In sync",
         "ha_sync_state fw-02: Not the same as on the other member",
         "ha_unit : FGT-SIM-1",
-        "tunnel_state to-annex: Up, but not for phones",
+        "tunnel_state to-annex: Up, but not for phones (10.20.48.0/22)",
     ] {
         assert!(now.iter().any(|s| s == want), "{want}: {now:#?}");
     }
@@ -2406,6 +2423,10 @@ async fn cisco_switches_tell_of_themselves() -> Result<()> {
     set("13.1.3.1.2.1", V::from("SW#1, Sensor#1, GREEN "))?;
     set("13.1.3.1.6.1", V::Integer(1))?;
     set("13.1.5.1.2.1", V::from("Sw1, PS1 Normal, RPS NotExist"))?;
+    // No pair: the mode says so, whatever else is in the table.
+    set("388.1.1.4.0", V::Integer(1))?;
+    set("388.1.2.2.1.1.1000", V::Gauge32(1))?;
+    set("388.1.2.2.1.2.1000", V::Integer(1))?;
     // It is alone, so its stack ports have nobody to talk to.
     set("500.1.2.1.1.1.1000", V::Integer(1))?;
     set("500.1.2.1.1.6.1000", V::Integer(4))?;
@@ -2437,11 +2458,20 @@ async fn cisco_switches_tell_of_themselves() -> Result<()> {
     }
     let has = |all: &[String], start: &str| all.iter().any(|s| s.starts_with(start));
     assert!(
-        !has(&now, "stack_") && !has(&now, "power_supply_state Switch 1 PS B"),
+        !has(&now, "stack_") && !has(&now, "vss_") && !has(&now, "power_supply_state Switch 1 PS B"),
         "{now:#?}"
     );
     drop(snmp);
 
+    // Two that act as one, with one of the two ports between them down.
+    set("388.1.1.4.0", V::Integer(2))?;
+    for (part, id, role) in [(1000, 1, 2), (500, 2, 3)] {
+        set(&format!("388.1.2.2.1.1.{part}"), V::Gauge32(id))?;
+        set(&format!("388.1.2.2.1.2.{part}"), V::Integer(role))?;
+    }
+    for (column, v) in [(3, V::Integer(1)), (5, V::Gauge32(2)), (6, V::Gauge32(1))] {
+        set(&format!("388.1.3.1.1.{column}.1"), v)?;
+    }
     // Warmer, with another switch that has gone since.
     set("13.1.3.1.2.1", V::from("SW#1, Sensor#1, YELLOW "))?;
     set("13.1.3.1.6.1", V::Integer(2))?;
@@ -2452,6 +2482,10 @@ async fn cisco_switches_tell_of_themselves() -> Result<()> {
     let now = said(&lab).await?;
     for want in [
         "temperature_state SW#1, Sensor#1: Too warm",
+        "vss_member_state 1: Active",
+        "vss_member_state 2: Standby",
+        "vss_link_state Gi1/0/1: Up",
+        "vss_link_ports_pct Gi1/0/1: 50",
         "stack_member_state 1: Ready",
         "stack_member_state 2: Was removed",
         "stack_cable_state : Gi1/0/1: Down, Gi1/0/2: Down",
@@ -2863,6 +2897,33 @@ async fn an_hp_switch_tells_of_optics_and_power() -> Result<()> {
     has(
         &port_values(&lab, "0/5").await?,
         &[("port.poe", "on"), ("port.poe_power", "3.2")],
+    );
+    Ok(lab.db.drop_db().await?)
+}
+
+/// An EdgeSwitch without the standard PoE table, only with the watts in its
+/// maker's.
+#[tokio::test]
+async fn a_switch_tells_only_the_watts() -> Result<()> {
+    use sentinel_simdevice::Value as V;
+    let Some(lab) = Lab::new().await? else {
+        return Ok(());
+    };
+    for (port, milliwatts) in [(5, 6_400), (6, 0)] {
+        let oid = format!("1.3.6.1.4.1.4413.1.1.15.1.1.1.2.1.{port}");
+        lab.sim.device.set(&oid, Cell::Fixed(V::Integer(milliwatts)))?;
+    }
+    let credential = lab.credential("site", "site-ro").await?;
+    lab.collector().collect(&lab.spec(&[credential]), LIMIT).await;
+    has(
+        &port_values(&lab, "0/5").await?,
+        &[("port.poe", "on"), ("port.poe_power", "6.4")],
+    );
+    let idle = port_values(&lab, "0/6").await?;
+    has(&idle, &[("port.poe_power", "0")]);
+    assert!(
+        !idle.iter().any(|v| format!("{v:?}").contains("port.poe\"")),
+        "{idle:?}"
     );
     Ok(lab.db.drop_db().await?)
 }

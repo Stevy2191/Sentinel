@@ -78,6 +78,15 @@ pub struct Link {
     pub faded: bool,
 }
 
+impl Link {
+    /// Nobody can be sure of it: it was worked out, or one device says so over
+    /// CDP alone, which some switches in between pass on. A cable that a person
+    /// draws takes its place.
+    pub fn gives_way(&self) -> bool {
+        self.basis == Basis::WorkedOut || (self.basis == Basis::OneEnd && self.sources == ["cdp"])
+    }
+}
+
 /// All links, hidden ones too, by id.
 pub async fn list(conn: &mut PgConnection) -> Result<Vec<Link>, StoreError> {
     Ok(sqlx::query!(

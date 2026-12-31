@@ -10,7 +10,7 @@ pub mod tiles;
 pub mod tunnels;
 
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::time::Duration;
 
 use sentinel_map::hand::Applied;
@@ -271,13 +271,18 @@ impl World {
             .filter(|h| matches!(self.sort(h.id), Some(Sort::Network(..))))
     }
 
-    /// The device that stands for each site: the highest switch that the most
-    /// cables are on, or a router or firewall where there is no such switch.
+    /// The device that stands for each site: the highest switch with cables to
+    /// the most other network devices, or a router or firewall where there is no
+    /// such switch. Access points and servers do not count: they are on the
+    /// switches at the edge.
     pub fn heads(&self) -> BTreeMap<i64, i64> {
-        let mut cables: HashMap<i64, usize> = HashMap::new();
+        let network: HashSet<i64> = self.devices().map(|h| h.id).collect();
+        let mut near: HashMap<i64, HashSet<i64>> = HashMap::new();
         for l in &self.links {
-            for h in [l.a.host_id, l.b.host_id] {
-                *cables.entry(h).or_default() += 1;
+            let (a, b) = (l.a.host_id, l.b.host_id);
+            if network.contains(&a) && network.contains(&b) {
+                near.entry(a).or_default().insert(b);
+                near.entry(b).or_default().insert(a);
             }
         }
         let rank = |h: &Candidate| {
@@ -289,7 +294,7 @@ impl World {
                 Some(Sort::Network(Kind::Firewall, _)) => 4,
                 _ => 5,
             };
-            (place, Reverse(cables.get(&h.id).copied().unwrap_or(0)), h.id)
+            (place, Reverse(near.get(&h.id).map_or(0, HashSet::len)), h.id)
         };
         let mut out: BTreeMap<i64, &Candidate> = BTreeMap::new();
         for h in self.devices() {

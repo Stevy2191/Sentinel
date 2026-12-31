@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM links WHERE (basis = 'worked_out' OR (basis = 'one_end' AND sources = '{cdp}')) AND NOT by_person\n           AND ((a_host_id = $1 AND b_host_id = $2) OR a_port_id IN ($3, $4) OR b_port_id IN ($3, $4))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ed05c2d92bc6e40c8573b56105b148afc18146107fb9f012ae5a4171b8c55049"
+}

@@ -147,12 +147,13 @@ async fn any_held(
 pub async fn waiting(conn: &mut PgConnection, now: i64) -> Result<Vec<i64>, StoreError> {
     Ok(sqlx::query_scalar!(
         r#"WITH w AS (
-               SELECT host_id, service, service = '' AND trigger = '' AS own FROM problems_held
+               SELECT host_id, service, (service = '' AND trigger = '')
+                      OR (SELECT check_mode = 'none' FROM hosts WHERE id = host_id) AS by_parents FROM problems_held
                WHERE waits AND downtime_at(host_id, service, to_timestamp($1::BIGINT)) IS NULL
            )
            SELECT host_id AS "id!" FROM w
            UNION
-           SELECT s.parent_id FROM w JOIN host_parent_states s ON w.own AND s.host_id = w.host_id
+           SELECT s.parent_id FROM w JOIN host_parent_states s ON w.by_parents AND s.host_id = w.host_id
            UNION
            SELECT s.on_host_id FROM w JOIN service_dependency_states s
              ON s.host_id = w.host_id AND s.service = w.service"#,

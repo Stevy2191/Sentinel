@@ -13,8 +13,9 @@ Task F6 of phase 4. Help: [VPN tunnels](../../help/vpn-tunnels.md).
 
 `fgVpnTunTable` (FORTINET-FORTIGATE-MIB, 1.3.6.1.4.1.12356.101.12.2.2) has a row for each
 phase 2, without the dial-up ones. People call the phase 1 "the tunnel", so all rows of
-one phase 1 are one tunnel here: `Up`, `Down`, or `Up, but not for …` with the names of the
-phase 2 that are down.
+one phase 1 are one tunnel here: `Up`, `Down`, or `Up, but not for …` with the phase 2
+that are down and the network behind each: `phones (10.20.44.0/24)`. One that is called like
+the tunnel itself is told by its network alone.
 
 The status, and the bytes in and out, are read at every poll; names, addresses and
 networks every 10 minutes or when the rows change. A device without tunnels is only asked

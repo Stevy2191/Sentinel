@@ -13,6 +13,8 @@ use sentinel_snmp::{Device, Oid, SnmpError, Value};
 use sentinel_store::interfaces::{Interface, Kind, Place};
 use sentinel_store::neighbors::Heard;
 
+use crate::connections::links::CROWD;
+
 use super::look::clean;
 use super::neighbors::short;
 
@@ -37,6 +39,9 @@ const ROUTES: [&[u32]; 3] = [
     &[1, 3, 6, 1, 2, 1, 4, 21, 1, 2, 0, 0, 0, 0],
 ];
 const OLD_NEXT_HOP: [u32; 14] = [1, 3, 6, 1, 2, 1, 4, 21, 1, 7, 0, 0, 0, 0];
+
+/// `fgVWLHealthCheckLinkIfName`.
+const SD_WAN: [u32; 13] = [1, 3, 6, 1, 4, 1, 12356, 101, 4, 9, 2, 1, 14];
 
 /// `ifName`.
 const NAME: [u32; 11] = [1, 3, 6, 1, 2, 1, 31, 1, 1, 1, 1];
@@ -74,6 +79,8 @@ pub struct Ways {
     pub public: BTreeSet<u32>,
     /// Its own addresses, by the number of the port.
     pub own: Vec<(u32, Ipv4Net)>,
+    /// The names of the ports that share the way out, see [`lines`].
+    pub lines: BTreeSet<String>,
 }
 
 /// An address that a provider could have given: also the shared ones of
@@ -113,7 +120,9 @@ pub async fn routes(device: &mut Device) -> Result<(bool, BTreeSet<Route>), Snmp
             } else {
                 None
             };
-            out.insert((n, next.filter(|a| !a.is_unspecified())));
+            // Some firewalls number their routes there (0.0.0.1) when a provider
+            // gives the way: nobody has an address that begins with 0.
+            out.insert((n, next.filter(|a| a.octets()[0] != 0)));
         }
         if !out.is_empty() {
             break;
@@ -180,6 +189,16 @@ pub async fn ways(device: &mut Device) -> Result<Ways, SnmpError> {
         }
     }
     Ok(out)
+}
+
+/// The members of a FortiGate's SD-WAN that a health check goes through. Its
+/// routes may name only one of them.
+pub async fn lines(device: &mut Device) -> Result<BTreeSet<String>, SnmpError> {
+    match device.walk(&Oid::from_slice(&SD_WAN)).await {
+        Err(e) if e.answered() => Ok(BTreeSet::new()),
+        Err(e) => Err(e),
+        Ok(all) => Ok(all.values.iter().filter_map(|(_, v)| clean(&v.text()?)).collect()),
+    }
 }
 
 /// The addresses that a device has itself, without those that tell nothing.
@@ -272,6 +291,26 @@ impl End<'_> {
     }
 }
 
+/// Why a crowded port is part of the network.
+const THROUGH: &str = "Several devices are heard through it (CDP), so there is a switch on it";
+
+/// The ports on which more is heard over CDP than a cable has ends: a switch
+/// that passes CDP on is there, and says nothing of itself.
+fn crowded(heard: &[Heard]) -> BTreeSet<i64> {
+    let mut all: BTreeMap<i64, usize> = BTreeMap::new();
+    for id in heard
+        .iter()
+        .filter(|h| h.protocol == "cdp")
+        .filter_map(|h| h.interface_id)
+    {
+        *all.entry(id).or_default() += 1;
+    }
+    all.into_iter()
+        .filter(|(_, n)| *n >= CROWD)
+        .map(|(id, _)| id)
+        .collect()
+}
+
 /// Part of the network, not at its edge.
 fn network(h: &Heard) -> bool {
     matches!(h.kind.as_str(), "switch" | "router")
@@ -294,8 +333,13 @@ pub fn decide(a: &Around<'_>, at: i64) -> Vec<Place> {
         })
         .collect();
     let mut ends: BTreeMap<i64, Vec<End<'_>>> = BTreeMap::new();
+    let crowded = crowded(a.heard);
     for heard in a.heard {
         if let Some(id) = heard.interface_id {
+            // Any of them can be anywhere behind that switch.
+            if heard.protocol == "cdp" && crowded.contains(&id) {
+                continue;
+            }
             let who = match (heard.peer_id, short(&heard.name)) {
                 (Some(id), _) => format!("#{id}"),
                 (None, n) if !n.is_empty() => n,
@@ -333,6 +377,11 @@ pub fn decide(a: &Around<'_>, at: i64) -> Vec<Place> {
                 "network_link"
             };
             return Some((role, e.reason()));
+        }
+        if crowded.contains(&p.id) {
+            let only = wan.is_empty() && links.is_empty() && crowded.len() == 1;
+            let role = if only { "uplink" } else { "network_link" };
+            return Some((role, THROUGH.to_owned()));
         }
         for role in ["access_point", "phone", "server"] {
             if let Some(e) = first(p.id, &|h| h.kind == role) {
@@ -395,8 +444,23 @@ pub fn decide(a: &Around<'_>, at: i64) -> Vec<Place> {
         .collect()
 }
 
-/// The ports to the internet and why, by the first rule that finds any.
+/// The ports to the internet and why: those that [`way_to_internet`] finds,
+/// and the other lines of the same SD-WAN. A tunnel in it is not a cable.
 fn wan(a: &Around<'_>, ours: &dyn Fn(i64) -> bool) -> BTreeMap<i64, String> {
+    let mut found = way_to_internet(a, ours);
+    if a.ways.forwards {
+        for p in a.ports.values() {
+            if a.ways.lines.contains(&p.seen.name) && p.seen.kind != Kind::Virtual && !ours(p.id) {
+                let why = "One of the lines of its SD-WAN".to_owned();
+                found.entry(p.id).or_insert(why);
+            }
+        }
+    }
+    found
+}
+
+/// The ports to the internet and why, by the first rule that finds any.
+fn way_to_internet(a: &Around<'_>, ours: &dyn Fn(i64) -> bool) -> BTreeMap<i64, String> {
     let named = |p: &Interface| WAN.as_ref().is_some_and(|r| r.is_match(&p.seen.name));
     if !a.ways.forwards {
         return BTreeMap::new();
@@ -539,6 +603,37 @@ mod tests {
     }
 
     #[test]
+    fn a_crowd_over_cdp_is_behind_a_switch() {
+        let cdp = |n, name: &str, kind: &str| Heard {
+            protocol: "cdp".to_owned(),
+            ..heard(n, name, kind)
+        };
+        let mut all = vec![
+            cdp(1, "SEP1", "phone"),
+            cdp(1, "SEP2", "phone"),
+            cdp(1, "far-switch", "switch"),
+            cdp(2, "SEP3", "phone"),
+        ];
+        let of = |all: &[Heard]| {
+            roles(&Around {
+                ports: switch(),
+                heard: all,
+                ..Around::default()
+            })
+        };
+        let got = of(&all);
+        assert_eq!(got[0], (1, "uplink", THROUGH.to_owned()));
+        assert_eq!((got[1].0, got[1].1), (2, "phone"));
+        // With another way up it is one link of several.
+        all.push(heard(3, "core", "switch"));
+        let got: Vec<_> = of(&all).into_iter().map(|(n, r, _)| (n, r)).collect();
+        assert_eq!(got, [(1, "network_link"), (2, "phone"), (3, "uplink")]);
+        // LLDP is not passed on, so that is the switch.
+        all.push(heard(1, "near-switch", "switch"));
+        assert!(of(&all)[0].2.contains("near-switch"));
+    }
+
+    #[test]
     fn the_only_switch_around_is_the_way_up() {
         let mut all = vec![
             heard(1, "core.example.org", "switch"),
@@ -668,6 +763,12 @@ mod tests {
         assert_eq!(roles(&a)[1].2, "It has a public address");
         a.ways.public.clear();
         assert_eq!(short_roles(&a)[2], (4, "wan"));
+        // The other lines of an SD-WAN, though one route is told. Not a
+        // tunnel in it, nor the way to a switch of ours.
+        a.gateway = true;
+        a.ways.out = BTreeSet::from([4]);
+        a.ways.lines = ["eth4", "eth4.100", "wan2"].map(str::to_owned).into();
+        assert_eq!(short_roles(&a), [(1, "network_link"), (2, "wan"), (4, "wan")]);
         a.ways.forwards = false;
         assert!(!short_roles(&a).iter().any(|(_, r)| *r == "wan"));
         assert!(public(Ipv4Addr::new(100, 64, 0, 1)) && !public(Ipv4Addr::new(192, 168, 1, 1)));

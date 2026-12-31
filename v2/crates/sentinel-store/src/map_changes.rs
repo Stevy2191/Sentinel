@@ -152,8 +152,9 @@ pub async fn followed(conn: &mut PgConnection, ids: &[i64]) -> Result<Vec<Follow
     .await?)
 }
 
-/// A cable that a person draws. Returns its id. What was only worked out for
-/// these two devices or ports goes. The caller holds
+/// A cable that a person draws. Returns its id. What is not certain
+/// ([`crate::links_between::Link::gives_way`]) for these two devices or ports
+/// goes. The caller holds
 /// [`crate::links_between::lock`].
 pub async fn draw_cable(
     conn: &mut PgConnection,
@@ -162,7 +163,7 @@ pub async fn draw_cable(
 ) -> Result<i64, StoreError> {
     let (a, b) = if from.0 < to.0 { (from, to) } else { (to, from) };
     sqlx::query!(
-        "DELETE FROM links WHERE basis = 'worked_out' AND NOT by_person
+        "DELETE FROM links WHERE (basis = 'worked_out' OR (basis = 'one_end' AND sources = '{cdp}')) AND NOT by_person
            AND ((a_host_id = $1 AND b_host_id = $2) OR a_port_id IN ($3, $4) OR b_port_id IN ($3, $4))",
         a.0,
         b.0,

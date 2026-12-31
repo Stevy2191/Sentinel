@@ -33,6 +33,11 @@ async fn main() -> anyhow::Result<()> {
         return cli::run(&config, command, rest).await;
     }
 
+    match sentinel_probes::room_for_sockets() {
+        Ok(files) => tracing::debug!(files, "open files allowed"),
+        Err(e) => tracing::warn!(error = %e, "the limit of open files stays as it is"),
+    }
+
     // 2. The database, and the secret key, before anything can need it.
     let store = Store::connect(&db_config(&config, config.database_max_connections)).await?;
     sentinel_server::machine::watch_dir(&config.secrets_dir);
