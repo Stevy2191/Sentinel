@@ -669,6 +669,60 @@ async fn from_neighbor_to_neighbor_within_the_ranges() -> Result<()> {
     Ok(())
 }
 
+/// A router is not found again at the address of each of its networks. An
+/// address that two hosts say they have, or that is on a port that is down,
+/// is nobody's.
+#[tokio::test]
+async fn a_routers_own_addresses_are_no_new_devices() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let mut net = Net::default();
+    net.made.pings.extend((2..=5).map(ip));
+    let id = c.ok("POST", SCANS, Some(scan("Nightly", &json!({})))).await?["id"].clone();
+    run(&mut c, &net, &id).await?;
+    let listed = async |c: &mut Client| -> Result<Vec<String>> {
+        let all = c.ok("GET", INBOX, None).await?;
+        let all = all.as_array().into_iter().flatten();
+        let mut all: Vec<String> = all
+            .map(|f| f["address"].as_str().unwrap_or("").to_owned())
+            .collect();
+        all.sort();
+        Ok(all)
+    };
+    assert_eq!(listed(&mut c).await?.len(), 4);
+
+    let mut hosts = Vec::new();
+    for (name, address) in [("fw-hq-01", "10.30.0.1"), ("fw-annex-01", "10.30.0.2")] {
+        let host = json!({"name": name, "folder_id": 1, "address": address, "check": {"mode": "icmp"}});
+        let id = c.ok("POST", "/api/v2/hosts", Some(host)).await?["id"].as_i64();
+        hosts.push(id.unwrap_or(0));
+    }
+    for (host, address, state) in [
+        (hosts[0], "10.20.0.2/29", "up"),
+        (hosts[0], "10.20.0.3/29", "up"),
+        (hosts[1], "10.20.0.3/29", "up"),
+        (hosts[1], "10.20.0.4/29", "down"),
+    ] {
+        sqlx::query(
+            "WITH port AS (INSERT INTO interfaces (host_id, key, name, if_index, oper_status)
+                 VALUES ($1, $2, $2, (SELECT count(*) + 1 FROM interfaces), $3) RETURNING id)
+             INSERT INTO interface_addresses (host_id, address, interface_id, at)
+             SELECT $1, $2::INET, id, now() FROM port",
+        )
+        .bind(host)
+        .bind(address)
+        .bind(state)
+        .execute(db.store.pool())
+        .await?;
+    }
+    assert_eq!(listed(&mut c).await?, ["10.20.0.3", "10.20.0.4", "10.20.0.5"]);
+    let again = run(&mut c, &net, &id).await?;
+    assert_eq!(again["known"], 1, "{again}");
+    Ok(db.drop_db().await?)
+}
+
 #[tokio::test]
 async fn found_devices_are_added_or_ignored() -> Result<()> {
     let Some(db) = TestDb::migrated().await? else {

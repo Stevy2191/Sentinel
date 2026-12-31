@@ -52,7 +52,7 @@ test('an assistant is connected, proposes, and waits for a yes', async ({ page, 
       { method: 'POST', path: `/hosts/${host}/services`, body: { name: 'Web page', kind: 'tcp', params: { port: 443 } } },
     ],
   })
-  await ask('propose_changes', { title: 'Name the printer differently', why: 'A test.', steps: [{ method: 'PUT', path: `/hosts/${host}`, body: { name: 'print-hq-99' } }] })
+  const plan = await ask('propose_changes', { title: 'Name the printer differently', why: 'A test.', steps: [{ method: 'PUT', path: `/hosts/${host}`, body: { name: 'print-hq-99' } }] })
 
   await page.reload()
   const first = page.getByRole('article', { name: 'Watch the web page of the printer' })
@@ -65,7 +65,10 @@ test('an assistant is connected, proposes, and waits for a yes', async ({ page, 
   await expect(page.getByText('Web page').first()).toBeVisible()
 
   await page.goto('/config/integrations/mcp')
-  await page.getByRole('article', { name: 'Name the printer differently' }).getByRole('button', { name: 'No' }).click()
+  const second = page.getByRole('article', { name: 'Name the printer differently' })
+  // The number that the assistant knows it by.
+  await expect(second.getByRole('heading')).toContainText(`Plan ${(JSON.parse(plan) as { proposal: number }).proposal}`)
+  await second.getByRole('button', { name: 'No' }).click()
   await page.getByRole('dialog').getByLabel(/Why/).fill('The name is on its label')
   await page.getByRole('dialog').getByRole('button', { name: 'Say no' }).click()
   await expect(page.getByText('Nothing waits.')).toBeVisible()

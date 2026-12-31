@@ -52,6 +52,8 @@ export interface StepOutcome {
   held: boolean
   id?: unknown
   message?: string
+  /** What it found out, for the assistant. */
+  result?: unknown
 }
 
 export interface Proposal {
@@ -127,6 +129,7 @@ const DONE: Record<string, string> = {
   'assistant.read': 'Looked',
   'assistant.test': 'Tested',
   'assistant.propose': 'Proposed',
+  'assistant.withdraw': 'Took back',
   'assistant.approve': 'said yes',
   'assistant.reject': 'said no',
   'assistant.refused': 'Refused',

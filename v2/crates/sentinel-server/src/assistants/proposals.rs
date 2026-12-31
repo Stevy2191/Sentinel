@@ -48,6 +48,33 @@ const POINTERS: [(&str, &str); 6] = [
 const SEVERAL_OFFERS: &str = "POST /devices/offers";
 /// The same on one host, and adds checks.
 const HOST_OFFERS: &str = "POST /hosts/{id}/offers";
+/// Operations whose answer is what the assistant asked for, or says what was
+/// left out. It is kept for the assistant. Only these: the person who says yes
+/// may see more than an assistant, so an answer that shows people, media
+/// servers or a new key must not be here.
+const ANSWERS: [&str; 19] = [
+    "POST /configs/copy",
+    "POST /devices/around",
+    "POST /devices/detect",
+    "POST /discovery/certificates/watch",
+    "POST /discovery/found/add",
+    "POST /hosts/bulk/apply",
+    "POST /hosts/several/add",
+    "POST /hosts/several/look",
+    "POST /hosts/{id}/check-now",
+    "POST /hosts/{id}/config/copy",
+    "POST /maps/address-search",
+    "POST /outside/check-now",
+    "POST /outside/look",
+    "POST /parents/found/accept",
+    "POST /parents/found/decline",
+    "POST /problems/actions",
+    "POST /snmp-checks/profile",
+    "POST /tags/needs-a-look/accept",
+    "POST /wall-jacks",
+];
+/// The longest answer that is kept, in bytes.
+const MAX_RESULT: usize = 200_000;
 /// Most names looked up for one step.
 const MAX_NAMES: usize = 20;
 
@@ -127,6 +154,11 @@ pub struct StepOutcome {
     /// Why not.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
+    /// What it answered, for the few that are proposed for their answer, such
+    /// as whether a device accepts a credential. Not in a list of proposals.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<Object>)]
+    pub result: Option<Value>,
 }
 
 /// A proposal, for the person who decides.
@@ -842,11 +874,12 @@ async fn run(state: &AppState, caller: &Caller, kept: &[Kept]) -> Vec<StepOutcom
                     held: false,
                     id: None,
                     message: Some(why),
+                    result: None,
                 });
                 break;
             }
         };
-        let step = outcome_of(request, &answer);
+        let step = outcome_of(request, &k.step, &answer);
         // What waits for review is not there yet, so nothing can build on it.
         made.push(if step.held { Value::Null } else { answer.body });
         let go_on = step.ok;
@@ -858,8 +891,23 @@ async fn run(state: &AppState, caller: &Caller, kept: &[Kept]) -> Vec<StepOutcom
     out
 }
 
-fn outcome_of(request: String, answer: &Answer) -> StepOutcome {
+/// The answer of a step, if it is one of [`ANSWERS`], without secrets.
+fn result_of(step: &Step, answer: &Answer) -> Option<Value> {
+    let op = SPEC.find(&step.method, &step.path)?;
+    if !answer.ok() || !ANSWERS.contains(&op.key.as_str()) {
+        return None;
+    }
+    let result = redact(&answer.body);
+    Some(if result.to_string().len() > MAX_RESULT {
+        json!("The answer was too long to keep.")
+    } else {
+        result
+    })
+}
+
+fn outcome_of(request: String, step: &Step, answer: &Answer) -> StepOutcome {
     StepOutcome {
+        result: result_of(step, answer),
         request,
         ok: answer.ok(),
         held: answer.body.get("held").is_some_and(Value::is_i64) && answer.status.as_u16() == 202,
@@ -956,7 +1004,11 @@ pub async fn list(
         .await
         .map_err(internal)?
         .into_iter()
-        .map(|p| view(state, p))
+        .map(|p| {
+            let mut p = view(state, p)?;
+            p.outcome.iter_mut().for_each(|o| o.result = None);
+            Ok(p)
+        })
         .collect()
 }
 
@@ -1037,6 +1089,33 @@ pub async fn reject(
     get(state, caller, id).await
 }
 
+/// An assistant takes back a proposal of its own that still waits.
+pub async fn withdraw(state: &AppState, caller: &Caller, id: i64) -> Result<ProposalView, ApiError> {
+    if assistant(caller).is_none() {
+        return Err(not_found());
+    }
+    // Only finds its own.
+    let p = stored(state, caller, id).await?;
+    let mut conn = state.store.pool().acquire().await.map_err(internal)?;
+    if !store::reject(&mut conn, id, Some("Taken back by the assistant."))
+        .await
+        .map_err(internal)?
+    {
+        return Err(decided_already());
+    }
+    drop(conn);
+    note(
+        state,
+        caller,
+        "assistant.withdraw",
+        Outcome::Success,
+        Some(id),
+        json!({ "app": p.app, "title": p.title }),
+    )
+    .await?;
+    get(state, caller, id).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1082,6 +1161,33 @@ mod tests {
             json!({"tool": "ping", "target": "10.20.0.1", "from": {"host": 1, "own_credential": 2}}),
         );
         assert_eq!(wrong(&s), ["a person's own sign-in is not for an assistant"]);
+    }
+
+    #[test]
+    fn only_answers_without_secrets_are_kept() {
+        for key in ANSWERS {
+            assert!(SPEC.operations.get(key).is_some_and(may_propose), "{key}");
+        }
+        let answer = |body: Value| Answer {
+            status: axum::http::StatusCode::OK,
+            body,
+        };
+        let look = step("POST", "/devices/detect", json!({}));
+        let kept = |s: &Step, body: Value| outcome_of(String::new(), s, &answer(body)).result;
+        assert_eq!(
+            kept(
+                &look,
+                json!({"ok": true, "credential": {"id": 3, "name": "HQ read"}, "near": [{"community": "c1"}]})
+            ),
+            Some(
+                json!({"ok": true, "credential": {"id": 3, "name": "HQ read"}, "near": [{"community": "[redacted]"}]})
+            )
+        );
+        let long = kept(&look, json!("x".repeat(MAX_RESULT)));
+        assert_eq!(long, Some(json!("The answer was too long to keep.")));
+        // A new check can come with the address that a job reports to.
+        let check = step("POST", "/hosts/1/services", json!({}));
+        assert_eq!(kept(&check, json!({"id": 5, "push_url": "https://x"})), None);
     }
 
     #[test]

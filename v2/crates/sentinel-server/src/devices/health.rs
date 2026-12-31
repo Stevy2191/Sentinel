@@ -591,6 +591,10 @@ impl Health {
                 Some(l) if !counts.is_empty() => column(device, l).await?,
                 _ => Column::new(),
             };
+            let second = match &r.label_second {
+                Some(l) if !counts.is_empty() => column(device, l).await?,
+                _ => Column::new(),
+            };
             let without = r.label_without.as_deref().and_then(|p| cut(p).ok());
             fresh.label = counts
                 .into_iter()
@@ -600,6 +604,11 @@ impl Health {
                         Some(w) => clean(&w.replace_all(&t, "")),
                         None => clean(&t),
                     });
+                    let more = second.get(&n).and_then(Value::text).and_then(|t| clean(&t));
+                    let label = match (label, more) {
+                        (Some(l), Some(m)) if l != m => Some(format!("{l}, {m}")),
+                        (l, m) => l.or(m),
+                    };
                     let place = r.label_index.and_then(|i| n.get(i.checked_sub(1)?));
                     (n.clone(), label.or_else(|| place.map(ToString::to_string)))
                 })

@@ -200,7 +200,7 @@ fn now() -> i64 {
 }
 
 fn mac(n: u8) -> String {
-    format!("02:00:00:00:00:{n:02x}")
+    format!("00:00:5e:00:53:{n:02x}")
 }
 
 /// What the firewall has in its ARP table: port, last part and device.
@@ -392,6 +392,62 @@ async fn a_name_that_stays_on_the_device_is_fine() -> Result<()> {
     let look = c.ok("GET", "/api/v2/address-use/look", None).await?;
     assert_eq!(look.as_array().map(Vec::len), Some(1), "{look}");
     assert_eq!(look[0]["address"]["address"], "10.20.50.30");
+    Ok(db.drop_db().await?)
+}
+
+/// Names that nobody has to clean up: shared ones, those of phones and of
+/// devices with two connections, and one that leads to the server itself.
+#[tokio::test]
+async fn names_that_are_only_noise() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let p = place(&mut c, &db).await?;
+    let (o, at) = (p.office, now());
+    // 41 had .40 before; now it is at .41 and somebody else at .40.
+    knows(&db, &p, &[(o, "10.20.50.40", 41)], at - 7200).await?;
+    knows(
+        &db,
+        &p,
+        &[
+            (o, "10.20.50.40", 40),
+            (o, "10.20.50.41", 41),
+            (o, "10.20.50.42", 42),
+            (o, "10.20.50.43", 43),
+            (o, "10.20.50.44", 44),
+        ],
+        at - 60,
+    )
+    .await?;
+    sqlx::query("UPDATE arp_stays SET mac = '8a:00:5e:00:53:44' WHERE address = '10.20.50.44'")
+        .execute(db.store.pool())
+        .await?;
+    let mut conn = db.store.pool().acquire().await?;
+    for (address, name, there) in [
+        ("10.20.50.40", "pc-41.example.org", "10.20.50.41"),
+        ("10.20.50.41", "pc-41.example.org", "10.20.50.41"),
+        // Wired and Wi-Fi.
+        ("10.20.50.42", "laptop-7.example.org", "10.20.50.43"),
+        ("10.20.50.43", "laptop-7.example.org", "10.20.50.43"),
+        ("10.20.50.44", "tablet.example.org", "10.20.50.99"),
+        ("10.20.50.50", "phone.example.org", "10.20.50.99"),
+        ("10.20.50.51", "Phone.example.org", "10.20.50.99"),
+        ("10.20.50.52", "phone.example.org", "10.20.50.99"),
+        ("10.20.50.60", "monitor.example.org", "127.0.1.1"),
+        ("10.20.50.61", "old-pc.example.org", "10.20.50.98"),
+    ] {
+        let there = [there.to_owned()];
+        sentinel_store::connected::named(&mut conn, address, Some(name), None, Some(&there), at).await?;
+    }
+    let mut left: Vec<String> = store::elsewhere(&mut conn)
+        .await?
+        .into_iter()
+        .map(|e| e.address.to_string())
+        .collect();
+    left.sort();
+    assert_eq!(left, ["10.20.50.40", "10.20.50.61"]);
+    drop(conn);
     Ok(db.drop_db().await?)
 }
 

@@ -5,12 +5,19 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use sentinel_store::links_between::{Basis, End, Link, Said, Spotted};
 
+const CDP: &str = "cdp";
+
 /// A link nobody reports any more fades after this many seconds,
 const FADES: i64 = 24 * 3600;
 /// and is gone after this many.
 const GONE: i64 = 7 * FADES;
 /// With more stations than this on a port there is a switch behind it.
 const FEW: i64 = 8;
+
+/// Who has only one cable hears one device over CDP. With this many on a port
+/// there is a switch in between that passes CDP on, and none of them has to be
+/// the one at the other end.
+pub const CROWD: usize = 3;
 
 /// What devices say.
 #[derive(Debug, Clone, Default)]
@@ -23,6 +30,43 @@ pub struct Known {
     pub unreadable: HashSet<i64>,
     /// The bundle of each port that is in one.
     pub bundles: HashMap<i64, i64>,
+    /// The access points. What is on their cable is the rest of the network.
+    pub access_points: HashSet<i64>,
+}
+
+impl Known {
+    /// The ports on which a crowd is heard over CDP.
+    fn crowded(&self) -> HashSet<i64> {
+        let mut heard: HashMap<i64, usize> = HashMap::new();
+        for p in self
+            .said
+            .iter()
+            .filter(|s| s.protocol == CDP)
+            .filter_map(|s| s.port_id)
+        {
+            *heard.entry(p).or_default() += 1;
+        }
+        heard
+            .into_iter()
+            .filter(|(_, n)| *n >= CROWD)
+            .map(|(p, _)| p)
+            .collect()
+    }
+
+    /// Takes out what CDP says through a switch in between: nobody knows from
+    /// it which cable there is.
+    fn split(&self) -> (Known, Vec<Said>) {
+        let crowded = self.crowded();
+        let through = |s: &Said| {
+            s.protocol == CDP
+                && [s.port_id, s.peer_port_id]
+                    .into_iter()
+                    .flatten()
+                    .any(|p| crowded.contains(&p))
+        };
+        let (passed, said) = self.said.iter().cloned().partition(through);
+        (Known { said, ..self.clone() }, passed)
+    }
 }
 
 /// What to do to the links that are kept.
@@ -248,7 +292,7 @@ impl Groups {
 
 /// Where hosts must be that nobody hears: on the port with the fewest others,
 /// among those that lead to nothing we know.
-fn guesses(k: &Known, taken: &HashSet<i64>, groups: &mut Groups) -> Vec<Cable> {
+fn guesses(k: &Known, passed: &[Said], taken: &HashSet<i64>, groups: &mut Groups) -> Vec<Cable> {
     // A server or a phone does not lead on: others can be on its port, such as
     // the virtual servers that run on it.
     let end = |s: &&Said| matches!(s.kind.as_str(), "server" | "phone" | "other");
@@ -259,13 +303,31 @@ fn guesses(k: &Known, taken: &HashSet<i64>, groups: &mut Groups) -> Vec<Cable> {
     let leads_on: HashSet<i64> = taken.difference(&ends).copied().chain(more).collect();
     let on = |p: i64| leads_on.contains(&p) || k.bundles.get(&p).is_some_and(|b| leads_on.contains(b));
     let mut places: BTreeMap<i64, Vec<&Spotted>> = BTreeMap::new();
-    for s in &k.spotted {
+    for s in k
+        .spotted
+        .iter()
+        .filter(|s| !k.access_points.contains(&s.on_host_id))
+    {
         places.entry(s.host_id).or_default().push(s);
     }
     let sees = |who: i64, whom: i64| -> Option<i64> {
         let mut ports = places.get(&whom)?.iter().filter(|s| s.on_host_id == who);
         let one = ports.next()?;
         ports.next().is_none().then_some(one.on_port_id)
+    };
+    // The port of a switch behind which it hears others through this one: they
+    // are on this one too.
+    let hears_through = |who: i64, whom: i64| -> Option<i64> {
+        let there = |peer: i64| {
+            let on = places.get(&peer).into_iter().flatten();
+            on.clone().any(|s| s.on_host_id == whom)
+        };
+        let ports: BTreeSet<i64> = passed
+            .iter()
+            .filter(|s| s.host_id == who && s.peer_id.is_some_and(there))
+            .filter_map(|s| s.port_id)
+            .collect();
+        ports.first().copied().filter(|_| ports.len() == 1)
     };
     let mut found: Vec<(&Spotted, Option<i64>)> = Vec::new();
     for (host, all) in &places {
@@ -275,7 +337,7 @@ fn guesses(k: &Known, taken: &HashSet<i64>, groups: &mut Groups) -> Vec<Cable> {
         if free.get(1).is_some_and(|next| next.stations == best.stations) {
             continue;
         }
-        let back = sees(*host, best.on_host_id);
+        let back = sees(*host, best.on_host_id).or_else(|| hears_through(*host, best.on_host_id));
         // A port with many stations leads to a switch, and this is one only
         // when it has the other in its own table.
         if best.stations > FEW && back.is_none() {
@@ -431,23 +493,50 @@ fn fresh(cables: &[Cable], known: &HashMap<usize, usize>, bundles: &HashMap<i64,
         .collect()
 }
 
+fn only_cdp<'a>(mut sources: impl Iterator<Item = &'a String>) -> bool {
+    sources.all(|s| s == CDP)
+}
+
 /// Works out the links again.
 pub fn work_out(kept: &[Link], k: &Known, at: i64) -> Change {
     let mut gone: Vec<i64> = Vec::new();
+    let crowded = k.crowded();
+    let (k, passed) = k.split();
+    let k = &k;
 
     // First what devices and people say.
-    let said = from_neighbors(k);
+    let mut said = from_neighbors(k);
+    // CDP alone can come through a switch in between; a person knows better.
+    let drawn: HashMap<i64, (i64, i64)> = kept
+        .iter()
+        .filter(|l| l.by_person)
+        .flat_map(|l| [(l.a.port_id, hosts(l)), (l.b.port_id, hosts(l))])
+        .filter_map(|(p, h)| Some((p?, h)))
+        .collect();
+    let overruled = |ends: (Option<i64>, Option<i64>), of: (i64, i64)| {
+        let mut ends = [ends.0, ends.1].into_iter().flatten();
+        ends.any(|p| drawn.get(&p).is_some_and(|h| *h != of))
+    };
+    said.retain(|c| c.basis != Basis::OneEnd || !only_cdp(c.sources.iter()) || !overruled(c.ports, c.hosts));
     let (pairs, used) = (pair_up(kept, &said, &k.bundles), in_use(&said));
     let mut now = fresh(&said, &pairs, &k.bundles);
     let mut open: Vec<Link> = Vec::new();
+    let mut heard_through: Vec<Link> = Vec::new();
     for (i, l) in kept.iter().enumerate() {
         let quiet = k.unreadable.contains(&l.a.host_id) || k.unreadable.contains(&l.b.host_id);
         let elsewhere = [l.a.port_id, l.b.port_id]
             .into_iter()
             .flatten()
             .any(|p| used.contains_key(&p));
+        // It was only heard through a switch in between.
+        let mut ends = [l.a.port_id, l.b.port_id].into_iter().flatten();
+        let passed_on = only_cdp(l.sources.iter())
+            && (ends.any(|p| crowded.contains(&p))
+                || (l.basis == Basis::OneEnd && overruled(ports(l), hosts(l))));
         if let Some(c) = pairs.get(&i) {
             now.push(renewed(l, &said[*c], k, &used, *c));
+        } else if passed_on && !l.by_person {
+            heard_through.push(l.clone());
         } else if elsewhere && !l.by_person {
             // Its port is in use for something else: that cable was moved.
             gone.push(l.id);
@@ -465,14 +554,22 @@ pub fn work_out(kept: &[Link], k: &Known, at: i64) -> Change {
         groups.join(l.a.host_id, l.b.host_id);
         taken.extend([l.a.port_id, l.b.port_id].into_iter().flatten());
     }
-    let new = guesses(k, &taken, &mut groups);
+    let mut new = guesses(k, &passed, &taken, &mut groups);
+    // What came through a switch that nobody knows is better than nothing.
+    let mut late = from_neighbors(&Known {
+        said: passed,
+        ..k.clone()
+    });
+    late.retain(|c| !overruled(c.ports, c.hosts) && groups.join(c.hosts.0, c.hosts.1));
+    new.extend(late);
+    open.extend(heard_through.iter().cloned());
     let (pairs, used) = (pair_up(&open, &new, &k.bundles), in_use(&new));
     now.extend(fresh(&new, &pairs, &k.bundles));
     for (i, l) in open.iter().enumerate() {
         let connected = groups.of(l.a.host_id) == groups.of(l.b.host_id);
         if let Some(c) = pairs.get(&i) {
             now.push(renewed(l, &new[*c], k, &used, *c));
-        } else if l.basis == Basis::WorkedOut && connected {
+        } else if (l.basis == Basis::WorkedOut || heard_through.iter().any(|h| h.id == l.id)) && connected {
             // Something better is known of these two.
             gone.push(l.id);
         } else {
@@ -773,6 +870,88 @@ mod tests {
         other.kind = "phone".to_owned();
         k.said.push(other);
         assert_eq!(found(&k).len(), 2);
+    }
+
+    fn cdp(port: i64, peer: Option<i64>, peer_port: Option<i64>, kind: &str) -> Said {
+        Said {
+            protocol: "cdp".to_owned(),
+            kind: kind.to_owned(),
+            peer_id: peer,
+            ..said(port, 0, peer_port)
+        }
+    }
+
+    /// Switches 1 and 2 are both on switch 3, on 345 and 346. It passes CDP
+    /// on and hears nobody itself.
+    fn a_switch_in_between() -> Known {
+        let mut k = heard(vec![cdp(224, Some(1), Some(109), "switch")]);
+        for port in [109, 224] {
+            k.said.extend((0..12).map(|_| cdp(port, None, None, "phone")));
+        }
+        k.spotted = vec![on(3, 109, 1), on(1, 345, 4), on(2, 346, 20)];
+        k
+    }
+
+    #[test]
+    fn cdp_through_a_switch_is_no_cable() {
+        let k = a_switch_in_between();
+        assert_eq!(found(&k), ["109-345 worked_out", "224-346 worked_out"]);
+        // What was taken for a cable before is gone at once.
+        let alone = heard(vec![cdp(224, Some(1), Some(109), "switch")]);
+        let before = after(&[], &alone, T);
+        assert_eq!(show(&before), ["109-224 one_end"]);
+        let now = after(&before, &k, T + 60);
+        assert_eq!(show(&now), ["109-345 worked_out", "224-346 worked_out"]);
+        assert!(work_out(&now, &k, T + 120).save.is_empty());
+        // Nobody knows the switch in between: they are connected somehow.
+        let unknown = Known {
+            spotted: Vec::new(),
+            ..k.clone()
+        };
+        let kept = after(&[], &unknown, T);
+        assert_eq!(show(&kept), ["109-224 one_end"]);
+        assert!(work_out(&kept, &unknown, T + 60).save.is_empty());
+        // LLDP is never passed on, so that one is there.
+        let mut both = k;
+        both.said.push(said(224, 1, Some(109)));
+        assert!(found(&both).contains(&"109-224 one_end".to_owned()));
+    }
+
+    #[test]
+    fn a_drawn_cable_ends_what_only_cdp_says() {
+        let k = heard(vec![cdp(224, Some(1), Some(109), "switch")]);
+        let mut kept = after(&[], &k, T);
+        let mut drawn = kept[0].clone();
+        (drawn.id, drawn.by_person, drawn.basis) = (9, true, Basis::Person);
+        drawn.a = End {
+            host_id: 2,
+            port_id: Some(224),
+            bundle_id: None,
+        };
+        drawn.b = End {
+            host_id: 3,
+            port_id: Some(346),
+            bundle_id: None,
+        };
+        drawn.sources = vec!["person".to_owned()];
+        kept.push(drawn);
+        // Switch 1 is only connected to the others by what CDP says.
+        let now = after(&kept, &k, T + 60);
+        assert!(show(&now).contains(&"224-346 person".to_owned()));
+        assert!(
+            !work_out(&kept[1..], &k, T)
+                .save
+                .iter()
+                .any(|l| l.basis == Basis::OneEnd)
+        );
+    }
+
+    #[test]
+    fn nothing_hangs_on_the_cable_of_an_access_point() {
+        let mut k = spots(vec![on(1, 501, 2), on(1, 305, 9)]);
+        k.access_points = HashSet::from([5]);
+        k.spotted.push(on(3, 101, 4));
+        assert_eq!(found(&k), ["101-305 worked_out"]);
     }
 
     #[test]

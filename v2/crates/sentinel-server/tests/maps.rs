@@ -1027,6 +1027,55 @@ async fn a_drawn_cable_replaces_a_link_that_is_not_certain() -> Result<()> {
     Ok(())
 }
 
+/// CDP alone can come through a switch that does not speak it, so a person who
+/// draws the real cable is right. What LLDP says is not drawn over.
+#[tokio::test]
+async fn a_drawn_cable_replaces_what_only_cdp_says() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db, "noc", 1).await?;
+    let m = campus(&mut c).await?;
+    let h = m.hosts.clone();
+    let pool = c.state.store.pool().clone();
+    let path = format!("/api/v2/maps/{}", m.main);
+    let port: i64 = sqlx::query_scalar(
+        "UPDATE links SET basis = 'one_end', sources = '{lldp}', b_port_id = NULL
+         WHERE a_host_id = $1 AND b_host_id = $2 RETURNING a_port_id",
+    )
+    .bind(h[CORE])
+    .bind(h[SW1])
+    .fetch_one(&pool)
+    .await?;
+    let body = json!({ "revision": 0, "add": [
+        {"kind": "link", "from": h[CORE], "from_port": port, "to": h[SW1 + 1], "cable": true}
+    ]});
+    let r = c
+        .send("POST", &format!("{path}/changes/preview"), Some(body.clone()))
+        .await?;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+    sqlx::query("UPDATE links SET sources = '{cdp}' WHERE a_port_id = $1")
+        .bind(port)
+        .execute(&pool)
+        .await?;
+    c.ok("POST", &format!("{path}/changes/preview"), Some(body.clone()))
+        .await?;
+    let saved = c.ok("POST", &format!("{path}/changes"), Some(body)).await?;
+    let at_port: Vec<(&Value, &Value)> = saved["links"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|l| l["a"]["port_id"] == port || l["b"]["port_id"] == port)
+        .map(|l| (&l["a"]["host_id"], &l["b"]["host_id"]))
+        .collect();
+    assert_eq!(at_port.len(), 1, "{at_port:?}");
+    assert!(
+        [at_port[0].0, at_port[0].1].contains(&&json!(h[SW1 + 1])),
+        "{at_port:?}"
+    );
+    Ok(db.drop_db().await?)
+}
+
 #[tokio::test]
 async fn only_what_makes_sense_can_be_changed() -> Result<()> {
     let Some(db) = TestDb::migrated().await? else {

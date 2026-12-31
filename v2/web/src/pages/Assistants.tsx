@@ -73,7 +73,7 @@ function Waiting() {
       </h2>
       {failed && (
         <p role="alert" className="border-t border-line bg-crit/10 px-5 py-3 text-sm">
-          “{failed.title}” stopped at step {failed.outcome.length}: {broke?.message} {failed.outcome.length > 1 && 'The steps before it are done.'}
+          Plan {failed.id}, “{failed.title}”, stopped at step {failed.outcome.length}: {broke?.message} {failed.outcome.length > 1 && 'The steps before it are done.'}
         </p>
       )}
       {proposals.isError && !proposals.data ? (

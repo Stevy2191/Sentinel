@@ -302,6 +302,10 @@ pub struct Read {
     /// What each row is called; without it, its number.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<Oid>,
+    /// A second column that is put behind the label, "Internet, wan1", for
+    /// rows that only both together tell apart.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label_second: Option<Oid>,
     /// What does not belong to a name: a pattern that is cut out of each, for
     /// devices that write the state behind it ("Sensor 1, GREEN").
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -759,6 +763,7 @@ impl Read {
             .chain(&self.of)
             .chain(&self.free)
             .chain(&self.label)
+            .chain(&self.label_second)
             .chain(self.only.iter().map(|o| &o.oid))
     }
 
@@ -821,6 +826,9 @@ impl Read {
         }
         if self.left && self.free.is_some() {
             return Err("give left or free, not both".to_owned());
+        }
+        if self.label_second.is_some() && self.label.is_none() {
+            return Err("label_second needs a label".to_owned());
         }
         if let Some(p) = &self.label_without {
             if self.label.is_none() {

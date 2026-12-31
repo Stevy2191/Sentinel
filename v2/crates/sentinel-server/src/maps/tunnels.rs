@@ -158,7 +158,7 @@ mod tests {
             1,
             "x",
             ("203.0.113.1", "198.51.100.1"),
-            "Up, but not for phones",
+            "Up, but not for phones (10.20.44.0/24)",
         );
         assert_eq!(paired(vec![partly])[0].up, Some(true));
     }

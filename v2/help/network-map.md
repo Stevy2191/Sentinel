@@ -57,7 +57,7 @@ routes over OSPF or BGP show as a link, which says that there is a line to write
 
 **The main site** is the one that most others hang from. The **main switch** of a
 site is the one with the role **core**, else **distribution**, else the one with
-the most cables.
+cables to the most other switches, routers and firewalls. Access points do not count.
 
 ## Read it
 
@@ -205,6 +205,14 @@ can add your changes to theirs, or discard yours.
 - **A link:** open the device and look at **Neighbors**. If nothing is there,
   turn on LLDP on both devices, and check that Sentinel can read them over SNMP.
   Or draw the cable by hand.
+
+## A cable is wrong
+
+Some switches pass on what their neighbors say over CDP (a Cisco protocol) without speaking it
+themselves. Two switches behind such a one then seem to share a cable. Sentinel sees through this
+when three or more devices are heard on one port. With fewer, draw the right cable: it takes the
+place of one that a single device told over CDP. Turning on LLDP on the switch in between
+helps as well.
 
 ## Related
 

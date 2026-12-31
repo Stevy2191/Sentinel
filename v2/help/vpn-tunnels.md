@@ -22,7 +22,7 @@ tunnels of other makes yet, nor the VPN of single people who work from home.
 | State | Means |
 | --- | --- |
 | ✓ **Up** | Everything goes through |
-| ▲ **Partly up** | Some of its networks are cut off. The line below says which |
+| ▲ **Partly up** | Some of its networks are cut off. The line below says which, by name and network |
 | ✕ **Down** | Nothing goes through, and somebody wants to know |
 | **Down**, in gray | It is down and nobody watches it. That is normal for a backup, and for a tunnel that only comes up when something uses it |
 

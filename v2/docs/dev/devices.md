@@ -215,14 +215,16 @@ and saves them with `POST /hosts`, three at once; those that fail stay with the 
 
 | Role | When |
 | --- | --- |
-| `wan` | The device passes traffic on and the default route goes out here, to the internet or on a gateway; or else a public address, or a name like `wan1`. Never toward a switch or router of ours |
+| `wan` | The device passes traffic on and the default route goes out here, to the internet or on a gateway; or else a public address, or a name like `wan1`. Also every other line of a FortiGate's SD-WAN with a health check (`roles::lines`), as its routes may name one line only; not a tunnel in it. Never toward a switch or router of ours |
 | `uplink` | A switch or router is there, and it leads up: the default route goes to it, or it is the only one around, or the only router. Not on a device that has a `wan` port: that is the top |
-| `network_link` | Any other switch or router |
+| `network_link` | Any other switch or router. Also a port on which three or more devices are heard over CDP: a switch is there that passes CDP on and says nothing of itself. When it is the only way there is, it is an `uplink` |
 | `access_point`, `phone`, `server` | What the neighbor says it is |
 | `unused` | A port with a connector, down for 7 days. `ifLastChange` tells that at the first look |
 | `access` | Everything else |
 
 - A bundle and its ports share a role.
+- A next hop that begins with 0 is left out of the default route: a FortiGate says `0.0.0.1`
+  where a provider or SD-WAN decides.
 - A port that goes down keeps its role: that is when it matters most. Only access
   points, phones and servers become `unused` after 7 days.
 - `PUT /hosts/{id}/ports/{port}/role` sets one by hand (`role_set`). It then never
@@ -284,6 +286,10 @@ minutes) and gives values of the port: `port.light_in`, `port.light_out` (dBm),
 limits, `port.poe` (a word) and `port.poe_power` (W). An error there never costs
 the ports their values. What a device can tell is looked for every 30 minutes and
 when its ports change.
+
+An EdgeSwitch can lack the standard table (`pethPsePortDetectionStatus`). Then the ports
+come from `agentPethOutputPower` alone: one that gives power is `on`, and of the others only
+"0 W" is known. Not tried on a real switch yet.
 
 | Maker | Optics | Watts of a port |
 | --- | --- | --- |
@@ -408,7 +414,9 @@ told from its parts: a power supply's model is never taken for the switch's.
 - **What it consists of** (`parts.rs`): the same look reads chassis, modules, power
   supplies, fans and optics from ENTITY-MIB, each an item of `host_inventory` under
   its own name with part and serial number. Built-in parts without a number are left
-  out. A part that is not in the table is gone, but only when the table was read to
+  out. Of a stack or pair every chassis is listed, also the one that stands for the device.
+  Supervisors, line cards and network modules are modules, though many are described by their
+  ports ("10GE SFP+"). A part that is not in the table is gone, but only when the table was read to
   its end and the device is up for 15 minutes: modules start later than the switch.
   A change between two looks (4 hours) that is undone again is not seen.
   `GET /api/v2/hosts/{id}/inventory` lists parts and changes.

@@ -179,6 +179,8 @@ struct Known {
     /// Port number by group and port of the PoE table.
     poe: BTreeMap<Index, u32>,
     power: Option<Power>,
+    /// The device has only the table with the watts: no state of its own.
+    only_watts: bool,
 }
 
 /// The optics and the power of the ports of a device between polls.
@@ -620,9 +622,11 @@ impl Extras {
             return Ok(Default::default());
         }
         let port = |n: &Index| known.poe.get(n).copied();
-        let status = column(device, &POE).await?;
-        let status = status.iter().filter_map(|(n, v)| Some((port(n)?, v.int()?)));
-        let status = status.collect();
+        let mut status: BTreeMap<u32, i64> = BTreeMap::new();
+        if !known.only_watts {
+            let said = column(device, &POE).await?;
+            status.extend(said.iter().filter_map(|(n, v)| Some((port(n)?, v.int()?))));
+        }
         let table = match known.power {
             None => return Ok((status, BTreeMap::new())),
             Some(p) => power_table(p),
@@ -631,7 +635,12 @@ impl Extras {
         let watts = watts
             .iter()
             .filter_map(|(n, v)| Some((port(n)?, v.number()? / 1000.0)));
-        Ok((status, watts.filter(|(_, w)| (0.0..=200.0).contains(w)).collect()))
+        let watts: BTreeMap<u32, f64> = watts.filter(|(_, w)| (0.0..=200.0).contains(w)).collect();
+        if known.only_watts {
+            // What gives power is on. None can mean several things.
+            status.extend(watts.iter().filter(|(_, w)| **w > 0.0).map(|(p, _)| (*p, 3)));
+        }
+        Ok((status, watts))
     }
 }
 
@@ -669,6 +678,13 @@ async fn look(device: &mut Device, object_id: Option<&Oid>, places: &Places) -> 
 
     let rows: Vec<Index> = column(device, &POE).await?.into_keys().collect();
     if rows.is_empty() {
+        // An EdgeSwitch has no standard table, but may have its maker's.
+        if !cisco && !is_hp {
+            let rows: Vec<Index> = column(device, &FASTPATH_POE).await?.into_keys().collect();
+            known.poe = numbered(&rows, places);
+            known.power = (!known.poe.is_empty()).then_some(Power::Fastpath);
+            known.only_watts = known.power.is_some();
+        }
         return Ok(known);
     }
     if cisco {

@@ -10,6 +10,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU16, Ordering};
 use std::time::Duration;
 
+use socket2::Type as SockType;
 use surge_ping::{Client, Config, ICMP, PingIdentifier, PingSequence, SurgeError};
 use tokio::task::JoinSet;
 
@@ -133,11 +134,19 @@ pub enum PingError {
     Socket(String),
 }
 
-/// A pinger: one ICMP socket per IP version, shared by every ping.
+/// A pinger. Every ping has a socket of its own.
+///
+/// An unprivileged socket has one ICMP identifier for as long as it lives, and
+/// firewalls and address translation know a ping by its identifier. When the
+/// way to a device changes for a while, a firewall can keep the identifier on
+/// the wrong way for as long as pings with it go on, which is forever for a
+/// check: the device is back and still shows as down. A new socket has a new
+/// identifier. Raw sockets do not need that: there Sentinel numbers each packet
+/// itself, so one of them is shared.
 #[derive(Default)]
 pub struct Pinger {
-    v4: Mutex<Option<Client>>,
-    v6: Mutex<Option<Client>>,
+    raw_v4: Mutex<Option<Client>>,
+    raw_v6: Mutex<Option<Client>>,
     seq: AtomicU16,
 }
 
@@ -148,13 +157,13 @@ impl std::fmt::Debug for Pinger {
 }
 
 impl Pinger {
-    /// A pinger; sockets open on first use.
+    /// A pinger; a socket opens with each ping.
     pub fn new() -> Self {
         Self::default()
     }
 
     fn client(&self, v6: bool) -> Result<Client, PingError> {
-        let slot = if v6 { &self.v6 } else { &self.v4 };
+        let slot = if v6 { &self.raw_v6 } else { &self.raw_v4 };
         let mut slot = slot
             .lock()
             .map_err(|_| PingError::Socket("lock poisoned".to_owned()))?;
@@ -166,7 +175,9 @@ impl Pinger {
             .build();
         match Client::new(&config) {
             Ok(c) => {
-                *slot = Some(c.clone());
+                if c.get_socket().get_type() == SockType::RAW {
+                    *slot = Some(c.clone());
+                }
                 Ok(c)
             }
             Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => Err(PingError::NoPermission(
@@ -185,8 +196,8 @@ impl Pinger {
         let mut tasks = JoinSet::new();
         for n in 0..o.count {
             // A sequence number unique across concurrent pings: with an
-            // unprivileged socket the kernel sets the identifier, so two
-            // pings of the same address must not share sequence numbers.
+            // unprivileged socket the kernel sets the identifier, and it can
+            // give one out again.
             let seq = self.seq.fetch_add(1, Ordering::Relaxed);
             let ident = PingIdentifier(seq.rotate_left(8) ^ 0x5e17);
             let client = client.clone();
@@ -270,6 +281,18 @@ mod tests {
         assert_eq!((o.count, o.size), (1, 1472));
         assert_eq!(o.timeout, Duration::from_millis(100));
         assert_eq!(PingOptions::default().longest(), Duration::from_millis(1800));
+    }
+
+    /// A firewall can keep an identifier on the wrong way after an outage.
+    #[tokio::test]
+    async fn no_two_pings_share_an_unprivileged_socket() {
+        let pinger = Pinger::new();
+        let (Ok(a), Ok(b)) = (pinger.client(false), pinger.client(false)) else {
+            return; // Pings are not allowed on this machine.
+        };
+        let (a, b) = (a.get_socket(), b.get_socket());
+        let same = a.get_native_sock() == b.get_native_sock();
+        assert_eq!(same, a.get_type() == SockType::RAW);
     }
 
     /// Pings the loopback address when this machine allows it; otherwise

@@ -106,6 +106,17 @@ fn networks(first: Option<Ipv4Addr>, last: Option<Ipv4Addr>) -> Vec<String> {
     }
 }
 
+/// What a phase 2 is called: its name, unless that is the one of the tunnel,
+/// and the network it is for. One name can stand for several networks.
+fn part(name: Option<String>, networks: &[String]) -> String {
+    match (name, networks.first()) {
+        (Some(name), Some(net)) => format!("{name} ({net})"),
+        (Some(one), None) => one,
+        (None, Some(net)) => net.clone(),
+        (None, None) => "a part".to_owned(),
+    }
+}
+
 /// The state of a tunnel, from those of its parts: which are up.
 fn state(parts: &[(&str, bool)]) -> (State, String) {
     let down: Vec<&str> = parts.iter().filter(|p| !p.1).map(|p| p.0).collect();
@@ -269,12 +280,13 @@ fn gathered(rows: &[Index], columns: &BTreeMap<u32, Column>) -> BTreeMap<String,
             ..About::default()
         };
         for row in rows {
-            for net in networks(ip(of(FIRST, row)), ip(of(LAST, row))) {
+            let behind = networks(ip(of(FIRST, row)), ip(of(LAST, row)));
+            let part = part(text(PHASE_2, row).filter(|n| n != name), &behind);
+            for net in behind {
                 if about.networks.len() < MOST_NETWORKS && !about.networks.contains(&net) {
                     about.networks.push(net);
                 }
             }
-            let part = text(PHASE_2, row).unwrap_or_else(|| "a part".to_owned());
             about.parts.insert(row.clone(), part);
         }
         all.insert(name.clone(), about);
@@ -362,7 +374,9 @@ mod tests {
         let all = gathered(&rows, &columns);
         assert_eq!(all.keys().collect::<Vec<_>>(), ["annex", "shop"]);
         assert_eq!(all["annex"].networks, ["10.20.40.0/22", "10.20.44.0/24"]);
-        assert_eq!(all["annex"].parts[&vec![1, 2]], "phones");
+        assert_eq!(all["annex"].parts[&vec![1, 2]], "phones (10.20.44.0/24)");
+        // It has the name of the tunnel.
+        assert_eq!(all["shop"].parts[&vec![2, 1]], "10.20.70.0/24");
         assert_eq!(
             (all["annex"].gateway, all["shop"].gateway),
             (a("203.0.113.20"), None)

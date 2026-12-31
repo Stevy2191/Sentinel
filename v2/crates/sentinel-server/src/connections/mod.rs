@@ -1,9 +1,12 @@
 //! What is connected to what (phase 4, B), worked out from what devices were
 //! read to say. Developer notes: `v2/docs/dev/connections.md`.
 
+use std::collections::HashSet;
 use std::time::Duration;
 
+use sentinel_store::tags::TagChoice;
 use sentinel_store::{Store, StoreError, links_between as store};
+use sqlx::PgConnection;
 
 pub mod address_use;
 pub mod around;
@@ -55,11 +58,13 @@ pub async fn work_out(s: &Store, at: i64) -> Result<(), StoreError> {
     let mut tx = s.pool().begin().await?;
     store::lock(&mut tx).await?;
     let kept = store::list(&mut tx).await?;
+    let access_points = access_points(&mut tx).await?;
     let known = links::Known {
         said: store::said(&mut tx, at).await?,
         spotted: store::spotted(&mut tx, at).await?,
         unreadable: store::unreadable(&mut tx, at).await?.into_iter().collect(),
         bundles: store::bundles(&mut tx).await?.into_iter().collect(),
+        access_points,
     };
     let change = links::work_out(&kept, &known, at);
     store::remove(&mut tx, &change.gone).await?;
@@ -68,4 +73,13 @@ pub async fn work_out(s: &Store, at: i64) -> Result<(), StoreError> {
     }
     tx.commit().await?;
     Ok(())
+}
+
+/// The hosts whose Role says that they are access points.
+async fn access_points(conn: &mut PgConnection) -> Result<HashSet<i64>, StoreError> {
+    let roles = crate::tags::by_built_in(conn, "role")
+        .await
+        .map_err(crate::tags::as_store)?;
+    let is = |c: &TagChoice| c.built_in.as_deref() == Some("wireless_ap");
+    Ok(roles.into_iter().filter(|(_, c)| is(c)).map(|(h, _)| h).collect())
 }
