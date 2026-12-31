@@ -1,7 +1,7 @@
 import { Fragment, useRef, type ReactNode } from 'react'
 import { useKeys } from '../app/keys'
 import { ErrorState } from '../feedback/ErrorState'
-import { Button, Checkbox, PhoneSort, Popover, cx, useNarrow, type SortState } from '../ui'
+import { Button, Checkbox, ColumnEdge, PhoneSort, Popover, cx, useColumnWidths, useNarrow, type SortState } from '../ui'
 import { PAGE_SIZE } from './list-state'
 
 export interface DataColumn<T> {
@@ -162,6 +162,7 @@ function Rows<T>({ columns, rows, rowKey, label, sort, onSort, groupOf, selectio
     selection?.onChange(next)
   }
   const body = useRef<HTMLTableSectionElement>(null)
+  const table = useColumnWidths(label)
   const move = (by: 1 | -1) => {
     const all = [...(body.current?.querySelectorAll<HTMLElement>('tr[data-row]') ?? [])]
     const at = all.findIndex((r) => r.contains(document.activeElement))
@@ -173,7 +174,7 @@ function Rows<T>({ columns, rows, rowKey, label, sort, onSort, groupOf, selectio
     k: () => move(-1),
   })
   return (
-    <table className="w-full border-collapse text-sm" aria-label={label}>
+    <table ref={table} className="one-line w-full border-collapse text-sm" aria-label={label}>
       <thead className="sticky top-0 z-10 bg-surface">
         <tr>
           {selection && (
@@ -196,6 +197,9 @@ function Rows<T>({ columns, rows, rowKey, label, sort, onSort, groupOf, selectio
               <th
                 key={c.key}
                 scope="col"
+                data-col={c.key}
+                data-fixed={c.header ? undefined : ''}
+                aria-label={c.header || undefined}
                 aria-sort={active ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined}
                 className={cx('whitespace-nowrap border-b border-line px-3 xl:px-4 text-left font-medium text-muted', compact ? 'py-2' : 'py-2.5', c.className)}
               >
@@ -209,6 +213,7 @@ function Rows<T>({ columns, rows, rowKey, label, sort, onSort, groupOf, selectio
                 ) : (
                   c.header
                 )}
+                {c.header && <ColumnEdge of={c.header} />}
               </th>
             )
           })}

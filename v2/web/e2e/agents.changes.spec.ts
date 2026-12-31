@@ -364,7 +364,7 @@ test('an agent waits for approval, and one is removed', async ({ page }) => {
   await expect(remove).toContainText('sudo apt purge sentinel-agent')
   await remove.getByRole('button', { name: 'Remove the agent' }).click()
   await expect(old).toContainText('Removed')
-  await page.getByLabel('State').selectOption('revoked')
+  await page.getByRole('combobox', { name: 'State' }).selectOption('revoked')
   await expect(agents.getByRole('row', { name: /app-02/ })).toHaveCount(0)
 })
 

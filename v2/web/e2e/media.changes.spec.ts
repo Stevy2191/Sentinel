@@ -32,7 +32,7 @@ test('the delivery log shows what came of each message', async ({ page }) => {
   await page.goto('/alerting/log')
   const table = page.getByRole('table', { name: 'Messages' })
   await expect(table.getByRole('row', { name: /sam@old.example.org/ }).first()).toContainText('Failed after 4 tries')
-  await page.getByLabel('Outcome').selectOption('Outcome: sent')
+  await page.getByRole('combobox', { name: 'Outcome' }).selectOption('Outcome: sent')
   await expect(table.getByRole('row', { name: /sam@old.example.org/ })).toHaveCount(0)
   await expect(table.getByRole('row', { name: /Still open: annex-dist-01 is down/ })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Export CSV' })).toHaveAttribute('href', /state=sent/)

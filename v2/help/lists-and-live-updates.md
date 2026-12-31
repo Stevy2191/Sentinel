@@ -92,6 +92,20 @@ the screen.
 The filters are in the page's address. Bookmark it, or send it to a
 colleague; they see the same list, limited to the sites they have access to.
 
+## Column widths
+
+Each value is on one line, in every list. Text that has no room ends in "…"; point at it to
+read all of it.
+
+- **Drag** the thin line beside a column's name to make the column wider or narrower. The
+  columns next to it give or take the room, so a list never gets wider than the page.
+- **Double-click** that line to give the whole list its usual widths again.
+- With the keyboard: **Tab** to the line, then **Left** and **Right**; **Enter** gives the
+  usual widths.
+
+The widths are remembered for each list, in this browser. A phone shows cards, so there is
+nothing to drag. Small tables inside cards are not all like this.
+
 ## In every list
 
 The other lists, from [Sites](sites.md) to users, credentials and what a
