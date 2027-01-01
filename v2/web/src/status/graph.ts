@@ -118,6 +118,7 @@ const NAMES: Record<string, string> = {
   media_streams: 'Streams',
   media_converted: 'Converted streams',
   media_bandwidth: 'Bandwidth sent',
+  media_bandwidth_5m: 'Bandwidth sent, 5 min average',
   media_node_state: 'Node',
   media_node_jobs: 'Node, jobs',
   media_titles: 'Titles',

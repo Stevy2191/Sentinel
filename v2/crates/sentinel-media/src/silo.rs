@@ -147,6 +147,7 @@ struct Series {
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
 struct Point {
+    t: String,
     egress_kbps: Option<f64>,
 }
 
@@ -493,15 +494,30 @@ fn watched_of(p: &Play) -> Watched {
     }
 }
 
-/// What went out in the last whole minute. The newest point is of a minute
-/// that is not over.
+/// What went out in the last whole minute, and on average in the last five:
+/// players fetch ahead and then pause, so that one minute is often 0. The
+/// newest point may still lack what some of the servers sent.
 fn of_series(answer: &mut Answer, series: &Series) {
-    let mut last = series.points.iter().rev();
-    let whole = last.nth(usize::from(series.points.len() > 1));
-    if let Some(kbps) = whole.and_then(|p| p.egress_kbps) {
+    let newest = usize::from(series.points.len() > 1);
+    let mut whole = series.points.iter().rev().skip(newest).peekable();
+    let Some(last) = whole.peek() else { return };
+    if let Some(kbps) = last.egress_kbps {
         answer
             .number("media_bandwidth", "", "bps", kbps * 1000.0)
             .graphed();
+    }
+    // Minutes that Silo did not measure are missing, and are not 0.
+    let Ok(end) = last.t.parse::<Timestamp>() else {
+        return;
+    };
+    let recent = whole.take_while(|p| {
+        let t = p.t.parse::<Timestamp>();
+        t.is_ok_and(|t| end.duration_since(t).as_secs() < 5 * 60)
+    });
+    let sent: Vec<f64> = recent.filter_map(|p| p.egress_kbps).collect();
+    if !sent.is_empty() {
+        let average = sent.iter().sum::<f64>() / count(sent.len());
+        answer.number("media_bandwidth_5m", "", "bps", (average * 1000.0).round());
     }
 }
 
@@ -720,7 +736,37 @@ mod tests {
         assert!(sent(r#"{"points": []}"#).is_empty() && sent("{}").is_empty());
         let mut a = Answer::default();
         of_series(&mut a, &recorded!("timeseries"));
-        assert_eq!(said(&a), ["bandwidth 0bps graph"]);
+        assert_eq!(said(&a), ["bandwidth 0bps graph", "bandwidth_5m 1000bps"]);
+    }
+
+    #[test]
+    fn a_pause_is_not_nothing_over_five_minutes() {
+        let sent = |minutes: &[(u32, u32)]| {
+            let point = |(t, kbps): &(u32, u32)| {
+                format!(r#"{{"t": "2026-12-29T01:{t:02}:00.000Z", "egress_kbps": {kbps}}}"#)
+            };
+            let points: Vec<String> = minutes.iter().map(point).collect();
+            let mut a = Answer::default();
+            of_series(&mut a, &of(&format!(r#"{{"points": [{}]}}"#, points.join(","))));
+            said(&a)
+        };
+        // Minute 10 is too old, and 16 is not complete yet.
+        let paused = [
+            (10, 9000),
+            (11, 10_000),
+            (12, 0),
+            (13, 0),
+            (14, 0),
+            (15, 0),
+            (16, 700),
+        ];
+        assert_eq!(sent(&paused), ["bandwidth 0bps graph", "bandwidth_5m 2000000bps"]);
+        // A minute that is missing does not count as 0.
+        let gap = [(3, 9000), (12, 4000), (15, 2000), (16, 0)];
+        assert_eq!(
+            sent(&gap),
+            ["bandwidth 2000000bps graph", "bandwidth_5m 3000000bps"]
+        );
     }
 
     #[test]

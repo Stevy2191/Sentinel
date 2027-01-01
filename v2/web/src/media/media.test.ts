@@ -1,11 +1,17 @@
 import { describe, expect, it } from 'vitest'
 import type { Offer } from '../devices/devices'
 import type { DeviceValue } from '../devices/ports'
-import { factsText, hostOf, librariesOf, nodesOf, partsOf, toChoose, toMediaChecks } from './media'
+import { factsText, hostOf, librariesOf, logUrl, nodesOf, partsOf, toChoose, toMediaChecks } from './media'
 
 const offer = (metric: string, more: Partial<Offer> = {}): Offer => ({ name: metric, params: metric ? { part: 'health', metric, instance: '' } : { part: 'answers', app: 'silo' }, recommend: 'watch', now: '', state: 'ok', value: null, unit: '', ...more })
 
 describe('media servers', () => {
+  it('knows where the log is', () => {
+    expect(logUrl({ app: 'silo', url: 'https://media.example.org/' }, 'warning')).toBe('https://media.example.org/admin/logs?level=warn')
+    expect(logUrl({ app: 'silo', url: 'https://example.org/silo' }, 'error')).toBe('https://example.org/silo/admin/logs?level=error')
+    expect(logUrl({ app: 'other', url: 'https://example.org' }, 'error')).toBeUndefined()
+  })
+
   it('says what was found', () => {
     expect(factsText([offer('media_titles'), offer('media_titles'), offer('media_uptime', { value: 3 * 86_400 })])).toBe('2 libraries, up for 3 days')
     expect(factsText([offer('media_titles')])).toBe('1 library')

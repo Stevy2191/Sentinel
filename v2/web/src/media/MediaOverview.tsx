@@ -19,7 +19,7 @@ import { bytes, uptime } from '../system/health'
 import { Time } from '../time/Time'
 import { Card } from '../ui'
 import { Chip } from '../ui/Chip'
-import { librariesOf, nodesOf, partsOf, type HostMedia, type Part } from './media'
+import { librariesOf, logUrl, nodesOf, partsOf, type HostMedia, type Part } from './media'
 import { NowPlaying } from './NowPlaying'
 import { LastWatched } from './WatchHistory'
 
@@ -47,7 +47,7 @@ export function MediaOverview({ host, media, services = [], problems, mayWatch, 
   const check = (metric: string, instance = '') => checkOf(metric, instance, offers, services, 'media')
   const answers = services.find((s) => s.id === media.service_id)
   const now = (metric: string) => valueOf(values, metric)
-  const [streams, sent, cpu, memory, used, total, up] = ['media_streams', 'media_bandwidth', 'media_cpu_pct', 'media_memory_pct', 'media_memory_used', 'media_memory_total', 'media_uptime'].map(now)
+  const [streams, sent, average, cpu, memory, used, total, up] = ['media_streams', 'media_bandwidth', 'media_bandwidth_5m', 'media_cpu_pct', 'media_memory_pct', 'media_memory_used', 'media_memory_total', 'media_uptime'].map(now)
   const converted = now('media_converted')?.value
   const load = now('media_load_1')?.value
   const libraries = librariesOf(values)
@@ -69,8 +69,10 @@ export function MediaOverview({ host, media, services = [], problems, mayWatch, 
           </GlanceTile>
         )}
         {sent?.value != null && (
-          <GlanceTile name="Sending now" to="graphs" value={formatValue(sent.value, sent.unit)}>
-            {high(sent)}
+          <GlanceTile name="Sent in the last minute" to="graphs" value={formatValue(sent.value, sent.unit)}>
+            {average?.value != null && <span className="whitespace-nowrap">5 min average {formatValue(average.value, average.unit)}</span>}
+            {average?.value != null && high(sent) && ' · '}
+            <span className="whitespace-nowrap">{high(sent)}</span>
           </GlanceTile>
         )}
         {cpu?.value != null && (
@@ -118,7 +120,7 @@ export function MediaOverview({ host, media, services = [], problems, mayWatch, 
           <DiskTable disks={media.disks} check={(name) => check('media_storage_pct', name)} />
         </div>
         <div className="grid min-w-0 content-start gap-4 md:grid-cols-2 xl:grid-cols-1">
-          <HealthCard parts={partsOf(values)} nodes={nodesOf(values)} errors={now('media_errors')?.value} warnings={now('media_warnings')?.value} failed={now('media_playback_problems_month')?.value} restart={values.find((v) => v.metric === 'media_restart_needed')?.text === 'yes'} />
+          <HealthCard media={media} parts={partsOf(values)} nodes={nodesOf(values)} errors={now('media_errors')?.value} warnings={now('media_warnings')?.value} failed={now('media_playback_problems_month')?.value} restart={values.find((v) => v.metric === 'media_restart_needed')?.text === 'yes'} />
           {mayWatch && <LastWatched host={host} onAll={() => onTab('watched')} />}
           <Card title="About">
             <Facts
@@ -190,7 +192,20 @@ function Facts({ rows }: { rows: Array<[string, ReactNode]> }) {
   )
 }
 
+/** "6 warnings"; opens them in the log of the media server. */
+function LogCount({ count, level, media }: { count: number; level: 'error' | 'warning'; media: HostMedia }) {
+  const text = `${count} ${level}${count === 1 ? '' : 's'}`
+  const url = logUrl(media, level)
+  if (!count || !url) return text
+  return (
+    <a href={url} target="_blank" rel="noopener noreferrer" className="whitespace-nowrap text-brand hover:underline">
+      {text} <span aria-hidden>↗</span>
+    </a>
+  )
+}
+
 interface HealthCardProps {
+  media: HostMedia
   parts: Part[]
   nodes: Part[]
   errors: number | null | undefined
@@ -199,7 +214,7 @@ interface HealthCardProps {
   restart: boolean
 }
 
-function HealthCard({ parts, nodes, errors, warnings, failed, restart }: HealthCardProps) {
+function HealthCard({ media, parts, nodes, errors, warnings, failed, restart }: HealthCardProps) {
   const rows: Array<[string, ReactNode]> = [
     ...[...parts, ...nodes].map((p): [string, ReactNode] => [
       p.name,
@@ -208,7 +223,16 @@ function HealthCard({ parts, nodes, errors, warnings, failed, restart }: HealthC
         <span className="text-muted">{p.more}</span>
       </span>,
     ]),
-    ['Errors, 24 h', errors != null && `${errors}${warnings != null ? ` and ${warnings} ${warnings === 1 ? 'warning' : 'warnings'}` : ''}`],
+    [
+      'Log, 24 h',
+      (errors != null || warnings != null) && (
+        <span key="log">
+          {errors != null && <LogCount count={errors} level="error" media={media} />}
+          {errors != null && warnings != null && ', '}
+          {warnings != null && <LogCount count={warnings} level="warning" media={media} />}
+        </span>
+      ),
+    ],
     ['Playback problems', failed != null && `${failed} in 30 days`],
     ['Restart', restart && 'Changed settings wait for one'],
   ]

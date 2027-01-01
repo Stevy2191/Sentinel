@@ -15,6 +15,8 @@ export interface MediaApp {
   /** Where its key is made, and which one is enough. */
   key: { before: string; permission: string; after: string }
   example: string
+  /** The page of its own log with one level, from its address. */
+  log: (level: 'error' | 'warning') => string
 }
 
 /** Those that Sentinel can read, in the order they are offered. */
@@ -24,8 +26,15 @@ export const APPS: [MediaApp, ...MediaApp[]] = [
     name: 'Silo',
     key: { before: 'In Silo, open Admin > Sign-in & Security > API Keys and make a key that is limited to', permission: 'admin:monitor:read', after: 'It can read, and change nothing.' },
     example: 'https://media.example.org',
+    log: (level) => `admin/logs?level=${level === 'error' ? 'error' : 'warn'}`,
   },
 ]
+
+/** Where to read its own log; `undefined` when it has no page for it. */
+export function logUrl(media: Pick<HostMedia, 'app' | 'url'>, level: 'error' | 'warning'): string | undefined {
+  const page = APPS.find((a) => a.id === media.app)?.log(level)
+  return page && `${media.url.replace(/\/+$/, '')}/${page}`
+}
 
 /** What `/media/test` found. */
 export interface MediaFound {
