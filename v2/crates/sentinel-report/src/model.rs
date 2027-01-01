@@ -133,6 +133,15 @@ pub enum Block {
         top: f64,
         /// `top` in words.
         top_text: String,
+        /// The bottom of the scale; below zero for values that can be.
+        #[serde(default)]
+        low: f64,
+        /// `low` in words.
+        #[serde(default = "zero")]
+        low_text: String,
+        /// Limits, drawn across.
+        #[serde(default)]
+        limits: Vec<Limit>,
         /// When it began and ended (0 to 1).
         trouble: (f64, f64),
         /// Words under the line, with their place (0 to 1).
@@ -143,6 +152,20 @@ pub enum Block {
         /// In words.
         text: String,
     },
+}
+
+fn zero() -> String {
+    "0".to_owned()
+}
+
+/// A limit in a chart.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, ToSchema)]
+#[schema(as = ReportLimit)]
+pub struct Limit {
+    /// Where, on the scale of the chart.
+    pub at: f64,
+    /// In words: `10 %`.
+    pub text: String,
 }
 
 /// One large figure.

@@ -38,7 +38,7 @@ export type Block =
   | { type: 'bars'; items: Bar[] }
   | { type: 'columns'; items: Bar[] }
   | { type: 'days'; from: string; to: string; items: Array<{ label: string; shown: string; missed?: boolean; days: string }> }
-  | { type: 'line'; label: string; points: Array<[number, number | null]>; top: number; top_text: string; trouble: [number, number]; ticks: Array<[number, string]> }
+  | { type: 'line'; label: string; points: Array<[number, number | null]>; top: number; top_text: string; low?: number; low_text?: string; limits?: Array<{ at: number; text: string }>; trouble: [number, number]; ticks: Array<[number, string]> }
   | { type: 'nothing'; text: string }
 
 export type Kind = 'incident' | 'period'
@@ -62,10 +62,12 @@ export interface Part {
   text?: string
   /** Of availability: what gets a row. */
   per?: 'site' | 'device'
-  /** Of a timeline: the entries to leave out. */
+  /** Rows to leave out, by their keys. */
   without?: string[]
   /** Of a timeline: entries that people added, in the report's time zone. */
   notes?: Array<{ at: string; text: string }>
+  /** Rows that people added: a text for each column. */
+  added?: string[][]
   /** Of a chart: the value it shows. */
   value?: number
 }

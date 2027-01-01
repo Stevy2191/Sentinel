@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT root_id AS \"root_id!\" FROM problems\n           WHERE id = ANY($1) AND root_id IS NOT NULL AND root_id <> ALL($1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "root_id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "problems",
+            "name": "root_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "655f84c116b98f894d2831a65d612dad246e254c577f56abc06487820f59a40c"
+}

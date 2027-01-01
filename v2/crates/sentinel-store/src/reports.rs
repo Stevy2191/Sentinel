@@ -70,6 +70,11 @@ pub struct Incident {
     pub cause: Option<String>,
     /// What fixed it, as somebody wrote.
     pub fix: Option<String>,
+    /// How its service is checked; `""` for the host itself, or when the
+    /// service is gone.
+    pub kind: String,
+    /// The value its service looks at, when it is one of a device's.
+    pub metric: String,
 }
 
 /// The problems that count, the oldest first (at most 20,000).
@@ -84,9 +89,11 @@ pub async fn incidents(conn: &mut PgConnection, c: &Counted<'_>) -> Result<Vec<I
                 p.trigger = '' AND (p.service = '' OR p.output LIKE 'The port is down%' OR EXISTS (
                     SELECT 1 FROM services s WHERE s.host_id = p.host_id AND s.name = p.service AND s.kind IN {TELLS_UP})) AS down,
                 (SELECT e.text FROM problem_events e WHERE e.problem_id = p.id AND e.kind = 'comment'
-                   AND e.detail -> 'fixed' = 'true' ORDER BY e.id DESC LIMIT 1) AS fix
+                   AND e.detail -> 'fixed' = 'true' ORDER BY e.id DESC LIMIT 1) AS fix,
+                coalesce(sv.kind, '') AS kind, coalesce(sv.params ->> 'metric', '') AS metric
          FROM problems p JOIN problem_hosts h ON h.id = p.host_id JOIN places pl ON pl.id = h.folder_id
          LEFT JOIN problem_causes c ON c.problem_id = p.id
+         LEFT JOIN services sv ON sv.host_id = p.host_id AND sv.name = p.service
          WHERE ($1::bigint[] IS NULL OR h.folder_id = ANY($1)) AND ($3::bigint[] IS NULL OR p.host_id = ANY($3))
            AND ($4::bigint[] IS NULL OR p.id = ANY($4)) AND ($5::text[] IS NULL OR p.shown_severity = ANY($5))
            AND p.opened_at < to_timestamp($6::BIGINT) AND (p.closed_at IS NULL OR p.closed_at > to_timestamp($7::BIGINT))
@@ -163,6 +170,58 @@ pub async fn sites_of(conn: &mut PgConnection, hosts: &[i64]) -> Result<Vec<(i64
         .bind(None::<i64>)
         .fetch_all(&mut *conn)
         .await?)
+}
+
+/// The problems that these came from, without those among them.
+pub async fn roots(conn: &mut PgConnection, problems: &[i64]) -> Result<Vec<i64>, StoreError> {
+    Ok(sqlx::query_scalar!(
+        r#"SELECT DISTINCT root_id AS "root_id!" FROM problems
+           WHERE id = ANY($1) AND root_id IS NOT NULL AND root_id <> ALL($1)"#,
+        problems
+    )
+    .fetch_all(&mut *conn)
+    .await?)
+}
+
+/// Whether these hosts answered all the time between two moments (Unix
+/// seconds). Hosts that are not checked themselves are left out, and all of
+/// them when the history of states does not go back that far.
+pub async fn online(
+    conn: &mut PgConnection,
+    hosts: &[i64],
+    from: i64,
+    to: i64,
+) -> Result<Vec<(i64, bool)>, StoreError> {
+    let rows = sqlx::query!(
+        r#"SELECT h.id, NOT (
+                  EXISTS (SELECT 1 FROM state_changes c WHERE c.host_id = h.id AND c.service = '' AND c.state_type = 'hard'
+                            AND c.state IN ('DOWN', 'UNREACHABLE')
+                            AND c.at BETWEEN to_timestamp($2::BIGINT) AND to_timestamp($3::BIGINT))
+                  OR coalesce((SELECT c.state IN ('DOWN', 'UNREACHABLE') FROM state_changes c
+                               WHERE c.host_id = h.id AND c.service = '' AND c.at < to_timestamp($2::BIGINT)
+                               ORDER BY c.id DESC LIMIT 1), false)) AS "online!"
+           FROM hosts h
+           WHERE h.id = ANY($1) AND h.check_mode <> 'none'
+             AND EXISTS (SELECT 1 FROM state_changes c WHERE c.at < to_timestamp($2::BIGINT))"#,
+        hosts,
+        from,
+        to
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    Ok(rows.into_iter().map(|r| (r.id, r.online)).collect())
+}
+
+/// When a device last started (Unix seconds), as far as it says so.
+pub async fn started(conn: &mut PgConnection, host: i64) -> Result<Option<i64>, StoreError> {
+    Ok(sqlx::query_scalar!(
+        r#"SELECT extract(epoch FROM coalesce(restarted_at, booted_at))::BIGINT AS at
+           FROM snmp_devices WHERE host_id = $1"#,
+        host
+    )
+    .fetch_optional(&mut *conn)
+    .await?
+    .flatten())
 }
 
 /// A planned downtime.

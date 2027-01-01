@@ -3,15 +3,18 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use sentinel_report::{Block, Cell, Document, Figure, Section, Tone};
-use sentinel_store::reports::{CutOff, Entry, FollowUp, Incident, Told};
+use sentinel_report::{Block, Cell, Document, Figure, Limit, Section, Tone};
+use sentinel_store::problem_list::SEVERITIES;
+use sentinel_store::reports::{CutOff, Entry, FollowUp, Incident, Planned, Told};
 use serde::Serialize;
 use utoipa::ToSchema;
 
 use super::period::{Frame, cell, column, follow_ups, named, title};
+use super::reading::{Amount, read};
 use super::setup::Part;
 use super::time::{Clock, counted, lasted, long_day};
-use super::{Basis, cause_name, paper_look};
+use super::unit::{amount, figure as number, round_up, scaled};
+use super::{Basis, paper_look};
 use crate::alerts::message;
 
 /// The most points of a line.
@@ -38,6 +41,16 @@ pub struct Facts {
     pub follow_ups: Vec<FollowUp>,
     /// The chart.
     pub chart: Option<Chart>,
+    /// Whether each host answered all the time; those not known are left out.
+    pub online: HashMap<i64, bool>,
+    /// Problems that these came from.
+    pub roots: Vec<Incident>,
+    /// Other problems at the same site that began in the same minutes.
+    pub around: Vec<Incident>,
+    /// Planned work that was going on when it began.
+    pub planned: Vec<Planned>,
+    /// When the device that was down last started.
+    pub started: Option<i64>,
 }
 
 /// A value around the incident.
@@ -53,6 +66,18 @@ pub struct Chart {
     pub to: i64,
     /// Time and value.
     pub points: Vec<(i64, f64)>,
+    /// The problem whose value it is; `None` for another one that a person
+    /// chose.
+    pub of: Option<i64>,
+    /// The value in the weeks before, where that says something.
+    pub before: Vec<(i64, f64)>,
+}
+
+impl Chart {
+    /// Whether this is an amount of what the chart shows.
+    pub fn measures(&self, a: &Amount) -> bool {
+        a.unit.trim_start_matches('°') == self.unit.trim().trim_start_matches('°')
+    }
 }
 
 /// An entry that a timeline can have, for choosing.
@@ -83,18 +108,24 @@ pub fn bounds(f: &Facts) -> (i64, i64) {
     (from, to.max(from))
 }
 
-struct Paper<'a> {
-    clock: &'a Clock,
-    facts: &'a Facts,
+/// A report while it is put together.
+pub(super) struct Paper<'a> {
+    pub(super) clock: &'a Clock,
+    pub(super) facts: &'a Facts,
     basis: &'a Basis,
-    from: i64,
-    to: i64,
-    open: bool,
+    pub(super) from: i64,
+    pub(super) to: i64,
+    pub(super) open: bool,
 }
 
+/// What names the rows of each part, so that people can change them one by
+/// one: what a row is about, not its place.
+pub type Keys = BTreeMap<String, Vec<String>>;
+
 /// Puts the report together.
-pub fn build(basis: &Basis, clock: &Clock, facts: &Facts, frame: Frame) -> Document {
+pub fn build(basis: &Basis, clock: &Clock, facts: &Facts, frame: Frame) -> (Document, Keys) {
     let paper = Paper::new(basis, clock, facts);
+    let mut keys = Keys::new();
     let sections = basis
         .parts
         .iter()
@@ -104,16 +135,21 @@ pub fn build(basis: &Basis, clock: &Clock, facts: &Facts, frame: Frame) -> Docum
             kind: p.kind.clone(),
             title: p.title.clone(),
             new_page: p.new_page,
-            blocks: paper.part(p, &frame.words),
+            blocks: {
+                let (blocks, rows) = paper.part(p, &frame.words);
+                keys.insert(p.id.clone(), rows);
+                blocks
+            },
         })
         .collect();
-    Document {
+    let paper = Document {
         title: frame.title,
         subtitle: format!("Incident report · {}", long_day(clock.day(paper.from))),
         about: frame.about,
         look: paper_look(&basis.look),
         sections,
-    }
+    };
+    (paper, keys)
 }
 
 /// Everything a timeline can have.
@@ -142,7 +178,7 @@ fn kinds(names: impl Iterator<Item = String>) -> String {
 }
 
 /// `Access switch` as it stands in a sentence; `UPS` stays.
-fn within_words(kind: &str) -> String {
+pub(super) fn within_words(kind: &str) -> String {
     let mut c = kind.chars();
     match (c.next(), c.next()) {
         (Some(a), Some(b)) if b.is_lowercase() => a.to_lowercase().chain(kind.chars().skip(1)).collect(),
@@ -184,59 +220,67 @@ impl<'a> Paper<'a> {
         }
     }
 
-    fn part(&self, p: &Part, words: &BTreeMap<String, String>) -> Vec<Block> {
-        let nothing = |text: &str| {
-            vec![Block::Nothing {
-                text: text.to_owned(),
-            }]
+    /// What a part shows, and what names its rows.
+    fn part(&self, p: &Part, words: &BTreeMap<String, String>) -> (Vec<Block>, Vec<String>) {
+        let text = |own: String| {
+            let text = words.get(&p.id).cloned().unwrap_or(own);
+            (vec![Block::Words { text }], Vec::new())
         };
         match p.kind.as_str() {
-            "figures" => vec![Block::Figures {
-                items: self.figures(),
-            }],
-            "summary" => vec![Block::Words {
-                text: words.get(&p.id).cloned().unwrap_or_else(|| self.summary()),
-            }],
-            "cause" => vec![Block::Words {
-                text: words.get(&p.id).cloned().unwrap_or_else(|| self.cause()),
-            }],
-            "text" => vec![Block::Words {
-                text: p.text.clone().unwrap_or_default(),
-            }],
+            "figures" => {
+                let (keys, items) = self.figures().into_iter().unzip();
+                (vec![Block::Figures { items }], keys)
+            }
+            "summary" => text(self.summary()),
+            "cause" => text(self.cause()),
+            "text" => (
+                vec![Block::Words {
+                    text: p.text.clone().unwrap_or_default(),
+                }],
+                Vec::new(),
+            ),
             "affected" => self.affected(),
-            "chart" => match &self.facts.chart {
-                Some(c) => vec![self.chart(c)],
-                None => nothing("Nothing was measured there at that time."),
-            },
+            "chart" => {
+                let block = match &self.facts.chart {
+                    Some(c) => self.chart(c),
+                    None => Block::Nothing {
+                        text: "Sentinel has no numbers that show this. Choose a value to draw one."
+                            .to_owned(),
+                    },
+                };
+                (vec![block], Vec::new())
+            }
             "timeline" => {
-                let rows: Vec<Vec<Cell>> = self
+                let (keys, rows) = self
                     .lines()
                     .into_iter()
-                    .filter(|l| !p.without.contains(&l.key))
                     .map(|l| {
                         let source = Cell {
                             text: l.source,
                             note: String::new(),
                             tone: Some(Tone::Quiet),
                         };
-                        vec![cell(l.time), cell(l.text), source]
+                        (l.key, vec![cell(l.time), cell(l.text), source])
                     })
-                    .collect();
+                    .unzip();
                 let columns = vec![
                     column("Time", 0, false),
                     column("What happened", 6, false),
                     column("Source", 2, false),
                 ];
-                vec![Block::Table { columns, rows }]
+                (vec![Block::Table { columns, rows }], keys)
             }
-            "told" => self.told(),
-            "follow_ups" => follow_ups(self.facts.follow_ups.iter(), self.clock.day(self.facts.now)),
-            _ => Vec::new(),
+            "told" => self.told(p),
+            "follow_ups" => (
+                follow_ups(self.facts.follow_ups.iter(), self.clock.day(self.facts.now)),
+                Vec::new(),
+            ),
+            _ => (Vec::new(), Vec::new()),
         }
     }
 
     /// Hosts cut off, each once, without those with a problem of their own here.
-    fn cut_off(&self) -> Vec<&CutOff> {
+    pub(super) fn cut_off(&self) -> Vec<&CutOff> {
         let mut seen: BTreeSet<i64> = self
             .facts
             .problems
@@ -259,11 +303,15 @@ impl<'a> Paper<'a> {
             .min_by_key(|(a, _)| *a)
     }
 
-    fn figures(&self) -> Vec<Figure> {
-        let figure = |label: &str, value: String, note: String| Figure {
-            label: label.to_owned(),
-            value,
-            note,
+    /// The large figures, each with its key.
+    fn figures(&self) -> Vec<(String, Figure)> {
+        let figure = |key: &str, label: &str, value: String, note: String| {
+            let figure = Figure {
+                label: label.to_owned(),
+                value,
+                note,
+            };
+            (key.to_owned(), figure)
         };
         let down = self.facts.problems.iter().any(|p| p.down);
         let note = if self.open {
@@ -272,17 +320,28 @@ impl<'a> Paper<'a> {
             format!("{} to {}", self.when(self.from), self.when(self.to))
         };
         let mut out = vec![figure(
+            "lasted",
             if down { "Outage" } else { "Lasted" },
             lasted(self.to - self.from),
             note,
         )];
+        out.extend(
+            self.furthest()
+                .map(|(label, value, note)| figure("value", label, value, note)),
+        );
         out.push(match self.first_ack() {
             Some((at, p)) => figure(
+                "acked",
                 "Acknowledged after",
                 lasted(at - self.from),
                 p.acked_by.clone().unwrap_or_default(),
             ),
-            None => figure("Acknowledged after", "–".to_owned(), "nobody did".to_owned()),
+            None => figure(
+                "acked",
+                "Acknowledged after",
+                "–".to_owned(),
+                "nobody did".to_owned(),
+            ),
         });
         let cut = self.cut_off();
         if !cut.is_empty() {
@@ -291,66 +350,72 @@ impl<'a> Paper<'a> {
                 kind.cloned().unwrap_or_else(|| "Other".to_owned())
             };
             out.push(figure(
+                "cut",
                 "Devices cut off",
                 cut.len().to_string(),
                 kinds(cut.iter().map(kind)),
             ));
         }
-        let worst = sentinel_store::problem_list::SEVERITIES
-            .iter()
-            .find(|s| self.facts.problems.iter().any(|p| p.severity == **s));
-        out.push(figure(
-            "Severity",
-            worst.map(|s| message::severity(s)).unwrap_or_default(),
-            String::new(),
-        ));
-        out
-    }
-
-    /// What stands in the summary until a person writes one.
-    fn summary(&self) -> String {
-        let Some(first) = self.facts.problems.first() else {
-            return String::new();
-        };
-        let day = self.clock.day(self.from).strftime("%B %-d").to_string();
-        let mut out = format!("On {day} at {}: {}", self.clock.time(self.from), title(first));
-        match self.facts.problems.len() - 1 {
-            0 => {}
-            n => out += &format!(", and {}", counted(n, "more problem")),
-        }
-        out += ".";
-        let cut = self.cut_off().len();
-        if cut > 0 {
-            out += &format!(
-                " Because of it, {} could not be reached.",
-                counted(cut, "other device")
-            );
-        }
-        if self.open {
-            out += &format!(" It has lasted {} so far.", lasted(self.facts.now - self.from));
+        let (highest, last) = self.severities();
+        out.push(if highest == last {
+            figure("severity", "Severity", message::severity(highest), String::new())
         } else {
-            out += &format!(" It was over after {}.", lasted(self.to - self.from));
-        }
-        for fix in self.facts.problems.iter().filter_map(|p| p.fix.as_ref()).take(1) {
-            out += &format!(" What fixed it: {}", message::text(fix, 2_000));
-        }
+            let note = format!(
+                "{} {}",
+                if self.open { "now" } else { "at the end" },
+                message::severity(last)
+            );
+            figure("severity", "Highest severity", message::severity(highest), note)
+        });
         out
     }
 
-    fn cause(&self) -> String {
-        let said: BTreeSet<&str> = self
+    /// The highest severity there was, and the one it has or ended with.
+    fn severities(&self) -> (&str, &str) {
+        let last = self.facts.problems.iter().map(|p| p.severity.as_str());
+        let of = |e: &'a Entry, key: &str| e.detail.get(key).and_then(|v| v.as_str());
+        let ever = self
             .facts
-            .problems
+            .entries
             .iter()
-            .filter_map(|p| cause_name(p.cause.as_deref()))
-            .collect();
-        said.into_iter()
-            .map(|c| format!("{c}."))
-            .collect::<Vec<_>>()
-            .join(" ")
+            .filter(|e| e.kind == "opened" || e.kind == "severity")
+            .flat_map(|e| [of(e, "severity"), of(e, "from"), of(e, "to")])
+            .flatten();
+        let worst = |all: &mut dyn Iterator<Item = &'a str>| {
+            all.filter_map(|s| SEVERITIES.iter().position(|x| *x == s))
+                .min()
+                .and_then(|at| SEVERITIES.get(at).copied())
+                .unwrap_or_default()
+        };
+        (worst(&mut ever.chain(last.clone())), worst(&mut last.clone()))
     }
 
-    fn affected(&self) -> Vec<Block> {
+    /// How low or high a value went: label, value, and its limit.
+    fn furthest(&self) -> Option<(&'static str, String, String)> {
+        let p = self.lead()?;
+        let first = self.first_reading(p).filter(|r| r.is.unit != "days")?;
+        let limit = first.limit.as_ref()?;
+        let chart = self
+            .facts
+            .chart
+            .as_ref()
+            .filter(|c| c.of == Some(p.id) && c.measures(&first.is));
+        let pick = if first.below { f64::min } else { f64::max };
+        let during = chart.and_then(|c| {
+            let during = c
+                .points
+                .iter()
+                .filter(|(at, _)| (self.from..=self.to).contains(at));
+            Some(amount(during.map(|(_, v)| *v).reduce(pick)?, &c.unit))
+        });
+        Some((
+            if first.below { "Lowest" } else { "Highest" },
+            during.unwrap_or_else(|| first.is.shown.clone()),
+            format!("limit {}", limit.shown),
+        ))
+    }
+
+    fn affected(&self) -> (Vec<Block>, Vec<String>) {
         // By site: device names and how long.
         let mut sites: BTreeMap<String, (Vec<String>, i64)> = BTreeMap::new();
         let mut add = |site: Option<String>, name: String, from: i64, to: Option<i64>| {
@@ -384,7 +449,7 @@ impl<'a> Paper<'a> {
                 p.to,
             );
         }
-        let rows = sites
+        let (keys, rows) = sites
             .into_iter()
             .map(|(site, (devices, seconds))| {
                 const MOST: usize = 25;
@@ -393,15 +458,18 @@ impl<'a> Paper<'a> {
                 if more > 0 {
                     text += &format!(" and {more} more");
                 }
-                vec![named(site, ""), cell(text), cell(lasted(seconds))]
+                (
+                    site.clone(),
+                    vec![named(site, ""), cell(text), cell(lasted(seconds))],
+                )
             })
-            .collect();
+            .unzip();
         let columns = vec![
             column("Site", 2, false),
             column("Devices", 5, false),
             column("For", 0, true),
         ];
-        vec![Block::Table { columns, rows }]
+        (vec![Block::Table { columns, rows }], keys)
     }
 
     fn lines(&self) -> Vec<Line> {
@@ -417,7 +485,8 @@ impl<'a> Paper<'a> {
                 source: source.to_owned(),
             });
         };
-        for e in &self.facts.entries {
+        let entries = settled(&self.facts.entries);
+        for e in &entries {
             let Some(p) = of(e.problem_id) else { continue };
             let about = if several {
                 format!("{}: ", title(p))
@@ -438,17 +507,29 @@ impl<'a> Paper<'a> {
                 "opened" => {
                     let cut = self.facts.cut_off.iter().filter(|c| c.problem_id == p.id).count();
                     match cut {
-                        0 => title(p),
+                        0 => self.happened(p, None),
                         n => format!(
                             "{}; {} behind it could not be reached",
-                            title(p),
+                            self.happened(p, None),
                             counted(n, "device")
                         ),
                     }
                 }
                 "severity" => {
-                    let to = e.detail.get("to").and_then(|v| v.as_str()).unwrap_or_default();
-                    format!("{about}now {}", message::severity(to))
+                    let of = |key: &str| {
+                        let s = e.detail.get(key).and_then(|v| v.as_str());
+                        message::severity(s.unwrap_or_default())
+                    };
+                    let (from, to) = (of("from"), of("to"));
+                    let what = match &e.actor {
+                        Some(who) => format!("{who} changed the severity from {from} to {to}"),
+                        None => format!("Severity changed from {from} to {to}"),
+                    };
+                    // What it was at then says why.
+                    match read(&e.text) {
+                        Some(r) => format!("{about}{what}, at {}", r.is.shown),
+                        None => format!("{about}{what}"),
+                    }
                 }
                 "acknowledged" => format!("{about}{}", with(format!("{who} acknowledged it"))),
                 "unacknowledged" => format!("{about}{who} gave it back"),
@@ -461,7 +542,10 @@ impl<'a> Paper<'a> {
                     Some(t) => format!("{about}ticket {}", message::line(t, 100)),
                     None => continue,
                 },
-                "closed" => format!("{about}{}", with("Over".to_owned())),
+                "closed" => match read(&e.text) {
+                    Some(r) => format!("{about}Over, at {}", r.is.shown),
+                    None => format!("{about}{}", with("Over".to_owned())),
+                },
                 _ => continue,
             };
             push(format!("e{}", e.id), e.at, text, source);
@@ -504,7 +588,7 @@ impl<'a> Paper<'a> {
         out
     }
 
-    fn told(&self) -> Vec<Block> {
+    fn told(&self, p: &Part) -> (Vec<Block>, Vec<String>) {
         // One row per person, kind and minute; `true`: it did not arrive.
         type By = BTreeSet<(String, bool)>;
         let mut rows: BTreeMap<(i64, &str, String), By> = BTreeMap::new();
@@ -513,12 +597,13 @@ impl<'a> Paper<'a> {
                 .or_default()
                 .insert((t.channel.clone(), !t.sent));
         }
-        if rows.is_empty() {
-            return vec![Block::Nothing {
+        if rows.is_empty() && p.added.is_empty() {
+            let nobody = Block::Nothing {
                 text: "Nobody was told.".to_owned(),
-            }];
+            };
+            return (vec![nobody], Vec::new());
         }
-        let rows = rows
+        let (keys, rows) = rows
             .into_iter()
             .take(200)
             .map(|((minute, kind, who), by)| {
@@ -537,29 +622,44 @@ impl<'a> Paper<'a> {
                     "update" => "News",
                     _ => "It began",
                 };
-                vec![
+                let key = format!("{minute} {kind} {who}");
+                let row = vec![
                     cell(self.when(minute * 60)),
                     named(who, ""),
                     cell(by.join(", ")),
                     cell(what),
-                ]
+                ];
+                (key, row)
             })
-            .collect();
+            .unzip();
         let columns = vec![
             column("Time", 0, false),
             column("Who", 3, false),
             column("How", 3, false),
             column("What", 2, false),
         ];
-        vec![Block::Table { columns, rows }]
+        (vec![Block::Table { columns, rows }], keys)
     }
 
     fn chart(&self, c: &Chart) -> Block {
         let length = (c.to - c.from).max(1) as f64;
         let place = |at: i64| ((at - c.from) as f64 / length).clamp(0.0, 1.0);
-        let highest = c.points.iter().map(|p| p.1).fold(0.0, f64::max);
-        let (scale, unit) = scaled(highest, &c.unit);
-        let top = round_up(highest / scale);
+        let limits = self.limits(c);
+        let values = || c.points.iter().map(|p| p.1).chain(limits.iter().map(|l| l.value));
+        let highest = values().fold(0.0, f64::max);
+        let lowest = values().fold(0.0, f64::min);
+        let (scale, unit) = scaled(highest.max(-lowest), &c.unit);
+        // Light in a fiber is below zero all the time.
+        let top = if highest > 0.0 || lowest == 0.0 {
+            round_up(highest / scale)
+        } else {
+            0.0
+        };
+        let low = if lowest < 0.0 {
+            -round_up(-lowest / scale)
+        } else {
+            0.0
+        };
         // Average what is closer together than the line can show.
         let mut spots: BTreeMap<usize, (f64, usize)> = BTreeMap::new();
         for (at, value) in &c.points {
@@ -590,72 +690,67 @@ impl<'a> Paper<'a> {
             points.push((x, Some(v)));
             last = Some(k);
         }
-        let mut ticks = vec![(0.0, self.when(c.from))];
+        // A chart can begin days before the incident.
+        let one_day = self.clock.day(c.from) == self.clock.day(c.to);
+        let when = |at: i64| {
+            if one_day {
+                self.clock.time(at)
+            } else {
+                self.clock.moment(at)
+            }
+        };
+        let mut ticks = vec![(0.0, when(c.from))];
         let (a, b) = (place(self.from), place(self.to));
         if a > 0.12 && a < 0.88 {
-            ticks.push((a, self.when(self.from)));
+            ticks.push((a, when(self.from)));
         }
         if !self.open && b - a > 0.12 && b < 0.88 {
-            ticks.push((b, self.when(self.to)));
+            ticks.push((b, when(self.to)));
         }
-        ticks.push((1.0, self.when(c.to)));
+        ticks.push((1.0, when(c.to)));
         Block::Line {
-            label: format!(
-                "{}{}. The marked part is the incident.",
-                c.name,
-                if unit.is_empty() {
-                    String::new()
-                } else {
-                    format!(", in {unit}")
-                }
-            ),
+            label: Self::caption(&c.name, &unit, &limits),
             points,
             top,
-            top_text: figure(top),
+            top_text: number(top),
+            low,
+            low_text: number(low),
+            limits: limits
+                .iter()
+                .map(|l| Limit {
+                    at: l.value / scale,
+                    text: l.shown.clone(),
+                })
+                .collect(),
             trouble: (a, b),
             ticks,
         }
     }
 }
 
-/// What to divide by, and the unit after that.
-fn scaled(highest: f64, unit: &str) -> (f64, String) {
-    let steps: &[(f64, &str)] = match unit {
-        "bps" => &[(1e9, "Gb/s"), (1e6, "Mb/s"), (1e3, "kb/s"), (1.0, "b/s")],
-        "B" | "bytes" => &[
-            (1e12, "TB"),
-            (1e9, "GB"),
-            (1e6, "MB"),
-            (1e3, "kB"),
-            (1.0, "bytes"),
-        ],
-        _ => return (1.0, unit.to_owned()),
-    };
-    let step = steps.iter().find(|(n, _)| highest >= *n).or(steps.last());
-    step.map_or((1.0, unit.to_owned()), |(n, u)| (*n, (*u).to_owned()))
-}
-
-/// The next round number: 1, 1.5, 2, 3, 4, 5, 6, 8 or 10 times a power of ten.
-fn round_up(v: f64) -> f64 {
-    if !v.is_finite() || v <= 0.0 {
-        return 1.0;
+/// Severities that changed more than once in a minute, as when a rule is
+/// saved, say only where that led; back to the same is no change.
+fn settled(all: &[Entry]) -> Vec<Entry> {
+    let mut out: Vec<Entry> = Vec::with_capacity(all.len());
+    for e in all {
+        let before = out
+            .iter_mut()
+            .rev()
+            .find(|o| o.problem_id == e.problem_id)
+            .filter(|o| e.kind == "severity" && o.kind == "severity" && o.at / 60 == e.at / 60);
+        match (before, e.detail.get("to")) {
+            (Some(o), Some(to)) => {
+                if let Some(detail) = o.detail.as_object_mut() {
+                    detail.insert("to".to_owned(), to.clone());
+                }
+                o.text.clone_from(&e.text);
+                o.actor.clone_from(&e.actor);
+            }
+            _ => out.push(e.clone()),
+        }
     }
-    let ten = 10f64.powf(v.log10().floor());
-    let step = [1.0, 1.5, 2.0, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0]
-        .into_iter()
-        .find(|s| s * ten >= v)
-        .unwrap_or(10.0);
-    step * ten
-}
-
-/// `1,500`, `0.15`.
-fn figure(v: f64) -> String {
-    if v >= 10.0 {
-        super::time::thousands(v.round() as usize)
-    } else {
-        let text = format!("{v:.3}");
-        text.trim_end_matches('0').trim_end_matches('.').to_owned()
-    }
+    out.retain(|e| e.kind != "severity" || e.detail.get("from") != e.detail.get("to"));
+    out
 }
 
 /// What a value is called.
@@ -665,8 +760,11 @@ pub fn value_name(service: &str, metric: &str, instance: &str) -> String {
         "loss" => "Packet loss".to_owned(),
         "port.in" => "Traffic in".to_owned(),
         "port.out" => "Traffic out".to_owned(),
+        // "Black toner" says it all.
+        "supply_pct" if !instance.is_empty() => String::new(),
         m => {
-            let text = m.rsplit('.').next().unwrap_or(m).replace('_', " ");
+            let text = m.rsplit('.').next().unwrap_or(m);
+            let text = text.strip_suffix("_pct").unwrap_or(text).replace('_', " ");
             let mut c = text.chars();
             c.next()
                 .map(|f| f.to_uppercase().collect::<String>() + c.as_str())

@@ -21,7 +21,7 @@ use super::{ApiError, ApiJson, AppState};
 use crate::access::Permission;
 use crate::accounts::preferences::given;
 use crate::reports::setup::{Format, Look, Part, Setup};
-use crate::reports::{self, By, Choice, Edit, FollowUpEdit, Line, Open, Outgoing, ReportError, Saved};
+use crate::reports::{self, By, Choice, Edit, FollowUpEdit, Line, Open, Outgoing, ReportError, Rows, Saved};
 
 /// A connection from the pool.
 type PoolConnection = sqlx::pool::PoolConnection<sqlx::Postgres>;
@@ -227,6 +227,8 @@ pub struct ReportView {
     pub problems: Vec<ReportRef>,
     /// What its timeline can have.
     pub entries: Vec<Line>,
+    /// The rows of its parts that can be changed or left out, by part.
+    pub rows: Rows,
     /// What its chart can show.
     pub values: Vec<Choice>,
     /// Its follow-ups.
@@ -253,6 +255,7 @@ fn view(caller: &Caller, o: Open) -> ReportView {
             .map(|(id, title)| ReportRef { id, title })
             .collect(),
         entries: o.entries,
+        rows: o.rows,
         values: o.values,
         follow_ups: o.follow_ups.into_iter().map(FollowUpView::from).collect(),
         versions: o
@@ -337,7 +340,10 @@ pub struct ReportChange {
     pub title: Option<String>,
     /// All of its parts, in order.
     pub parts: Option<Vec<Part>>,
-    /// Words by part; `null` goes back to the words that Sentinel writes.
+    /// Words by part, or by `part/row/column` for one place in its table or
+    /// figures (the small line there: `part/row/columnn`; the words below a
+    /// chart: `part/label/0`); `/subtitle` and `/by` stand at the top. `null`
+    /// goes back to the words that Sentinel writes.
     pub words: BTreeMap<String, Option<String>>,
     /// What it came from: `provider`, `power`, `cable`, `equipment`,
     /// `software`, `change`, `capacity`, `security`, `outside` or `other`;

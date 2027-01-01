@@ -19,6 +19,7 @@ use sentinel_server::secrets::{KeyRing, SecretKey};
 use sentinel_server::settings::Settings;
 use sentinel_server::{AppState, app, reports};
 use sentinel_store::audit::{Actor, Origin};
+use sentinel_store::metrics::{self, Kind as MetricKind, Point, SeriesKey};
 use sentinel_store::testing::TestDb;
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -128,7 +129,9 @@ impl Client {
         let name = res.headers().get(header::CONTENT_DISPOSITION);
         let name = name.and_then(|v| v.to_str().ok()).unwrap_or_default().to_owned();
         let bytes = res.into_body().collect().await?.to_bytes();
-        let body = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+        // Spaces that never break read like others here.
+        let text = String::from_utf8_lossy(&bytes).replace('\u{a0}', " ");
+        let body = serde_json::from_str(&text).unwrap_or(Value::Null);
         Ok(Reply {
             status,
             body,
@@ -220,7 +223,7 @@ struct Places {
 }
 
 async fn places(c: &mut Client) -> Result<Places> {
-    let site = |name: &str| json!({"name": name, "kind": "site", "parent_id": 1});
+    let site = |name: &str| json!({"name": name, "parent_id": 1, "site": {}});
     let hq = c.ok("POST", "/api/v2/folders", Some(site("HQ"))).await?["id"]
         .as_i64()
         .expect("an id");
@@ -676,4 +679,192 @@ async fn a_logo_must_be_a_picture() -> Result<()> {
         StatusCode::NOT_FOUND
     );
     Ok(db.drop_db().await?)
+}
+
+/// A printer at HQ whose toner went from 35 % to 4 % in 40 days, and a
+/// problem about it for the last six.
+async fn low_toner(c: &mut Client, folder: i64) -> Result<i64> {
+    let host = json!({"name": "printer-01", "address": "10.20.1.40", "folder_id": folder});
+    let host = c.ok("POST", "/api/v2/hosts", Some(host)).await?["id"]
+        .as_i64()
+        .expect("an id");
+    let pool = c.state.store.pool().clone();
+    sqlx::query(
+        "INSERT INTO services (host_id, name, kind, params)
+         VALUES ($1, 'Black toner', 'snmp', '{\"metric\": \"supply_pct\", \"instance\": \"Black toner\"}')",
+    )
+    .bind(host)
+    .execute(&pool)
+    .await?;
+    sqlx::query(
+        "INSERT INTO state_changes (host_id, service, at, old_state, state, state_type, output)
+         VALUES ($1, '', now() - INTERVAL '50 days', NULL, 'UP', 'hard', '')",
+    )
+    .bind(host)
+    .execute(&pool)
+    .await?;
+    let mut conn = pool.acquire().await?;
+    let now = jiff::Timestamp::now().as_second();
+    // The way it answers pings has nothing to do with its toner.
+    for (service, metric, instance, unit, last) in [
+        ("", "rtt_avg", "", "ms", 2.0),
+        ("@device", "supply_pct", "Black toner", "%", 4.0),
+    ] {
+        let key = SeriesKey {
+            host_id: host,
+            service,
+            metric,
+            instance,
+            kind: MetricKind::Gauge,
+            unit,
+        };
+        let id = metrics::series(&mut conn, &key).await?;
+        let points: Vec<Point> = (0..40 * 24)
+            .map(|h| Point {
+                series_id: id,
+                at: now - h * 3_600,
+                value: Some(if unit == "%" {
+                    last + (h as f64 / 31.0).floor()
+                } else {
+                    last
+                }),
+                text: None,
+            })
+            .collect();
+        metrics::insert(&mut conn, &points).await?;
+    }
+    for view in ["metrics_5m", "metrics_1h"] {
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "CALL refresh_continuous_aggregate('{view}', NULL, NULL)"
+        )))
+        .execute(&mut *conn)
+        .await?;
+    }
+    let id: i64 = sqlx::query_scalar(
+        "INSERT INTO problems (host_id, service, trigger, severity, output, opened_at, last_change_at)
+         VALUES ($1, 'Black toner', '', 'average', 'Black toner: 8 %, WARN at 10 % or less.',
+                 now() - INTERVAL '6 days', now() - INTERVAL '6 days') RETURNING id",
+    )
+    .bind(host)
+    .fetch_one(&pool)
+    .await?;
+    sqlx::query(
+        "UPDATE problems SET severity = 'information', output = 'Black toner: 4 %, WARN at 10 % or less.',
+                last_change_at = now() - INTERVAL '1 day' WHERE id = $1",
+    )
+    .bind(id)
+    .execute(&pool)
+    .await?;
+    Ok(id)
+}
+
+#[tokio::test]
+async fn a_report_fits_its_incident_and_every_row_can_be_changed() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let p = places(&mut c).await?;
+    let problem = low_toner(&mut c, p.hq).await?;
+    let id = c
+        .ok("POST", "/api/v2/reports", Some(json!({"problems": [problem]})))
+        .await?["id"]
+        .clone();
+    let one = format!("/api/v2/reports/{id}");
+    let r = c.ok("GET", &one, None).await?;
+    assert_eq!(r["title"], "printer-01: Black toner is low");
+    let text = |r: &Value, kind: &str| {
+        section(r, kind)["blocks"][0]["text"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned()
+    };
+    let summary = text(&r, "summary");
+    assert!(
+        summary.starts_with("Black toner on printer-01 at HQ fell below its limit of 10 % on "),
+        "{summary}"
+    );
+    assert!(
+        summary.contains("It is at 4 % now. The device stayed online."),
+        "{summary}"
+    );
+    let cause = text(&r, "cause");
+    assert!(
+        cause.contains("little by little") && cause.contains("Normal use"),
+        "{cause}"
+    );
+    // Its own level with its limit, and not the ping.
+    let chart = &section(&r, "chart")["blocks"][0];
+    assert!(
+        chart["label"]
+            .as_str()
+            .is_some_and(|l| l.starts_with("Black toner, printer-01, in %.")),
+        "{}",
+        chart["label"]
+    );
+    assert_eq!(chart["limits"], json!([{"at": 10.0, "text": "10 %"}]));
+    let timeline = &section(&r, "timeline")["blocks"][0]["rows"];
+    assert_eq!(
+        timeline[1][1]["text"],
+        "Severity changed from Average to Information, at 4 %"
+    );
+
+    // Other words in a row, one row less, one of our own.
+    let key = |r: &Value, part: &str, n: usize| r["rows"][part][n]["key"].as_str().expect("a key").to_owned();
+    let (first, severity) = (key(&r, "p6", 0), key(&r, "p1", 3));
+    let mut parts = r["parts"].clone();
+    parts[0]["without"] = json!([severity]);
+    parts[3]["added"] = json!([["HQ", "Payroll", "1 h"]]);
+    let words = json!({format!("p6/{first}/1"): "The toner ran low", "p5/label/0": "How full it was", "/subtitle": "For the board"});
+    let r = c
+        .ok("PATCH", &one, Some(json!({"words": words, "parts": parts})))
+        .await?;
+    assert_eq!(
+        section(&r, "timeline")["blocks"][0]["rows"][0][1]["text"],
+        "The toner ran low"
+    );
+    assert_eq!(section(&r, "chart")["blocks"][0]["label"], "How full it was");
+    assert_eq!(r["paper"]["subtitle"], "For the board");
+    assert_eq!(
+        section(&r, "affected")["blocks"][0]["rows"][1][1]["text"],
+        "Payroll"
+    );
+    assert_eq!(
+        section(&r, "figures")["blocks"][0]["items"]
+            .as_array()
+            .map(Vec::len),
+        Some(3)
+    );
+    assert_eq!(r["rows"]["p1"][3]["out"], true);
+    // And back to what Sentinel says.
+    let r = c
+        .ok(
+            "PATCH",
+            &one,
+            Some(json!({"words": {format!("p6/{first}/1"): null}})),
+        )
+        .await?;
+    assert!(
+        section(&r, "timeline")["blocks"][0]["rows"][0][1]["text"]
+            .as_str()
+            .is_some_and(|t| t.contains("fell below its limit"))
+    );
+    let bad = json!({"words": {"p99/x/0": "x"}});
+    assert_eq!(
+        c.send("PATCH", &one, Some(bad)).await?.status,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    // Final keeps the changes, without the part that has nothing to say.
+    let r = c.ok("POST", &format!("{one}/final"), None).await?;
+    let kinds: Vec<&Value> = r["paper"]["sections"]
+        .as_array()
+        .expect("sections")
+        .iter()
+        .map(|s| &s["kind"])
+        .collect();
+    assert!(!kinds.contains(&&json!("follow_ups")), "{kinds:?}");
+    assert_eq!(section(&r, "chart")["blocks"][0]["label"], "How full it was");
+    let f = c.send("GET", &format!("{one}/file?as=pdf"), None).await?;
+    assert!(f.bytes.starts_with(b"%PDF"));
+    Ok(())
 }

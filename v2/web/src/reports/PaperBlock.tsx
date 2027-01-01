@@ -1,7 +1,6 @@
 import { cx } from '../ui'
-import type { Block, Tone } from './types'
-
-const TONES: Record<Tone, string> = { strong: 'font-medium', quiet: 'text-paper-quiet', good: 'font-medium text-paper-good', warn: 'font-medium text-paper-warn', bad: 'font-medium text-paper-bad' }
+import { COLUMN_HEAD, figureGrid, TONES } from './paper-look'
+import type { Block } from './types'
 
 /** What people wrote: paragraphs, and lines with "- " as a list. */
 export function Words({ text }: { text: string }) {
@@ -39,9 +38,9 @@ export function PaperBlock({ block: b }: { block: Block }) {
       return <p className="text-paper-quiet">{b.text}</p>
     case 'figures':
       return (
-        <dl className={cx('grid grid-cols-2 gap-2.5', b.items.length === 3 ? 'sm:grid-cols-3' : b.items.length === 5 ? 'sm:grid-cols-5' : 'sm:grid-cols-4')}>
-          {b.items.map((f) => (
-            <div key={f.label} className="rounded bg-paper-pale px-3 py-2.5">
+        <dl className={figureGrid(b.items.length)}>
+          {b.items.map((f, n) => (
+            <div key={n} className="rounded bg-paper-pale px-3 py-2.5">
               <dt className="text-xs text-paper-quiet">{f.label}</dt>
               <dd className="mt-1 text-xl font-semibold">{f.value}</dd>
               {f.note && <dd className="mt-0.5 text-xs text-paper-quiet">{f.note}</dd>}
@@ -57,7 +56,7 @@ export function PaperBlock({ block: b }: { block: Block }) {
             <thead>
               <tr className="border-b border-paper-ink text-left text-xs text-paper-quiet">
                 {b.columns.map((c, n) => (
-                  <th key={n} scope="col" style={c.share ? { width: `${(c.share / shares) * 100}%` } : undefined} className={cx('whitespace-nowrap px-2 pb-1.5 font-medium first:pl-0 last:pr-0', c.right && 'text-right')}>
+                  <th key={n} scope="col" style={c.share ? { width: `${(c.share / shares) * 100}%` } : undefined} className={cx(COLUMN_HEAD, c.right && 'text-right')}>
                     {c.title}
                   </th>
                 ))}
@@ -132,28 +131,41 @@ export function PaperBlock({ block: b }: { block: Block }) {
         </div>
       )
     case 'line': {
+      const low = b.low ?? 0
+      const up = (v: number) => 100 - Math.min(Math.max((v - low) / (b.top - low), 0), 1) * 100
+      const limits = b.limits ?? []
       const runs: string[][] = [[]]
       for (const [x, y] of b.points) {
         if (y === null) runs.push([])
-        else runs.at(-1)?.push(`${x * 1000},${100 - Math.min(y / b.top, 1) * 100}`)
+        else runs.at(-1)?.push(`${x * 1000},${up(y)}`)
       }
       return (
         <figure>
           <div className="flex gap-2 text-xs text-paper-quiet">
             <div className="flex h-32 w-12 shrink-0 flex-col justify-between text-right leading-none">
               <span>{b.top_text}</span>
-              <span>0</span>
+              <span>{b.low_text ?? '0'}</span>
             </div>
-            <div className="min-w-0 flex-1">
+            <div className="relative min-w-0 flex-1">
               <svg viewBox="0 0 1000 100" preserveAspectRatio="none" className="h-32 w-full" aria-hidden>
                 <rect x={b.trouble[0] * 1000} width={Math.max(4, (b.trouble[1] - b.trouble[0]) * 1000)} height={100} className="fill-paper-bad/15" />
                 {[0, 50, 100].map((y) => (
                   <line key={y} x2={1000} y1={y} y2={y} className="stroke-paper-hair" vectorEffect="non-scaling-stroke" />
                 ))}
+                {limits.map((l) => (
+                  <line key={l.at} x2={1000} y1={up(l.at)} y2={up(l.at)} strokeWidth={1.25} strokeDasharray="5 4" className="stroke-paper-bad" vectorEffect="non-scaling-stroke" />
+                ))}
                 {runs.map((r, n) => (
                   <polyline key={n} points={r.join(' ')} fill="none" strokeWidth={1.75} className="stroke-paper-accent" vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
                 ))}
               </svg>
+              {limits.map((l, n) => (
+                // Above its line, or below it at the top of the chart; 8rem is the height of the chart.
+                // A second one stands at the other end: two can be close together.
+                <span key={l.at} className={cx('absolute bg-paper px-0.5 leading-none text-paper-bad', n ? 'right-1' : 'left-1')} style={{ top: `calc(${up(l.at) / 100} * 8rem ${up(l.at) < 14 ? '+ 0.25rem' : '- 0.95rem'})` }}>
+                  Limit {l.text}
+                </span>
+              ))}
               <div className="relative mt-1.5 h-4">
                 {b.ticks.map(([at, text]) => (
                   <span key={at} className="absolute whitespace-nowrap" style={{ left: `${at * 100}%`, transform: `translateX(-${at * 100}%)` }}>
@@ -163,7 +175,7 @@ export function PaperBlock({ block: b }: { block: Block }) {
               </div>
             </div>
           </div>
-          <figcaption className="mt-1.5 text-xs text-paper-quiet">{b.label}</figcaption>
+          {b.label && <figcaption className="mt-1.5 text-xs text-paper-quiet">{b.label}</figcaption>}
         </figure>
       )
     }
