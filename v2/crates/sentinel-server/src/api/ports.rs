@@ -89,7 +89,8 @@ pub struct Port {
     /// bits per second, `port.in_used` and `port.out_used` in percent of its
     /// speed, `port.errors` and `port.discards` per second. Of its optic:
     /// `port.light_in` and `port.light_out` in dBm and `port.optic_temp` in
-    /// °C, each with the limits of its maker as `_low` and `_high`; and
+    /// °C, each with the limits of its maker as `_low` and `_high`, or
+    /// `port.light_in_needs`, what its kind needs, when it gives none; and
     /// `port.poe_power`, the watts it gives. What is not known is not here.
     pub values: BTreeMap<String, f64>,
     /// Power over Ethernet: `on`, `waiting` (nothing takes power), `off`,

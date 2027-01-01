@@ -106,8 +106,28 @@ that changes, unless you gave the check a name yourself. It is a problem when th
 | Is a bundle of ports and not all of them are up | Warning |
 | Is 80 % full or more for 10 minutes | Warning |
 | Has 1 error a second or more for 5 minutes | Warning |
+| Gets 0.1 damaged packets a second or more, for most of an hour | Warning |
+| Drops 0.1 % of its packets or more, for most of an hour | Warning |
+| Has an optic that gets too little light (see [The page of a port](ports.md#optic)) | Warning |
 
 A port that someone shut down on the device is fine.
+
+**Links that lose a little all the time** are why the two about most of an hour
+are there. File copies and calls are slow over such a link, though it is up and
+far from full. "Most" is 35 minutes of the last 60, so a short burst is not a
+problem, and neither is a nightly backup of 20 minutes.
+
+- **Damaged packets** come from a bad cable, optic or connector, or from the port
+  at the other end.
+- **Dropped packets** are those the port could not send in time. Often traffic
+  comes in over a faster port, such as 10 Gbit/s, and goes out over a slower one:
+  it arrives in bursts that do not fit, even when the average is low. A faster
+  link or a bundle solves it. While a port is as full as its level for **Port
+  traffic**, drops are left out: that it is full is the problem then.
+- When you set **Port errors** or **Port discards** in a rule, on a folder, host or
+  service, that is the last word: the default for most of an hour no longer applies
+  there. You can set **Port errors, most of an hour** and **Port discards, most of
+  an hour** as well.
 
 - **Ports that are watched** says for which ports checks are added. Add *Server*
   there to hear about those too.
@@ -132,7 +152,7 @@ Both are under **Advanced** when you edit a rule.
 | Processor, memory, storage and sensors | From when on a value of a device is a problem |
 | UPSes: battery and load | From when on charge, minutes left and load are a problem (see [UPSes](ups.md)) |
 | Printers: toner and other supplies | From when on too little is left (see [Printers](printers.md)) |
-| Ports: traffic, errors and discards | From when on a port is too full or has too many errors |
+| Ports: traffic, errors and discards | From when on a port is too full, or loses too many packets |
 | Ports that are watched | Which ports get a check by themselves |
 | Agent reporting | Agent reports every |
 | Time zone | Time zone |

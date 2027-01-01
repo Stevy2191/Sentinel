@@ -496,6 +496,42 @@ async fn values_are_kept_and_graphs_outlive_checks() -> Result<()> {
     Ok(lab.db.drop_db().await?)
 }
 
+/// The last hour of a port that loses packets all the time is known after a
+/// start of Sentinel.
+#[tokio::test]
+async fn the_last_hour_of_a_port_is_in_the_graphs() -> Result<()> {
+    use sentinel_server::devices::port_hour::Hour;
+    let Some(lab) = Lab::new().await? else {
+        return Ok(());
+    };
+    let now: i64 = sqlx::query_scalar("SELECT extract(epoch FROM now())::BIGINT")
+        .fetch_one(lab.db.store.pool())
+        .await?;
+    let ingest = Ingest::start(lab.db.store.clone(), IngestConfig::default());
+    for minute in 1..=64 {
+        let of = |metric: &str, v: f64| Reading::gauge(metric, "7", "/s", v).graphed();
+        let all = [
+            of("port.out", 130e6),
+            of("port.out_unicast", 9_000.0),
+            of("port.out_multicast", 1_000.0),
+            of("port.out_discards", 100.0),
+            of("port.in_errors", 0.25),
+        ];
+        let result = graphs(lab.host, now - minute * 60, &all);
+        ingest.submit_all(result.into_iter().collect()).await?;
+    }
+    ingest.flush().await;
+    let mut conn = lab.db.store.pool().acquire().await?;
+    let speed = Some(1_000_000_000);
+    let hour = Hour::read(&mut conn, lab.host, 7, speed, false, now).await?;
+    assert!(hour.dropped(Some(80.0)).is_some_and(|v| (v - 0.99).abs() < 0.01));
+    assert_eq!(hour.damaged(), Some(0.25));
+    let none = Hour::read(&mut conn, lab.host, 8, speed, false, now).await?;
+    assert_eq!((none.dropped(None), none.damaged()), (None, None));
+    drop(conn);
+    Ok(lab.db.drop_db().await?)
+}
+
 #[tokio::test]
 async fn changes_of_hardware_have_a_date() -> Result<()> {
     let Some(lab) = Lab::new().await? else {
@@ -2919,6 +2955,20 @@ async fn a_cisco_switch_tells_of_optics_and_power() -> Result<()> {
             }
         }
     }
+    // Another one, without limits.
+    let port = V::ObjectIdentifier("1.3.6.1.2.1.2.2.1.1.26".parse()?);
+    set("1.3.6.1.2.1.47.1.3.2.1.2.1070.0", port)?;
+    for (n, name, inside) in [
+        (1071, "Optic", 1070),
+        (1072, "GigabitEthernet1/0/26 Receive Power Sensor", 1071),
+    ] {
+        set(&format!("{entity}.4.{n}"), V::Integer(inside))?;
+        set(&format!("{entity}.7.{n}"), V::from(name))?;
+    }
+    set(&format!("{entity}.13.1071"), V::from("SFP-10G-LR-S"))?;
+    for (column, v) in [(1, 14), (2, 9), (3, 1), (4, -187), (5, 1)] {
+        set(&format!("{sensor}.{column}.1072"), V::Integer(v))?;
+    }
     // High alarm, high warning, low warning, low alarm.
     for (n, severity, relation, value) in [(1, 20, 4, 10), (2, 10, 4, 5), (3, 10, 2, -141), (4, 20, 2, -161)]
     {
@@ -2956,6 +3006,12 @@ async fn a_cisco_switch_tells_of_optics_and_power() -> Result<()> {
         &port_values(&lab, &by_number(2).seen.name).await?,
         &[("port.poe", "on"), ("port.poe_power", "15.4")],
     );
+    let other = port_values(&lab, &by_number(26).seen.name).await?;
+    has(
+        &other,
+        &[("port.light_in", "-18.7"), ("port.light_in_needs", "-14.4")],
+    );
+    assert!(!other.contains_key("port.light_in_low"), "the device gave none");
     let spec = watching(&lab, &[credential], optic.id);
     pass(&lab, &snmp, 60).await;
     let got = snmp.collect(&spec, LIMIT).await;
