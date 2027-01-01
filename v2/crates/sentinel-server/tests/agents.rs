@@ -1537,6 +1537,34 @@ async fn services_of_a_server_are_watched() -> Result<()> {
     web.say(&c, &fine).await?;
     assert_eq!(state(&c, "Services").await?.as_deref(), Some("OK"));
     assert_eq!(state(&c, "Service backup").await?.as_deref(), Some("OK"));
+
+    // It fails, and somebody takes it off the server: the warning ends with the
+    // next report, and it leaves the list once three reports did not have it.
+    let failed = with(&web, "restarting", "backup (restarting)")?;
+    web.say(&c, &failed).await?;
+    assert_eq!(state(&c, "Services").await?.as_deref(), Some("WARNING"));
+    let listed = async || -> Result<Vec<String>> {
+        let names = "SELECT instance FROM device_values WHERE host_id = $1 AND metric = 'service_state'
+                     ORDER BY instance";
+        let names = sqlx::query_scalar(names).bind(host);
+        Ok(names.fetch_all(c.state.store.pool()).await?)
+    };
+    for left in [vec!["backup", "cron"], vec!["backup", "cron"], vec!["cron"]] {
+        let mut without = with(&web, "", "none")?;
+        without.values.retain(|v| v.instance != "backup");
+        web.say(&c, &without).await?;
+        assert_eq!(state(&c, "Services").await?.as_deref(), Some("OK"));
+        assert_eq!(listed().await?, left);
+    }
+    // Its own check has nothing to look at any more.
+    assert_eq!(state(&c, "Service backup").await?.as_deref(), Some("PENDING"));
+    // Services that could not be read are not gone.
+    for _ in 0..4 {
+        let mut unread = with(&web, "", "none")?;
+        unread.values.retain(|v| !v.metric.starts_with("service"));
+        web.say(&c, &unread).await?;
+    }
+    assert_eq!(listed().await?, ["cron"]);
     db.drop_db().await?;
     Ok(())
 }

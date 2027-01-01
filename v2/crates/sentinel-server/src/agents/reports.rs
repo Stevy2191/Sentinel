@@ -73,6 +73,25 @@ const EXPLAIN: [&str; 5] = [
     catalog::SCRIPT_NUMBERS.name,
 ];
 
+/// Lists that an agent reads as a whole or not at all, and what it says next
+/// to one even when that is empty.
+const LISTS: [(Metric, Option<Metric>); 4] = [
+    (catalog::SERVICE_STATE, Some(catalog::SERVICES_TROUBLE)),
+    (catalog::CONTAINER_STATE, Some(catalog::CONTAINERS_TROUBLE)),
+    (catalog::RAID_STATE, None),
+    (catalog::LISTENING_PORT, None),
+];
+
+/// Whether this metric is a list, and the report has it. Without it nothing
+/// is known: it could not be read.
+fn whole(metric: &str, readings: &[Reading]) -> bool {
+    let Some((list, beside)) = LISTS.iter().find(|(list, _)| list.name == metric) else {
+        return false;
+    };
+    let says = |m: &Metric| readings.iter().any(|r| r.measured.metric == m.name);
+    says(list) || beside.as_ref().is_some_and(says)
+}
+
 /// Takes the reports of all agents. Cheap to clone.
 #[derive(Clone, Default)]
 pub struct Reports(Arc<Inner>);
@@ -215,6 +234,10 @@ impl Reports {
             kept.retain(|r| !EXPLAIN.contains(&r.measured.metric.as_str()));
             if let Err(e) = self.0.values.keep(store, host, at, &kept).await {
                 tracing::warn!(host, error = %e, "keeping what an agent reported failed");
+            }
+            let list = |metric: &str| whole(metric, &readings);
+            if let Err(e) = self.0.values.clear(store, host, &kept, list).await {
+                tracing::warn!(host, error = %e, "taking away what an agent does not report any more failed");
             }
             let reported = Reported {
                 host,

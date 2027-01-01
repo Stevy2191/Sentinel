@@ -8,27 +8,25 @@ async function place(what: Locator) {
   return { x: Math.round(at.x), y: Math.round(at.y), width: Math.round(at.width), height: Math.round(at.height) }
 }
 
-/** Where it is once the map no longer moves. */
+/** Where it is once the map no longer moves. It counts pictures and not time: on a
+ * busy computer the next one may take longer than any wait. */
 async function settled(what: Locator) {
-  // A move takes 260 ms from its first frame, which can be late on a busy computer.
   await what.evaluate(
-    () =>
+    (el) =>
       new Promise<void>((done) => {
-        requestAnimationFrame((first) => {
-          const wait = (now: number) => (now - first > 400 ? done() : requestAnimationFrame(wait))
-          requestAnimationFrame(wait)
-        })
+        let [last, same] = ['', 0]
+        const look = () => {
+          const { x, y, width } = el.getBoundingClientRect()
+          const now = `${x} ${y} ${width}`
+          same = now === last ? same + 1 : 0
+          last = now
+          if (same >= 5) done()
+          else requestAnimationFrame(look)
+        }
+        requestAnimationFrame(look)
       }),
   )
-  let last = await place(what)
-  await expect
-    .poll(async () => {
-      const [before, now] = [last, await place(what)]
-      last = now
-      return JSON.stringify(before) === JSON.stringify(now)
-    }, { intervals: [150] })
-    .toBe(true)
-  return last
+  return place(what)
 }
 
 test('the map shows the network, and what is behind a click', async ({ page }) => {

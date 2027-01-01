@@ -83,6 +83,12 @@ server that you add later starts with everything on.
 A service that you chose **Watch** for says **Own check** instead of a switch. To hear
 nothing of it, delete that check first. Without the check **Services** there are no switches.
 
+### When you remove a program
+
+Its warning ends with the agent's next report, and the service leaves the list
+within about two minutes. If it had a check of its own, **Agent reports** says that it is not
+there any more until you delete that check.
+
 ### Or settle it on the server
 
 On Windows, open **Services**, and start the service. If it should not run, set its
