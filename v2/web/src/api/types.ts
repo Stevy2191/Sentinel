@@ -23,6 +23,7 @@ export type Permission =
   | 'audit.view'
   | 'devices.configure'
   | 'servers.act'
+  | 'reports.manage'
 
 export interface Access {
   roles: Array<{ id: number; name: string }>

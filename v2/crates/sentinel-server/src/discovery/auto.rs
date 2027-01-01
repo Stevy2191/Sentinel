@@ -222,6 +222,7 @@ impl Scanner {
             subject: subject(&from, did.added.len()),
             body: body(&rule.fields.name, did, url.as_deref()),
             html: None,
+            attachments: Vec::new(),
         };
         if let Err(e) = mailer.send(settings, email).await {
             tracing::warn!(rule = rule.id, error = %e, "the email about added hosts was not sent");

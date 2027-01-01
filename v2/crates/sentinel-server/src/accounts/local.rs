@@ -99,6 +99,7 @@ impl Accounts {
                         user.username
                     ),
                     html: None,
+                    attachments: Vec::new(),
                 })
                 .await;
             match sent {

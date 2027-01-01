@@ -51,6 +51,7 @@ pub mod problems;
 pub mod push;
 pub mod redundancy;
 pub mod repoint;
+pub mod reports;
 pub mod retention;
 pub mod retired;
 pub mod roles;

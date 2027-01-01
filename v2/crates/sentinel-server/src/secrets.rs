@@ -116,14 +116,14 @@ impl SecretKey {
 
     /// The key as base64, for writing the key file. Handle with care.
     fn to_base64(&self) -> Zeroizing<String> {
-        Zeroizing::new(B64.encode(self.0.as_ref()))
+        Zeroizing::new(B64.encode(self.0.as_slice()))
     }
 
     /// A short, non-reversible fingerprint of the key (16 hex characters).
     pub fn key_id(&self) -> String {
         let mut h = Sha256::new();
         h.update(b"sentinel key id\0");
-        h.update(self.0.as_ref());
+        h.update(self.0.as_slice());
         let digest = h.finalize();
         digest[..KEY_ID_LEN].iter().map(|b| format!("{b:02x}")).collect()
     }
@@ -131,7 +131,7 @@ impl SecretKey {
     fn key_id_bytes(&self) -> [u8; KEY_ID_LEN] {
         let mut h = Sha256::new();
         h.update(b"sentinel key id\0");
-        h.update(self.0.as_ref());
+        h.update(self.0.as_slice());
         let digest = h.finalize();
         let mut out = [0u8; KEY_ID_LEN];
         out.copy_from_slice(&digest[..KEY_ID_LEN]);

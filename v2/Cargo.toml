@@ -28,8 +28,15 @@ sentinel-profiles = { path = "crates/sentinel-profiles" }
 sentinel-mibs = { path = "crates/sentinel-mibs" }
 sentinel-directory = { path = "crates/sentinel-directory" }
 sentinel-media = { path = "crates/sentinel-media" }
+sentinel-report = { path = "crates/sentinel-report" }
 sentinel-winapi = { path = "crates/sentinel-winapi" }
 anyhow = "1"
+# Before 1.0 every minor version may break something: pinned, and upgraded together.
+typst = "=0.15.1"
+typst-layout = "=0.15.1"
+typst-library = "=0.15.1"
+typst-pdf = "=0.15.1"
+typst-render = "=0.15.1"
 # Before 1.0 every minor version breaks something: pinned, and upgraded on purpose.
 async-snmp = "=0.20.0"
 mib-rs = { version = "=0.10.0", default-features = false }

@@ -151,6 +151,7 @@ impl By<'_> {
                     subject: m.subject.clone(),
                     body: email::plain(&parts),
                     html: Some(email::html(&parts)),
+                    attachments: Vec::new(),
                 })
                 .await
             }
@@ -163,6 +164,7 @@ impl By<'_> {
                     subject: String::new(),
                     body: mail.text,
                     html: None,
+                    attachments: Vec::new(),
                 })
                 .await
             }

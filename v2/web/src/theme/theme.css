@@ -2,6 +2,22 @@
 @tailwind components;
 @tailwind utilities;
 
+/* A report is paper: the same in both themes, and the colors of the PDF
+   (crates/sentinel-report/src/report.typ). */
+:root {
+  --paper: 255 255 255;
+  --paper-ink: 22 25 29;
+  --paper-quiet: 92 101 110;
+  --paper-hair: 217 222 226;
+  --paper-pale: 243 245 246;
+  --paper-accent: 31 90 115;
+  --paper-good: 24 121 78;
+  --paper-warn: 154 91 0;
+  --paper-bad: 180 35 24;
+  --paper-short: 217 138 31;
+}
+.paper { color-scheme: light; }
+
 /* Two themes: dark (default) and light. Values are RGB triplets so Tailwind
    opacity modifiers work (bg-surface/60). The logo keeps its own fire
    colors in both themes. */

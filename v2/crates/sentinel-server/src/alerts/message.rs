@@ -185,7 +185,7 @@ fn hides(c: char) -> bool {
 }
 
 /// One line without anything that is not text, at most `max` characters.
-fn line(text: &str, max: usize) -> String {
+pub(crate) fn line(text: &str, max: usize) -> String {
     let clean: String = text.chars().map(|c| if hides(c) { ' ' } else { c }).collect();
     let clean = clean.split_whitespace().collect::<Vec<_>>().join(" ");
     if clean.chars().count() <= max {
@@ -197,7 +197,7 @@ fn line(text: &str, max: usize) -> String {
 }
 
 /// Text of several lines, without other control characters.
-fn text(t: &str, max: usize) -> String {
+pub(crate) fn text(t: &str, max: usize) -> String {
     let clean: String = t.chars().filter(|c| *c == '\n' || !hides(*c)).take(max).collect();
     clean.trim().to_owned()
 }
@@ -226,23 +226,24 @@ const PORT_DOWN: &str = "The port is down";
 
 /// `core-sw-01 is down`, `The agent on web-01 was stopped`, `nas-01: Backup` or `nas-01: Disk almost full`.
 pub fn title(p: &Problem) -> String {
-    let what = if p.trigger.is_empty() {
-        &p.service
-    } else {
-        &p.trigger
-    };
-    if let Some(says) = moved::headline(&p.service, &p.output) {
+    title_of(&p.host, &p.service, &p.trigger, &p.output)
+}
+
+/// The same from its parts.
+pub fn title_of(host: &str, service: &str, trigger: &str, output: &str) -> String {
+    let what = if trigger.is_empty() { service } else { trigger };
+    if let Some(says) = moved::headline(service, output) {
         line(says, 200)
-    } else if what.is_empty() && p.output.starts_with(STOPPED) {
+    } else if what.is_empty() && output.starts_with(STOPPED) {
         // The server itself may well run.
-        format!("The agent on {} was stopped", line(&p.host, 100))
+        format!("The agent on {} was stopped", line(host, 100))
     } else if what.is_empty() {
-        format!("{} is down", line(&p.host, 100))
+        format!("{} is down", line(host, 100))
     } else {
         // "nas-01: Interface 0/26 (Camera) is down" says more than its name.
-        let down = p.trigger.is_empty() && p.output.starts_with(PORT_DOWN);
+        let down = trigger.is_empty() && output.starts_with(PORT_DOWN);
         let down = if down { " is down" } else { "" };
-        format!("{}: {}{down}", line(&p.host, 100), line(what, 100))
+        format!("{}: {}{down}", line(host, 100), line(what, 100))
     }
 }
 

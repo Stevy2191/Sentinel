@@ -76,7 +76,9 @@ pub struct PreferencesChange {
 
 /// Tells `null` (`Some(None)`) from a missing field (`None`).
 #[allow(clippy::option_option)]
-fn given<'de, T: Deserialize<'de>, D: Deserializer<'de>>(d: D) -> Result<Option<Option<T>>, D::Error> {
+pub(crate) fn given<'de, T: Deserialize<'de>, D: Deserializer<'de>>(
+    d: D,
+) -> Result<Option<Option<T>>, D::Error> {
     Option::<T>::deserialize(d).map(Some)
 }
 

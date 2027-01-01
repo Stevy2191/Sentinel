@@ -280,7 +280,7 @@ fn new_key() -> Result<String, ChannelError> {
     let mut bytes = zeroize::Zeroizing::new([0u8; 32]);
     getrandom::fill(bytes.as_mut())
         .map_err(|e| ChannelError::Secrets(crate::secrets::SecretsError::Random(e.to_string())))?;
-    Ok(format!("{KEY_PREFIX}{}", STANDARD.encode(bytes.as_ref())))
+    Ok(format!("{KEY_PREFIX}{}", STANDARD.encode(bytes.as_slice())))
 }
 
 /// For the audit log: no secret, but which server it goes to.

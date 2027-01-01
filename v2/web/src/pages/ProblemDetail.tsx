@@ -33,6 +33,7 @@ import { CheckGraphs } from '../service/ServiceGraphs'
 import { UsualCard } from '../service/UsualCard'
 import { GroupCard } from '../sites/GroupCard'
 import { SeverityBadge } from '../status/SeverityBadge'
+import { Cause, MakeReport } from '../reports/Cause'
 import { ticketText, useTicketState } from '../tickets/desk'
 import { Lasted } from '../time/Lasted'
 import { Time } from '../time/Time'
@@ -110,6 +111,7 @@ function Detail({ problem: p, title }: { problem: Problem; title: string }) {
           {ticket?.can_open && <Button onClick={() => setAction('open_ticket')}>Open ticket</Button>}
           <Button onClick={() => setAction('ticket')}>{p.ticket ? 'Edit ticket' : 'Link existing ticket'}</Button>
           {open && <Button onClick={() => setAction('downtime')}>Plan downtime</Button>}
+          <MakeReport problem={p.id} />
           {open && p.manual_close && <Button onClick={() => setAction('close')}>Close</Button>}
         </div>
       )}
@@ -222,6 +224,7 @@ function Status({ problem: p }: { problem: Problem }) {
       <Facts
         rows={[
           ['Started', <Time at={p.opened_at} />],
+          ['Cause', <Cause problem={p} />],
           ['Ended', p.closed_at && <Time at={p.closed_at} />],
           ['Why it ended', p.closed_at && [p.closed_by && `Closed by ${p.closed_by}`, p.close_note].filter(Boolean).join(': ')],
           [p.closed_at ? 'Lasted' : 'Going on for', <Lasted from={p.opened_at} to={p.closed_at} />],

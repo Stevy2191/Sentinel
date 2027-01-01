@@ -1,0 +1,23 @@
+[package]
+name = "sentinel-report"
+description = "Sentinel: a report as headings, words, figures, tables and charts, drawn as PDF and Word (pure)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+utoipa.workspace = true
+typst.workspace = true
+typst-layout.workspace = true
+typst-pdf.workspace = true
+typst-render.workspace = true
+typst-library.workspace = true
+zip.workspace = true
+
+[lints]
+workspace = true
