@@ -1,13 +1,14 @@
 //! What a poll measured of a device: how each value is now, its range of
 //! about a day (All data), and which ones are kept as graphs.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, PoisonError};
 
 use sentinel_store::device_values::{self as store, DEVICE, DeviceValue};
 use sentinel_store::metrics::Kind;
 use sentinel_store::{Store, StoreError};
 
+use super::remember::SURE;
 use crate::ingest::{CheckResult, Measured, Verdict};
 
 /// A value that did not change is written this often, to show that it was
@@ -102,6 +103,8 @@ struct Track {
     value: Option<f64>,
     text: Option<String>,
     written: i64,
+    /// How many reports in a row did not have it, though they had its list.
+    missed: u32,
     /// Lowest and highest of each step, and the step's number.
     range: [Option<(i64, f64, f64)>; STEPS],
 }
@@ -112,6 +115,7 @@ impl Track {
             value: v.value,
             text: v.text.clone(),
             written: v.at,
+            missed: 0,
             range: Default::default(),
         };
         // When in the day they were is not kept: until a day later they
@@ -230,6 +234,32 @@ impl Values {
         Ok(())
     }
 
+    /// Takes away what is not on a list of an agent any more, after a few
+    /// reports as with checks: a service that was removed has no state. `list`
+    /// says whether the readings have the whole list of this metric.
+    pub async fn clear(
+        &self,
+        store: &Store,
+        host: i64,
+        readings: &[Reading],
+        list: impl Fn(&str) -> bool,
+    ) -> Result<(), StoreError> {
+        let gone = self
+            .lock()
+            .get_mut(&host)
+            .map(|tracks| missing(tracks, readings, list))
+            .unwrap_or_default();
+        if gone.is_empty() {
+            return Ok(());
+        }
+        let mut conn = store.pool().acquire().await?;
+        store::remove(&mut conn, host, &gone).await?;
+        if let Some(tracks) = self.lock().get_mut(&host) {
+            tracks.retain(|key, _| !gone.contains(key));
+        }
+        Ok(())
+    }
+
     /// Forgets devices that are not polled any more.
     pub fn retain(&self, keep: impl Fn(i64) -> bool) {
         self.lock().retain(|h, _| keep(*h));
@@ -238,6 +268,26 @@ impl Values {
     fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<i64, Tracks>> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
+}
+
+/// Those on a list that so many reports in a row did not have.
+fn missing(tracks: &mut Tracks, readings: &[Reading], list: impl Fn(&str) -> bool) -> Vec<(String, String)> {
+    let there: HashSet<(&str, &str)> = readings
+        .iter()
+        .map(|r| (r.measured.metric.as_str(), r.measured.instance.as_str()))
+        .collect();
+    let mut gone = Vec::new();
+    for (key, track) in tracks.iter_mut().filter(|((metric, _), _)| list(metric)) {
+        if there.contains(&(key.0.as_str(), key.1.as_str())) {
+            track.missed = 0;
+            continue;
+        }
+        track.missed = track.missed.saturating_add(1);
+        if track.missed >= SURE {
+            gone.push(key.clone());
+        }
+    }
+    gone
 }
 
 #[cfg(test)]
@@ -276,6 +326,25 @@ mod tests {
         assert!(t.take(9_000, &gauge(f64::NAN)).is_none());
         let word = Reading::text("status", "1", "up");
         assert_eq!(t.take(9_000, &word).and_then(|v| v.text).as_deref(), Some("up"));
+    }
+
+    #[test]
+    fn what_left_a_list_is_gone_after_a_while() {
+        let word = |metric: &str, name: &str| Reading::text(metric, name, "running");
+        let (cron, old) = (word("service_state", "cron"), word("service_state", "old"));
+        let mut tracks = Tracks::new();
+        for r in [&cron, &old, &word("job_state", "sync")] {
+            let key = (r.measured.metric.clone(), r.measured.instance.clone());
+            tracks.entry(key).or_default().take(1000, r);
+        }
+        let list = |metric: &str| metric == "service_state";
+        let mut left = |now: &[Reading]| missing(&mut tracks, now, list).len();
+        let (both, one) = ([cron.clone(), old], [cron]);
+        assert_eq!((left(&one), left(&one)), (0, 0));
+        assert_eq!(left(&both), 0, "it is back, so the count starts again");
+        assert_eq!((left(&one), left(&one), left(&one)), (0, 0, 1));
+        // A report without the list says nothing about it.
+        assert_eq!(missing(&mut tracks, &[], |_| false), []);
     }
 
     #[test]

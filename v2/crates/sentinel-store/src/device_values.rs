@@ -79,6 +79,21 @@ pub async fn write(conn: &mut PgConnection, host: i64, values: &[DeviceValue]) -
     Ok(())
 }
 
+/// Removes values of a host, by metric and instance.
+pub async fn remove(conn: &mut PgConnection, host: i64, keys: &[(String, String)]) -> Result<(), StoreError> {
+    let (metrics, instances): (Vec<String>, Vec<String>) = keys.iter().cloned().unzip();
+    sqlx::query!(
+        "DELETE FROM device_values v USING unnest($2::TEXT[], $3::TEXT[]) AS o (metric, instance)
+         WHERE v.host_id = $1 AND v.metric = o.metric AND v.instance = o.instance",
+        host,
+        &metrics,
+        &instances
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
 /// Removes values that no device has given for a week.
 pub async fn purge(conn: &mut PgConnection) -> Result<u64, StoreError> {
     Ok(
