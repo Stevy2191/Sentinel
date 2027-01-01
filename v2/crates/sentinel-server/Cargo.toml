@@ -21,6 +21,7 @@ sentinel-notify.workspace = true
 sentinel-offsite.workspace = true
 sentinel-state.workspace = true
 sentinel-probes.workspace = true
+sentinel-report.workspace = true
 sentinel-profiles.workspace = true
 sentinel-snmp.workspace = true
 sentinel-ssh.workspace = true

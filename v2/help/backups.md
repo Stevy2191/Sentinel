@@ -24,7 +24,7 @@ the key in the browser.
 | Kind | What |
 | --- | --- |
 | **Full** (as set) | Everything: hosts, settings, people, problems and all measurements |
-| **Settings only** | What people set up, and the audit log. No problems, tickets or measurements. Small and quick |
+| **Settings only** | What people set up, the [reports](reports.md) they made, and the audit log. No problems, tickets or measurements. Small and quick |
 
 Both also hold the server's secret key, sealed with the backup key, so the
 passwords Sentinel stores work again after a restore. Sign-in sessions are in

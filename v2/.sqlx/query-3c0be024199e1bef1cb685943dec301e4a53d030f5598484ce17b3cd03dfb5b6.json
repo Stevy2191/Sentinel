@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE report_defaults SET logo = $1, logo_kind = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3c0be024199e1bef1cb685943dec301e4a53d030f5598484ce17b3cd03dfb5b6"
+}

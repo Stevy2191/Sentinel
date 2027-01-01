@@ -205,6 +205,7 @@ impl Accounts {
                     subject: "You are invited to Sentinel".to_owned(),
                     body,
                     html: None,
+                    attachments: Vec::new(),
                 },
             )
             .await?;
@@ -392,6 +393,7 @@ impl Accounts {
                     subject: "Reset your Sentinel password".to_owned(),
                     body,
                     html: None,
+                    attachments: Vec::new(),
                 },
             )
             .await?;

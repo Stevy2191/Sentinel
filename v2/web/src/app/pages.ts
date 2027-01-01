@@ -18,8 +18,8 @@ export interface PageDef {
   load?: () => Promise<ComponentType>
 }
 
-export type NavGroup = 'Monitor' | 'Visualize' | 'Tools' | 'Configure' | 'Alerting' | 'Admin' | 'Help'
-export const NAV_GROUPS: NavGroup[] = ['Monitor', 'Visualize', 'Tools', 'Configure', 'Alerting', 'Admin', 'Help']
+export type NavGroup = 'Monitor' | 'Visualize' | 'Reports' | 'Tools' | 'Configure' | 'Alerting' | 'Admin' | 'Help'
+export const NAV_GROUPS: NavGroup[] = ['Monitor', 'Visualize', 'Reports', 'Tools', 'Configure', 'Alerting', 'Admin', 'Help']
 
 /** Every page with a place in the shell. Later phases add their own here;
  * don't list a page before its phase. */
@@ -48,6 +48,10 @@ export const PAGES: PageDef[] = [
   { path: '/graphs', title: 'Graphs', group: 'Visualize', help: 'graphs', load: async () => (await import('../pages/Graphs')).Graphs },
   { path: '/latency', title: 'Latency', group: 'Visualize', help: 'latency', load: async () => (await import('../pages/Latency')).Latency },
   { path: '/latency/:id', title: 'Latency target', parent: '/latency', help: 'latency', load: async () => (await import('../pages/LatencyTarget')).LatencyTarget },
+  { path: '/reports', title: 'Reports', group: 'Reports', help: 'reports', load: async () => (await import('../pages/Reports')).Reports },
+  { path: '/reports/saved/new', title: 'New report', parent: '/reports', help: 'reports', permission: 'reports.manage', load: async () => (await import('../pages/ReportSetup')).ReportSetup },
+  { path: '/reports/saved/:id', title: 'Saved report', parent: '/reports', help: 'reports', load: async () => (await import('../pages/ReportSetup')).ReportSetup },
+  { path: '/reports/:id', title: 'Report', parent: '/reports', help: 'incident-reports', load: async () => (await import('../pages/ReportDetail')).ReportDetail },
   { path: '/tools/find', title: 'Find a device', group: 'Tools', help: 'find-a-device', load: async () => (await import('../pages/FindDevice')).FindDevice },
   { path: '/tools/find/jacks', title: 'Wall jacks', parent: '/tools/find', help: 'wall-jacks', load: async () => (await import('../pages/WallJacks')).WallJacks },
   { path: '/tools/network', title: 'Network tools', group: 'Tools', help: 'network-tools', permission: 'tools.use', load: async () => (await import('../pages/NetworkTools')).NetworkTools },

@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE follow_ups SET text = $2, owner = $3, due = $4::TEXT::DATE, ticket = $5,\n                done_at = to_timestamp($6::BIGINT) WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c8b3c266dcd13c2081898acfe51948cf6aab42287ef53ed76d00f3bc15ebe27e"
+}

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO report_problems (report_id, problem_id) SELECT $1, id FROM problems WHERE id = ANY($2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d0f80890494f39dee3e7ba76db848fb07022178d953b9231a1f3395c9e00c5e7"
+}

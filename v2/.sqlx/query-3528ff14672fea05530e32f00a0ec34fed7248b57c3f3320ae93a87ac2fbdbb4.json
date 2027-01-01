@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT problem_id FROM report_problems WHERE report_id = $1 ORDER BY problem_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "problem_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "report_problems",
+            "name": "problem_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "3528ff14672fea05530e32f00a0ec34fed7248b57c3f3320ae93a87ac2fbdbb4"
+}

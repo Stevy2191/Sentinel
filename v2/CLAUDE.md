@@ -105,6 +105,7 @@ Never run npm as root. Simulated SNMP devices: `docs/dev/simulated-devices.md`.
 | `crates/sentinel-core` | Wire types shared by server and agent |
 | `crates/sentinel-server` | Central server (axum) |
 | `crates/sentinel-probes` | Network checks that measure (ICMP, TCP, HTTP, TLS certificates, DNS, domain expiry over RDAP/WHOIS); states are judged in `sentinel-server/src/probes.rs` (see `docs/dev/probes.md`) |
+| `crates/sentinel-report` | A report as headings, words, figures, tables and charts, drawn as PDF (Typst) and Word; pure (see `docs/dev/reports.md`) |
 | `crates/sentinel-notify` | Alert channels: Teams, Webex, ntfy, SMS by email gateway, webhook. Sends one message and says whether to retry; no database (see `docs/dev/alert-channels.md`) |
 | `crates/sentinel-nagios` | Reads Nagios configuration files (pure; see `docs/dev/nagios-import.md`) |
 | `crates/sentinel-tickets` | Ticketing connectors: Zoho Desk first (see `docs/dev/ticketing.md`) |

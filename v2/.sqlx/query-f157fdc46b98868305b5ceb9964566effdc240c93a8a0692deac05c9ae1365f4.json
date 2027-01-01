@@ -1,0 +1,38 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT look, incident_parts FROM report_defaults",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "look",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "report_defaults",
+            "name": "look"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "incident_parts",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "report_defaults",
+            "name": "incident_parts"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      true,
+      true
+    ]
+  },
+  "hash": "f157fdc46b98868305b5ceb9964566effdc240c93a8a0692deac05c9ae1365f4"
+}

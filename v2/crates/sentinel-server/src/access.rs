@@ -48,6 +48,8 @@ pub enum Permission {
     /// Act on servers through the agent: restart services, run scripts
     /// (phase 5).
     ServersAct,
+    /// Make reports, put them together and send them (phase 5, H).
+    ReportsManage,
     /// Have API tokens, for scripts that act as the person.
     ApiUse,
 }
@@ -165,6 +167,15 @@ pub const PERMISSIONS: &[(Permission, PermissionInfo)] = &[
             name: "Act on servers",
             description: "Restart services and run scripts on servers through the agent (from phase 5)",
             on_hosts: true,
+        },
+    ),
+    (
+        Permission::ReportsManage,
+        PermissionInfo {
+            key: "reports.manage",
+            name: "Make reports",
+            description: "Make and change reports, send them by email and put them on a schedule; everyone can read those about what they see",
+            on_hosts: false,
         },
     ),
     (

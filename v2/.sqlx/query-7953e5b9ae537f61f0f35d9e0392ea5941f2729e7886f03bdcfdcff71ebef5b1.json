@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT extract(epoch FROM least((SELECT min(created_at) FROM hosts), (SELECT min(opened_at) FROM problems)))::BIGINT",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "extract",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "7953e5b9ae537f61f0f35d9e0392ea5941f2729e7886f03bdcfdcff71ebef5b1"
+}

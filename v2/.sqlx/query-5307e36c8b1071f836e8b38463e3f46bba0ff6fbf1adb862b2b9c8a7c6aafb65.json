@@ -1,0 +1,59 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH RECURSIVE behind AS (\n               SELECT p.id AS problem_id, w.host_id FROM problems p JOIN parents_now w ON w.parent_id = p.host_id\n               WHERE p.id = ANY($1) AND p.service = '' AND p.trigger = ''\n               UNION\n               SELECT b.problem_id, w.host_id FROM behind b JOIN parents_now w ON w.parent_id = b.host_id\n           ), cut AS (\n               SELECT b.problem_id, b.host_id FROM behind b JOIN problems p ON p.id = b.problem_id\n               WHERE EXISTS (SELECT 1 FROM state_changes c\n                             WHERE c.host_id = b.host_id AND c.service = '' AND c.state = 'UNREACHABLE'\n                               -- It can be noticed before the problem itself is certain.\n                               AND c.at > p.opened_at - INTERVAL '10 minutes'\n                               AND (p.closed_at IS NULL OR c.at < p.closed_at))\n               UNION\n               SELECT y.root_id, y.host_id FROM problems y WHERE y.root_id = ANY($1) AND y.service = '' AND y.trigger = ''\n           )\n           SELECT cut.problem_id AS \"problem_id!\", h.id AS \"host_id!\", h.name AS \"host!\", h.folder_id AS \"folder_id!\"\n           FROM cut JOIN problems p ON p.id = cut.problem_id JOIN problem_hosts h ON h.id = cut.host_id\n           WHERE h.id <> p.host_id\n           ORDER BY cut.problem_id, lower(h.name), h.id LIMIT 20000",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "problem_id!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "host_id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "problem_hosts",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "host!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "problem_hosts",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "folder_id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "problem_hosts",
+            "name": "folder_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      null,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "5307e36c8b1071f836e8b38463e3f46bba0ff6fbf1adb862b2b9c8a7c6aafb65"
+}

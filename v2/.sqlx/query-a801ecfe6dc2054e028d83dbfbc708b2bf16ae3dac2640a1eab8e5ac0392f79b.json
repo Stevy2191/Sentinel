@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO report_versions (report_id, version, paper, final_at)\n         SELECT id, version, paper, final_at FROM reports WHERE id = $1 AND paper IS NOT NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a801ecfe6dc2054e028d83dbfbc708b2bf16ae3dac2640a1eab8e5ac0392f79b"
+}

@@ -1,0 +1,38 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT logo, logo_kind FROM report_defaults",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "logo",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "report_defaults",
+            "name": "logo"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "logo_kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "report_defaults",
+            "name": "logo_kind"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      true,
+      true
+    ]
+  },
+  "hash": "6b639f9f159e8c56bde6a5f2e038b161927e262b11cb6ce3bd9632922b4dda7d"
+}

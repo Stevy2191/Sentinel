@@ -4,7 +4,7 @@ import { expect, test } from './test'
 test.use({ viewport: { width: 390, height: 760 }, hasTouch: true, isMobile: true })
 
 const PAGES = [
-  '/', '/problems', '/hosts', '/services', '/outside', '/downtimes', '/dashboards', '/map', '/maps', '/sites', '/latency', '/tools/find/jacks', '/tools/network', '/tools/addresses', '/tools/configs', '/tools/configs?tab=rules',
+  '/', '/problems', '/hosts', '/services', '/outside', '/downtimes', '/dashboards', '/map', '/maps', '/sites', '/latency', '/reports', '/reports/saved/new?from=month', '/tools/find/jacks', '/tools/network', '/tools/addresses', '/tools/configs', '/tools/configs?tab=rules',
   '/config/hosts/new', '/config/discovery', '/config/folders', '/config/rules', '/config/tags', '/config/credentials', '/config/profiles', '/config/integrations',
   '/alerting/actions', '/alerting/on-call', '/alerting/log', '/admin/users', '/admin/auth', '/admin/audit', '/admin/versions', '/admin/backups', '/admin/system', '/admin/settings', '/help',
 ]

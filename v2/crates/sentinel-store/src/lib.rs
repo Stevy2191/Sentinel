@@ -76,6 +76,7 @@ pub mod port_traffic;
 pub mod problem_list;
 pub mod problems;
 pub mod redundancy;
+pub mod reports;
 pub mod restore;
 pub mod retired;
 pub mod roles;

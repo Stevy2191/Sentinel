@@ -27,6 +27,8 @@
     ["hosts", "how-to"],
     ["host-page", "how-to"],
     ["graphs", "how-to"],
+    ["reports", "how-to"],
+    ["incident-reports", "how-to"],
     ["maps", "how-to"],
     ["network-map", "how-to"],
     ["front-panels", "how-to"],

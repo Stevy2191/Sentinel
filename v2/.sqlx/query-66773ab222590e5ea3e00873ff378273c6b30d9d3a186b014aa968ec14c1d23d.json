@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE reports SET title = $2, basis = $3, words = $4 WHERE id = $1 AND paper IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Jsonb",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "66773ab222590e5ea3e00873ff378273c6b30d9d3a186b014aa968ec14c1d23d"
+}

@@ -24,6 +24,7 @@ export default {
         primary: token('primary'),
         'on-primary': token('on-primary'),
         'nav-active': token('nav-active'),
+        paper: { DEFAULT: token('paper'), ...Object.fromEntries(['ink', 'quiet', 'hair', 'pale', 'accent', 'good', 'warn', 'bad', 'short'].map((n) => [n, token(`paper-${n}`)])) },
         ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8].map((n) => [`s${n}`, token(`s${n}`)])),
       },
       fontFamily: {

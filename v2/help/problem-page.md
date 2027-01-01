@@ -31,5 +31,9 @@ comments and a ticket after the problem is over, so the next person sees how
 it was solved. Tick **This fixed it** when it did: the ticket's report quotes
 it.
 
+**Cause** is for the kind of cause, such as power or a provider. Reports
+[count by it](reports.md). **Make a report** writes an
+[incident report](incident-reports.md) about the problem.
+
 You need the **Work on problems** permission for the host. Without it you
 can read the page, but the buttons are not there.

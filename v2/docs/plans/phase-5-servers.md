@@ -341,10 +341,10 @@ and **S** is Should, as in the feature list.
 
 | ID | Task | Needs | | Status |
 | --- | --- | --- | --- | --- |
-| H1 | Incident report, engine **(T)**: from one problem with its symptoms, or several picked together; times, hosts, sites, who was told, notes, quick actions, tickets, one chart; draft, final, versions; only hosts that the reader may see | phase 2 | M | todo |
-| H2 | PDF and Word, with logo and organization name from Settings; the same facts as on the page, also in the time zone; readable in black and white | H1, A1 | M | todo |
-| H3 | Follow-up actions: owner, date, ticket number, done; open ones stay listed until done | H1 | M | todo |
-| H4 | Incident summary of a month or quarter: count by severity and site, outage time, times to acknowledge and resolve against the period before, top causes, open follow-ups; sent on a schedule through phase 2's delivery | H2, H3 | M | todo |
+| H1 | Incident report, engine **(T)**: from one problem with its symptoms, or several picked together; times, hosts, sites, who was told, notes, quick actions, tickets, one chart; draft, final, versions; only hosts that the reader may see | phase 2 | M | done |
+| H2 | PDF and Word, with logo and organization name from Settings; the same facts as on the page, also in the time zone; readable in black and white | H1, A1 | M | done |
+| H3 | Follow-up actions: owner, date, ticket number, done; open ones stay listed until done | H1 | M | done |
+| H4 | Incident summary of a month or quarter: count by severity and site, outage time, times to acknowledge and resolve against the period before, top causes, open follow-ups; sent on a schedule through phase 2's delivery | H2, H3 | M | done |
 | H5 | Read-only link to a problem or incident report: 1 hour to 7 days, can be ended, in the audit log, never lists more than that one item | H1 | S | todo |
 | H6 | Missing checks ("Monitoring gaps" until 2026-12-26): a server without a disk check, a switch without uplink alerts, no parent, no owner, no agent; each with a button that fixes it | D2 | S | todo |
 
@@ -373,7 +373,7 @@ vulnerabilities" below.
 | I4 | Problem page for a server, with the looking and changing actions | Problem detail: disk full | E6 | todo |
 | I5 | Updates, with the next patch nights and their tickets | To be drawn | F4, F5 | todo |
 | I6 | Virtualization: clusters, nodes, machines; adding a cluster and picking machines | To be drawn | G5 | todo |
-| I7 | Reports: the page with its Incidents part, the incident report editor, the viewer. The other report kinds appear in phase 8, not as empty cards | Reports, Incident report, Report viewer | H1 to H4 | todo |
+| I7 | Reports: the page with its Incidents part, the incident report editor, the viewer. The other report kinds appear in phase 8, not as empty cards | Reports, Incident report, Report viewer | H1 to H4 | done |
 | I8 | Missing checks, a tab of Hosts, and the end of a shared link as a visitor sees it | [missing-checks.png](../mockups/phase-5/missing-checks.png); link to be approved | H5, H6 | todo |
 | I9 | Security: servers with exploited vulnerabilities first, then by severity; by vulnerability ("which servers have this one?") and by server; which update fixes it; a Security part on the host page | To be drawn | K5 | todo |
 

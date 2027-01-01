@@ -173,6 +173,7 @@ pub async fn test_mail(
         subject: "Test from Sentinel".to_owned(),
         body: "This is a test. Email from Sentinel works.\n".to_owned(),
         html: None,
+        attachments: Vec::new(),
     };
     state.accounts.send_mail(email).await.map_err(|e| match e {
         MailError::BadAddress(_) => field_error("to", "This is not an email address."),

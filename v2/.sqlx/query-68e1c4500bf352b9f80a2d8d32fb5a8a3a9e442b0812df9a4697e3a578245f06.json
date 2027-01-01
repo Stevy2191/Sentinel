@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO problem_causes (problem_id, cause) SELECT id, $2 FROM problems WHERE id = ANY($1)\n                 ON CONFLICT (problem_id) DO UPDATE SET cause = excluded.cause",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "68e1c4500bf352b9f80a2d8d32fb5a8a3a9e442b0812df9a4697e3a578245f06"
+}
