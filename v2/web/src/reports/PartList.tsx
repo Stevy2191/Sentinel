@@ -1,6 +1,6 @@
 import { useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { Button, Checkbox, cx, Modal, Select, TextInput } from '../ui'
-import type { Entry } from './api'
+import type { Entry, PartRow } from './api'
 import { canAdd, movePart, partKind } from './parts'
 import type { Kind, Part } from './types'
 
@@ -13,11 +13,16 @@ interface PartListProps {
   /** Of a report about an incident: what its timeline and its chart can have. */
   entries?: Entry[]
   values?: Array<{ id: number; name: string }>
+  /** Of a draft: the rows of its parts, and what goes back to Sentinel's own words. */
+  rows?: Record<string, PartRow[]>
+  onReset?: (part: Part) => void
+  /** Whether people changed something in a part. */
+  changed?: (part: Part) => boolean
 }
 
 /** The parts of a report in their order: drag one by its handle (or use the
  * arrow keys there), turn it off, or open it to change it. */
-export function PartList({ kind, parts, chosen, onChoose, onChange, entries, values }: PartListProps) {
+export function PartList({ kind, parts, chosen, onChoose, onChange, entries, values, rows, onReset, changed }: PartListProps) {
   const list = useRef<HTMLUListElement>(null)
   const [held, setHeld] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
@@ -73,7 +78,7 @@ export function PartList({ kind, parts, chosen, onChoose, onChange, entries, val
               </button>
               <input type="checkbox" aria-label={`Show ${nameOf(p)}`} checked={p.on} onChange={(e) => change(p.id, { on: e.target.checked })} className="h-4 w-4" />
             </div>
-            {chosen === p.id && <PartOptions part={p} entries={entries} values={values} onChange={(to) => change(p.id, to)} onRemove={partKind(p.kind)?.many ? () => onChange(parts.filter((x) => x.id !== p.id)) : undefined} />}
+            {chosen === p.id && <PartOptions part={p} entries={entries} values={values} rows={rows?.[p.id]} onChange={(to) => change(p.id, to)} onReset={onReset && changed?.(p) ? () => onReset(p) : undefined} onRemove={() => onChange(parts.filter((x) => x.id !== p.id))} />}
           </li>
         ))}
       </ul>
@@ -91,7 +96,7 @@ export function PartList({ kind, parts, chosen, onChoose, onChange, entries, val
                   type="button"
                   className="h-full w-full rounded-md px-3 py-2.5 text-left hover:bg-raised"
                   onClick={() => {
-                    const id = newId(parts)
+                    const id = newId()
                     onChange([...parts, { id, kind: k.kind, title: k.kind === 'text' ? 'Note' : k.name, on: true }])
                     onChoose(id)
                     setAdding(false)
@@ -110,7 +115,8 @@ export function PartList({ kind, parts, chosen, onChoose, onChange, entries, val
 }
 
 const nameOf = (p: Part | undefined) => p?.title || partKind(p?.kind ?? '')?.name || ''
-const newId = (parts: Part[]) => `p${Math.max(0, ...parts.map((p) => Number(p.id.slice(1)) || 0)) + 1}`
+/** Never one that was there before: words of a part that is gone are not its own. */
+const newId = () => `p${Date.now().toString(36)}`
 
 const ORDERS = [
   { value: 'time', label: 'In the order of time' },
@@ -128,32 +134,63 @@ const PER = [
 ]
 const MOST = [3, 5, 6, 10, 12, 25, 50]
 
-function PartOptions({ part: p, entries = [], values = [], onChange, onRemove }: Pick<PartListProps, 'entries' | 'values'> & { part: Part; onChange: (to: Partial<Part>) => void; onRemove?: () => void }) {
-  const sets = partKind(p.kind)?.sets ?? []
+type Setting = NonNullable<ReturnType<typeof partKind>>['sets'][number]
+const sets = (p: Part, what: Setting) => partKind(p.kind)?.sets.includes(what) ?? false
+
+interface PartOptionsProps extends Pick<PartListProps, 'entries' | 'values'> {
+  part: Part
+  rows?: PartRow[]
+  onChange: (to: Partial<Part>) => void
+  onReset?: () => void
+  onRemove: () => void
+}
+
+function PartOptions({ part: p, entries = [], values = [], rows = [], onChange, onReset, onRemove }: PartOptionsProps) {
+  const out = sets(p, 'entries') ? [] : rows.filter((r) => p.without?.includes(r.key))
   return (
     <div className="space-y-3 px-3 pb-3 pt-1">
       <TextInput label="Heading" maxLength={100} value={p.title} placeholder="No heading" onChange={(e) => onChange({ title: e.target.value })} />
-      {sets.includes('text') && (
+      {sets(p, 'text') && (
         <label className="block space-y-1.5 text-sm font-medium">
           Text
           <textarea rows={4} maxLength={5000} value={p.text ?? ''} onChange={(e) => onChange({ text: e.target.value })} className="block w-full rounded-md border border-line bg-bg px-3 py-2 font-normal" />
         </label>
       )}
-      {sets.includes('value') && <Select label="Value" value={String(p.value ?? '')} onChange={(e) => onChange({ value: e.target.value ? Number(e.target.value) : undefined })} options={[{ value: '', label: 'The one that shows it best' }, ...values.map((v) => ({ value: String(v.id), label: v.name }))]} />}
-      {sets.includes('entries') && <TimelineEntries part={p} entries={entries} onChange={onChange} />}
+      {sets(p, 'value') && <Select label="Value" value={String(p.value ?? '')} onChange={(e) => onChange({ value: e.target.value ? Number(e.target.value) : undefined })} options={[{ value: '', label: 'The one that shows it best' }, ...values.map((v) => ({ value: String(v.id), label: v.name }))]} />}
+      {sets(p, 'entries') && <TimelineEntries part={p} entries={entries} onChange={onChange} />}
       <div className="grid grid-cols-2 gap-3 empty:hidden">
-        {sets.includes('order') && <Select label="Order" value={p.order ?? 'time'} onChange={(e) => onChange({ order: e.target.value as Part['order'] })} options={ORDERS} />}
-        {sets.includes('show') && <Select label="Shown as" value={p.show ?? 'bars'} onChange={(e) => onChange({ show: e.target.value as Part['show'] })} options={SHOWN} />}
-        {sets.includes('per') && <Select label="A row for each" value={p.per ?? 'site'} onChange={(e) => onChange({ per: e.target.value as Part['per'], most: e.target.value === 'device' ? 25 : undefined })} options={PER} />}
-        {(sets.includes('most') || p.per === 'device') && <Select label="At most" value={String(p.most ?? '')} onChange={(e) => onChange({ most: e.target.value ? Number(e.target.value) : undefined })} options={[...MOST.map((n) => ({ value: String(n), label: String(n) })), { value: '', label: 'All' }]} />}
-        {sets.includes('target') && <TextInput label="Goal (%)" type="number" min={0} max={100} step="any" value={p.target ?? ''} placeholder="None" onChange={(e) => onChange({ target: e.target.value === '' ? null : Number(e.target.value) })} />}
+        {sets(p, 'order') && <Select label="Order" value={p.order ?? 'time'} onChange={(e) => onChange({ order: e.target.value as Part['order'] })} options={ORDERS} />}
+        {sets(p, 'show') && <Select label="Shown as" value={p.show ?? 'bars'} onChange={(e) => onChange({ show: e.target.value as Part['show'] })} options={SHOWN} />}
+        {sets(p, 'per') && <Select label="A row for each" value={p.per ?? 'site'} onChange={(e) => onChange({ per: e.target.value as Part['per'], most: e.target.value === 'device' ? 25 : undefined })} options={PER} />}
+        {(sets(p, 'most') || p.per === 'device') && <Select label="At most" value={String(p.most ?? '')} onChange={(e) => onChange({ most: e.target.value ? Number(e.target.value) : undefined })} options={[...MOST.map((n) => ({ value: String(n), label: String(n) })), { value: '', label: 'All' }]} />}
+        {sets(p, 'target') && <TextInput label="Goal (%)" type="number" min={0} max={100} step="any" value={p.target ?? ''} placeholder="None" onChange={(e) => onChange({ target: e.target.value === '' ? null : Number(e.target.value) })} />}
       </div>
       <Checkbox label="Begin on a new page" checked={p.new_page ?? false} onChange={(e) => onChange({ new_page: e.target.checked })} />
-      {onRemove && (
-        <Button size="sm" onClick={onRemove}>
-          Remove
-        </Button>
+      {out.length > 0 && (
+        <div className="text-sm">
+          <h4 className="mb-1 font-medium">Left out</h4>
+          <ul className="space-y-1">
+            {out.map((r) => (
+              <li key={r.key} className="flex items-baseline gap-2">
+                <span className="min-w-0 flex-1 break-words text-muted">{r.text}</span>
+                <button type="button" aria-label={`Put back ${r.text}`} className="text-brand hover:underline" onClick={() => onChange({ without: p.without?.filter((k) => k !== r.key) })}>
+                  Put back
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
+      <div className="flex flex-wrap gap-2">
+        {onReset && (
+          <Button size="sm" onClick={onReset}>
+            Undo all changes here
+          </Button>
+        )}
+        <Button size="sm" onClick={onRemove}>
+          Delete this part
+        </Button>
+      </div>
     </div>
   )
 }

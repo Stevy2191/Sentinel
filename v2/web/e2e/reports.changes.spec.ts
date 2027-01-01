@@ -26,6 +26,20 @@ test('reports an incident, corrects the report and keeps the first version', asy
   await entry.getByRole('button', { name: 'Add' }).click()
   await expect(sheet.getByRole('cell', { name: 'Called the vendor' })).toBeVisible()
 
+  // Every text on the sheet can be typed over; figures and rows go and come.
+  await sheet.getByRole('textbox', { name: 'What it is about' }).fill('For the board')
+  await sheet.getByRole('textbox', { name: 'What happened, row 1' }).fill('The database stopped')
+  await sheet.getByRole('textbox', { name: 'Devices, row 1' }).fill('sql-01 and payroll')
+  await sheet.getByRole('button', { name: 'Remove Severity' }).click()
+  await expect(sheet.getByRole('textbox', { name: 'Severity', exact: true })).toBeHidden()
+  // Its part is open in the list now.
+  await page.getByRole('button', { name: /^Put back Severity/ }).click()
+  await expect(sheet.getByRole('textbox', { name: 'Severity', exact: true })).toBeVisible()
+  await sheet.getByRole('button', { name: '+ Add a figure' }).click()
+  await sheet.getByRole('textbox', { name: 'Label of figure 4' }).fill('People waiting')
+  await sheet.getByRole('textbox', { name: 'People waiting', exact: true }).fill('12')
+  await sheet.getByRole('textbox', { name: 'Summary' }).click()
+
   await page.getByRole('tab', { name: 'Follow-ups' }).click()
   await page.getByRole('button', { name: '+ Add a follow-up' }).click()
   const todo = page.getByRole('dialog')
@@ -40,6 +54,10 @@ test('reports an incident, corrects the report and keeps the first version', asy
   await expect(sheet.getByRole('heading', { name: 'Database server stopped' })).toBeVisible()
   await expect(sheet.getByText('The <b>database</b> stopped.')).toBeVisible()
   await expect(sheet.getByRole('cell', { name: 'Renew the support contract' })).toBeVisible()
+  await expect(sheet.getByText('For the board')).toBeVisible()
+  await expect(sheet.getByRole('cell', { name: 'The database stopped' })).toBeVisible()
+  await expect(sheet.getByRole('cell', { name: 'sql-01 and payroll' })).toBeVisible()
+  await expect(sheet.getByText('People waiting')).toBeVisible()
   const file = page.waitForEvent('download')
   await page.getByRole('link', { name: 'PDF' }).click()
   expect((await file).suggestedFilename()).toMatch(/^Database server stopped, .*\.pdf$/)

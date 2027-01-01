@@ -15,10 +15,10 @@ export interface PartKind {
 /** Everything a report can be put together from. */
 export const PART_KINDS: PartKind[] = [
   { kind: 'figures', name: 'Key figures', about: 'The large numbers at the top', of: ['period', 'incident'], sets: [] },
-  { kind: 'summary', name: 'Summary', about: 'A few sentences you write', of: ['period', 'incident'], sets: ['words'] },
-  { kind: 'cause', name: 'Root cause', about: 'What was behind it, in your words', of: ['incident'], sets: ['words'] },
+  { kind: 'summary', name: 'Summary', about: 'What happened, in a few sentences', of: ['period', 'incident'], sets: ['words'] },
+  { kind: 'cause', name: 'Root cause', about: 'What was seen, and what is likely', of: ['incident'], sets: ['words'] },
   { kind: 'affected', name: 'What was affected', about: 'Sites, devices and for how long', of: ['incident'], sets: [] },
-  { kind: 'chart', name: 'Chart', about: 'A value before, during and after', of: ['incident'], sets: ['value'] },
+  { kind: 'chart', name: 'Chart', about: 'What went wrong, before, during and after', of: ['incident'], sets: ['value'] },
   { kind: 'timeline', name: 'Timeline', about: 'What happened when, with your notes', of: ['incident'], sets: ['entries'] },
   { kind: 'told', name: 'Who was told', about: 'When, and how', of: ['incident'], sets: [] },
   { kind: 'trend', name: 'Trend', about: 'This period beside the ones before', of: ['period'], sets: ['most'] },

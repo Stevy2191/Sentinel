@@ -182,12 +182,15 @@ pub struct Part {
     /// Words that are the same in every report.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
-    /// Of a timeline: entries to leave out.
+    /// Rows to leave out, by their keys.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub without: Vec<String>,
     /// Of a timeline: entries that people added.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<Note>,
+    /// Rows that people added to its figures or its table: a text per column.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub added: Vec<Vec<String>>,
     /// Of a chart: the value it shows.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value: Option<i64>,
@@ -342,7 +345,7 @@ pub fn check_parts(e: &mut Wrong, kind: Kind, parts: &[Part]) {
         {
             wrong(e, "parts", "A number is out of range.");
         } else if p.without.len() > 2_000
-            || p.without.iter().any(|w| w.len() > 40)
+            || p.without.iter().any(|w| w.chars().count() > 400)
             || p.notes.len() > 200
             || p.notes
                 .iter()
@@ -352,6 +355,16 @@ pub fn check_parts(e: &mut Wrong, kind: Kind, parts: &[Part]) {
                 e,
                 "parts",
                 "A timeline entry needs a time and up to 500 characters.",
+            );
+        } else if p.added.len() > 100
+            || p.added
+                .iter()
+                .any(|r| r.len() > 8 || r.iter().any(|t| !is_line(t, 1_000)))
+        {
+            wrong(
+                e,
+                "parts",
+                "A row that you add can have 1,000 characters in a column.",
             );
         }
     }
@@ -503,6 +516,7 @@ pub fn incident_parts() -> Vec<Part> {
         text: None,
         without: Vec::new(),
         notes: Vec::new(),
+        added: Vec::new(),
         value: None,
     })
     .collect()

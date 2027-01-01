@@ -3,16 +3,20 @@
 //! facts every time it is opened; a final one is kept as it was. Developer
 //! notes: `v2/docs/dev/reports.md`.
 
+mod changes;
 mod facts;
 mod incident;
 mod period;
+mod reading;
 mod send;
 pub mod setup;
+mod story;
 mod time;
+mod unit;
 
 use std::collections::BTreeMap;
 
-use sentinel_report::{Block, Document, Fact, Logo, LogoKind};
+use sentinel_report::{Document, Fact, Logo, LogoKind};
 use sentinel_store::audit::{self, Actor, AuditEvent, Change, ChangeAction, Origin, Outcome};
 use sentinel_store::reports::{self as store, Defaults, FollowUp, NewReport, NewSetup, Report};
 use sentinel_store::{Store, StoreError, folders};
@@ -20,6 +24,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sqlx::PgConnection;
 
+pub use changes::{Row, Rows};
 pub use facts::Choice;
 pub use incident::Line;
 pub use send::{Outgoing, deliver, spawn, tick};
@@ -165,6 +170,8 @@ pub struct Open {
     pub cause: Option<String>,
     /// What its timeline can have.
     pub entries: Vec<Line>,
+    /// The rows of its parts that people can change.
+    pub rows: Rows,
     /// What its chart can show.
     pub values: Vec<Choice>,
     /// Its follow-ups.
@@ -506,7 +513,7 @@ pub async fn make_incident(db: &Store, problems: &[i64], by: &By<'_>) -> Result<
     }
     let clock = basis.clock()?;
     let first = list.first().ok_or(ReportError::NotFound)?;
-    let title: String = period::title(first).chars().take(150).collect();
+    let title: String = story::heading(first).chars().take(150).collect();
     let new = NewReport {
         setup_id: None,
         kind: Kind::Incident.key(),
@@ -583,6 +590,7 @@ async fn assemble(conn: &mut PgConnection, mut report: Report, now: i64) -> Resu
         problems: Vec::new(),
         cause: None,
         entries: Vec::new(),
+        rows: Rows::new(),
         values: Vec::new(),
         follow_ups: store::follow_ups(conn, Some(report.id), None).await?,
         versions: store::versions(conn, report.id).await?,
@@ -592,6 +600,7 @@ async fn assemble(conn: &mut PgConnection, mut report: Report, now: i64) -> Resu
         Some(span) if kept.is_none() => {
             let facts = facts::period(conn, &basis, &span, &clock, now).await?;
             open.paper = period::build(&basis, span, &clock, &facts, frame);
+            open.rows = changes::apply(&mut open.paper, &basis.parts, &open.words, BTreeMap::new());
         }
         Some(_) => {}
         None => {
@@ -602,7 +611,9 @@ async fn assemble(conn: &mut PgConnection, mut report: Report, now: i64) -> Resu
             open.cause = list.iter().find_map(|p| p.cause.clone());
             if kept.is_none() {
                 open.entries = incident::lines(&basis, &clock, &found.facts);
-                open.paper = incident::build(&basis, &clock, &found.facts, frame);
+                let (paper, keys) = incident::build(&basis, &clock, &found.facts, frame);
+                open.paper = paper;
+                open.rows = changes::apply(&mut open.paper, &basis.parts, &open.words, keys);
                 open.values = found.values;
                 report.folders = Some(found.folders);
                 open.report = report;
@@ -617,8 +628,8 @@ async fn assemble(conn: &mut PgConnection, mut report: Report, now: i64) -> Resu
 
 /// Leaves out the parts that say nothing: for paper, not for the editor.
 fn trimmed(mut d: Document) -> Document {
-    let silent = |b: &Block| matches!(b, Block::Words { text } if text.trim().is_empty());
-    d.sections.retain(|s| !s.blocks.iter().all(silent));
+    d.sections
+        .retain(|s| !s.blocks.iter().all(|b| story::is_silent(&s.kind, b)));
     d
 }
 
@@ -629,7 +640,7 @@ pub struct Edit {
     pub title: Option<String>,
     /// Parts.
     pub parts: Option<Vec<Part>>,
-    /// Words, by part; `None` goes back to Sentinel's own.
+    /// Words, by part or place in it; `None` goes back to Sentinel's own.
     pub words: BTreeMap<String, Option<String>>,
     /// What it came from; `Some(None)`: not known.
     pub cause: Option<Option<String>>,
@@ -666,21 +677,7 @@ pub async fn edit(db: &Store, id: i64, e: Edit, by: &By<'_>) -> Result<(), Repor
         setup::check_parts(&mut wrong, basis.kind, &parts);
         basis.parts = parts;
     }
-    for (part, text) in e.words {
-        if !basis.parts.iter().any(|p| p.id == part)
-            || text.as_ref().is_some_and(|t| t.chars().count() > 20_000)
-        {
-            wrong.insert(
-                "words".to_owned(),
-                "A text can have 20,000 characters.".to_owned(),
-            );
-        }
-        match text {
-            Some(t) => words.insert(part, t),
-            None => words.remove(&part),
-        };
-    }
-    words.retain(|part, _| basis.parts.iter().any(|p| p.id == *part));
+    changes::write(&mut wrong, &mut words, e.words, &basis.parts);
     if let Some(cause) = &e.cause {
         if cause.is_some() && cause_name(cause.as_deref()).is_none() {
             wrong.insert("cause".to_owned(), "Choose one of the causes.".to_owned());
@@ -818,6 +815,7 @@ pub async fn use_layout(db: &Store, id: i64, by: &By<'_>) -> Result<(), ReportEr
         .map(|p| Part {
             without: Vec::new(),
             notes: Vec::new(),
+            added: Vec::new(),
             value: None,
             ..p
         })

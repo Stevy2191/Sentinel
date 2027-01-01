@@ -1,0 +1,37 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT h.id, NOT (\n                  EXISTS (SELECT 1 FROM state_changes c WHERE c.host_id = h.id AND c.service = '' AND c.state_type = 'hard'\n                            AND c.state IN ('DOWN', 'UNREACHABLE')\n                            AND c.at BETWEEN to_timestamp($2::BIGINT) AND to_timestamp($3::BIGINT))\n                  OR coalesce((SELECT c.state IN ('DOWN', 'UNREACHABLE') FROM state_changes c\n                               WHERE c.host_id = h.id AND c.service = '' AND c.at < to_timestamp($2::BIGINT)\n                               ORDER BY c.id DESC LIMIT 1), false)) AS \"online!\"\n           FROM hosts h\n           WHERE h.id = ANY($1) AND h.check_mode <> 'none'\n             AND EXISTS (SELECT 1 FROM state_changes c WHERE c.at < to_timestamp($2::BIGINT))",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "hosts",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "online!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "c27d38469c6596afe10774be5152035f44be90bf5fee24b815dfe4eeee982946"
+}

@@ -124,13 +124,15 @@
 
 #let line-chart(b) = layout(size => {
   let (w, h) = (size.width - 44pt, 90pt)
-  let at(p) = (44pt + p.at(0) * w, h - calc.min(p.at(1) / b.top, 1) * h)
+  let up(v) = h - calc.clamp((v - b.low) / (b.top - b.low), 0, 1) * h
+  let at(p) = (44pt + p.at(0) * w, up(p.at(1)))
   set text(size: 8pt, fill: quiet)
   block(width: 100%, height: h + 16pt, {
     place(dx: 44pt + b.trouble.at(0) * w, rect(width: calc.max(0.004, b.trouble.at(1) - b.trouble.at(0)) * w, height: h, fill: bad.lighten(86%)))
     for y in (0pt, h / 2, h) { place(dy: y, dx: 44pt, line(length: w, stroke: 0.5pt + hair)) }
     place(dy: -3pt, box(width: 38pt, align(right, b.top_text)))
-    place(dy: h - 6pt, box(width: 38pt, align(right, "0")))
+    place(dy: h - 6pt, box(width: 38pt, align(right, b.low_text)))
+    for l in b.limits { place(dx: 44pt, dy: up(l.at), line(length: w, stroke: (paint: bad, thickness: 0.8pt, dash: "dashed"))) }
     let run = ()
     for p in b.points + ((1, none),) {
       if p.at(1) == none {
@@ -138,7 +140,18 @@
         run = ()
       } else { run.push(at(p)) }
     }
-    for t in b.ticks { place(dx: 44pt + t.at(0) * (w - 60pt), dy: h + 6pt, box(width: 60pt, align(if t.at(0) < 0.05 { left } else if t.at(0) > 0.95 { right } else { center }, t.at(1)))) }
+    for (n, l) in b.limits.enumerate() {
+      // Above its line, or below it at the top of the chart.
+      let y = up(l.at)
+      // A second one stands at the other end: two can be close together.
+      let words = box(fill: white, outset: (x: 1pt, y: 0.5pt), text(size: 7.5pt, fill: bad, "Limit " + l.text))
+      place(dx: if n == 0 { 46pt } else { 42pt + w - measure(words).width }, dy: if y < 12pt { y + 3pt } else { y - 9pt }, words)
+    }
+    // Each on one line: as wide as its words are.
+    for t in b.ticks {
+      let words = box(text(size: 8pt, t.at(1)))
+      place(dx: 44pt + t.at(0) * (w - measure(words).width), dy: h + 6pt, words)
+    }
   })
   text(size: 8pt, fill: quiet, b.label)
 })

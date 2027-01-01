@@ -32,12 +32,14 @@ export interface FollowUp {
 export interface Report extends ReportRow {
   paper: Paper
   parts: Part[]
-  /** What people wrote, by part. */
+  /** What people wrote: by part, or by `part/row/column`. */
   words: Record<string, string>
   cause: string | null
   problems: Array<{ id: number; title: string }>
   /** What its timeline can have. */
   entries: Entry[]
+  /** The rows of its parts that can be changed, those left out too. */
+  rows: Record<string, PartRow[]>
   /** What its chart can show. */
   values: Array<{ id: number; name: string }>
   follow_ups: FollowUp[]
@@ -46,6 +48,13 @@ export interface Report extends ReportRow {
   /** It goes to the people of its schedule once it is final. */
   send_after: boolean
   can_change: boolean
+}
+
+export interface PartRow {
+  key: string
+  text: string
+  /** Left out of the report. */
+  out: boolean
 }
 
 export interface Entry {

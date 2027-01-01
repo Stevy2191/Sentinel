@@ -32,6 +32,34 @@ The rules are in `help/reports.md`, "How it counts". Behind them:
 - Folders, groups or tags that are chosen but gone match nothing. A report
   must never cover more than was chosen.
 
+## What an incident report says
+
+`reports/story.rs` writes the summary, the lines of the timeline and the
+cause; `reports/facts.rs` (`hints`) reads what it needs for that.
+
+- `reading.rs` reads the value and the limit back out of what the check said
+  (`9 %, WARN at 10 % or less`). Problems keep those words in
+  `problem_events`, so the report shows the limit that went then. When a check
+  says it in other words, add them to its tests there.
+- The chart takes the value of the check itself (`status::check_series`,
+  `candidates`). If there is none, there is no chart: a ping time next to an
+  empty cartridge only misleads. Values that change over days (`is_slow`) get
+  days before the incident instead of hours.
+- `signs` gives two lists, what was seen and what is likely. Something goes
+  into the first only if Sentinel has it in its data. Leaders read these
+  reports, so a guess never stands there as a fact, and a cause that a person
+  chose takes all guesses away.
+
+## What people change
+
+`reports/changes.rs` puts it over the finished `Document`. `reports.words`
+has the text of a whole part under its id, and one place under
+`part/row/column` (`0`, `1`, …; `0n` is the small line there). Parts have
+`without` (keys of rows left out) and `added` (rows people wrote). A key says
+what the row is about, never its place, so changes stay put while a draft
+keeps up with the facts. Parts of a period report name rows by what is in
+them.
+
 ## Draft, final, versions
 
 A draft is worked out every time it is opened; only its title, parts and
@@ -68,7 +96,7 @@ A correction never goes out by itself.
 ## A new part
 
 Its key in `setup.rs` (`OF_PERIOD`, `OF_INCIDENT` or `SHARED`), its branch in
-`part` of `period.rs` or `incident.rs`, its line in `web/src/reports/parts.ts`,
+`part` of `period.rs` or `incident.rs` (there with the keys of its rows), its line in `web/src/reports/parts.ts`,
 and the tables in Help. A new kind of `Block` needs `PaperBlock.tsx`,
 `report.typ` and `docx.rs`.
 

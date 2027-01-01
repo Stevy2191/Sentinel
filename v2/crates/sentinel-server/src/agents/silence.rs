@@ -116,7 +116,8 @@ pub(crate) async fn why(conn: &mut PgConnection, host: i64, silent: i64) -> Resu
 /// title of the problem goes by it (also in `web/src/problems/problems.ts`).
 pub const STOPPED: &str = "Someone stopped the agent on the host.";
 
-const SHUT_DOWN: &str = "The host was shut down or restarted on purpose.";
+/// What is said of one that went down on purpose.
+pub const SHUT_DOWN: &str = "The host was shut down or restarted on purpose.";
 
 /// What the agent of a host that is down said before, for its other checks.
 pub(crate) async fn because(

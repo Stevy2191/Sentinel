@@ -8,6 +8,8 @@ import { ErrorState } from '../feedback/ErrorState'
 import { FormError } from '../feedback/FormError'
 import { Loading } from '../feedback/Loading'
 import { CAUSES, type Report } from '../reports/api'
+import { EditBlock } from '../reports/EditBlock'
+import { EditText } from '../reports/EditText'
 import { EmailReport } from '../reports/EmailReport'
 import { FollowUps } from '../reports/FollowUps'
 import { useLogo } from '../reports/logo'
@@ -20,6 +22,7 @@ import { Chip } from '../ui/Chip'
 
 type Pane = 'parts' | 'incident' | 'follow-ups'
 const WORDS = ['summary', 'cause']
+const HINT = 'Write here. A line that begins with “- ” becomes a point in a list.'
 
 /** One report on paper. A draft takes words and changes; a final one only shows. */
 export function ReportDetail() {
@@ -51,7 +54,7 @@ function Sheet({ report: r }: { report: Report }) {
   const draft = r.status === 'draft' && r.can_change
   const show = (now: Report) => client.setQueryData(['reports', 'one', String(r.id)], now)
   const save = useMutation({
-    mutationFn: (to: { title?: string; parts?: Part[]; words?: Record<string, string>; cause?: string | null }) => api<Report>('PATCH', `/reports/${r.id}`, to),
+    mutationFn: (to: { title?: string; parts?: Part[]; words?: Record<string, string | null>; cause?: string | null }) => api<Report>('PATCH', `/reports/${r.id}`, to),
     // One after the other, so the last change wins.
     scope: { id: `report-${r.id}` },
     onSuccess: show,
@@ -74,6 +77,28 @@ function Sheet({ report: r }: { report: Report }) {
       await client.invalidateQueries({ queryKey: ['reports', 'list'] })
     },
   })
+  const wordsOf = (id: string) => Object.keys(r.words).filter((k) => k === id || k.startsWith(`${id}/`))
+  const changed = (p: Part) => wordsOf(p.id).length > 0 || [p.without, p.added, p.notes].some((l) => l?.length)
+  const reset = (p: Part) => {
+    save.mutate({ words: Object.fromEntries(wordsOf(p.id).map((k) => [k, null])) })
+    setParts(parts.map((x) => (x.id === p.id ? { ...x, without: [], added: [], notes: [] } : x)))
+  }
+  const edit = (s: PaperSection) => {
+    const part = parts.find((p) => p.id === s.id)
+    if (!part) return undefined
+    if (part.kind === 'text') return <EditText long label={s.title || 'Text'} max={5000} value={part.text ?? ''} placeholder={HINT} onSave={(text) => setParts(parts.map((p) => (p.id === s.id ? { ...p, text } : p)))} className="leading-relaxed" />
+    if (WORDS.includes(s.kind)) return <EditText long label={s.title || 'Summary'} max={20000} value={ownWords(s)} placeholder={HINT} onSave={(text) => save.mutate({ words: { [s.id]: text } })} className="leading-relaxed" />
+    // Follow-ups have a tab of their own.
+    if (s.kind === 'follow_ups') return undefined
+    const keys = (r.rows[s.id] ?? []).filter((x) => !x.out).map((x) => x.key)
+    return (
+      <div className="space-y-3">
+        {s.blocks.map((b, n) => (
+          <EditBlock key={n} block={b} part={part} keys={keys} onWords={(row, column, text) => save.mutate({ words: { [`${s.id}/${row}/${column}`]: text } })} onPart={(to) => setParts(parts.map((p) => (p.id === s.id ? { ...p, ...to } : p)))} />
+        ))}
+      </div>
+    )
+  }
   return (
     <div className="flex flex-col gap-4 md:h-full">
       <div className="flex flex-wrap items-center gap-3">
@@ -121,7 +146,8 @@ function Sheet({ report: r }: { report: Report }) {
             logo={r.paper.look.logo ? logo : null}
             chosen={draft && pane === 'parts' ? chosen : null}
             onChoose={draft ? (id) => (setPane('parts'), setChosen(id)) : undefined}
-            body={draft ? (s) => (WORDS.includes(s.kind) ? <WordsBox label={s.title || 'Summary'} value={r.words[s.id] ?? ownWords(s)} onSave={(text) => save.mutate({ words: { [s.id]: text } })} /> : undefined) : undefined}
+            body={draft ? edit : undefined}
+            onAround={draft ? (key, text) => save.mutate({ words: { [key]: text } }) : undefined}
           />
         </div>
         {draft && (
@@ -138,7 +164,7 @@ function Sheet({ report: r }: { report: Report }) {
             >
               {pane === 'parts' && (
                 <div className="space-y-4">
-                  <PartList kind={r.kind} parts={parts} entries={r.entries} values={r.values} chosen={chosen} onChoose={setChosen} onChange={setParts} />
+                  <PartList kind={r.kind} parts={parts} entries={r.entries} values={r.values} rows={r.rows} changed={changed} onReset={reset} chosen={chosen} onChoose={setChosen} onChange={setParts} />
                   {r.kind === 'incident' && (
                     <Button size="sm" variant="ghost" busy={act.isPending} onClick={() => act.mutate('layout')}>
                       Use these parts for new incident reports
@@ -209,7 +235,7 @@ function Sheet({ report: r }: { report: Report }) {
   )
 }
 
-/** What Sentinel wrote there, to start from. */
+/** What stands there: what Sentinel wrote, or what people made of it. */
 const ownWords = (s: PaperSection) => s.blocks.map((b) => (b.type === 'words' ? b.text : '')).join('')
 
 /** Saves what was typed a moment after the last key, and when it is left. */
@@ -243,17 +269,4 @@ function useTyped<T>(value: T, onSave: (to: T) => void) {
 function TitleBox({ value, onSave }: { value: string; onSave: (text: string) => void }) {
   const [text, setText, left] = useTyped(value, (t) => t.trim() && onSave(t.trim()))
   return <input aria-label="Title" value={text} maxLength={150} onChange={(e) => setText(e.target.value)} onBlur={left} className="h-11 min-w-0 flex-1 rounded-md border border-transparent bg-transparent px-2 text-2xl font-semibold hover:border-line focus:border-line" />
-}
-
-function WordsBox({ label, value, onSave }: { label: string; value: string; onSave: (text: string) => void }) {
-  const [text, setText, left] = useTyped(value, onSave)
-  return (
-    <div className="grid leading-relaxed">
-      {/* As high as what is typed. */}
-      <div aria-hidden className="invisible col-start-1 row-start-1 min-h-16 whitespace-pre-wrap break-words px-3 py-2">
-        {text}{' '}
-      </div>
-      <textarea aria-label={label} value={text} maxLength={20000} placeholder="Write here. A line that begins with “- ” becomes a point in a list." onChange={(e) => setText(e.target.value)} onBlur={left} className="col-start-1 row-start-1 resize-none overflow-hidden rounded border border-dashed border-paper-quiet/50 bg-transparent px-3 py-2 text-paper-ink placeholder:text-paper-quiet focus:border-solid focus:border-paper-accent" />
-    </div>
-  )
 }

@@ -5,7 +5,7 @@ use std::collections::{BTreeSet, HashMap};
 use sentinel_store::graphs::{self, Find, Value};
 use sentinel_store::metrics::{self, Resolution};
 use sentinel_store::reports::{self as store, Counted, Incident};
-use sentinel_store::{StoreError, roles, uptime};
+use sentinel_store::{StoreError, roles, status, uptime};
 use serde::Serialize;
 use sqlx::PgConnection;
 use utoipa::ToSchema;
@@ -13,8 +13,10 @@ use utoipa::ToSchema;
 use super::incident::{self, Chart, value_name};
 use super::period;
 use super::setup::{Covers, severities};
+use super::story::{is_slow, lead};
 use super::time::{Clock, Span};
 use super::{Basis, ReportError};
+use crate::alerts::message::line;
 use crate::host_groups::HostGroups;
 
 /// Hosts whose values an incident's chart can show.
@@ -205,10 +207,10 @@ pub async fn incident(
         problems: list,
         ..incident::Facts::default()
     };
-    if !cut_off.is_empty() {
-        facts.kinds = kinds(conn).await?;
-    }
+    facts.kinds = kinds(conn).await?;
     facts.cut_off = cut_off;
+    let mut folders = folders;
+    hints(conn, &mut facts, basis, problems, &mut folders).await?;
     let values = values(conn, &facts.problems).await?;
     if let Some(part) = basis.parts.iter().find(|p| p.kind == "chart") {
         facts.chart = chart(conn, &facts, part.value, &values).await?;
@@ -240,6 +242,67 @@ pub async fn incident(
     })
 }
 
+/// Problems of other devices that began this close to it may have the same
+/// cause (seconds).
+const AROUND: i64 = 300;
+
+/// What says something about the cause.
+async fn hints(
+    conn: &mut PgConnection,
+    f: &mut incident::Facts,
+    basis: &Basis,
+    problems: &[i64],
+    folders: &mut BTreeSet<i64>,
+) -> Result<(), ReportError> {
+    let (began, over) = incident::bounds(f);
+    let hosts: Vec<i64> = f.problems.iter().map(|p| p.host_id).collect();
+    f.online = store::online(conn, &hosts, began, over)
+        .await?
+        .into_iter()
+        .collect();
+    // Whoever made it saw no more than this, and neither do its readers.
+    let seen = match &basis.within {
+        Some(roots) => Some(roles::subtree_ids(conn, roots).await?),
+        None => None,
+    };
+    let may = |i: &Incident| seen.as_ref().is_none_or(|s| s.contains(&i.folder_id));
+    let roots = store::roots(conn, problems).await?;
+    if !roots.is_empty() {
+        let counted = Counted {
+            ids: Some(&roots),
+            to: f.now + 1,
+            outside: true,
+            downtime: true,
+            ..Counted::default()
+        };
+        f.roots = store::incidents(conn, &counted).await?;
+        f.roots.retain(may);
+    }
+    let Some(lead) = lead(&f.problems).cloned() else {
+        return Ok(());
+    };
+    f.planned = store::planned(conn, None, Some(&[lead.host_id]), lead.from, lead.from + 1).await?;
+    if lead.service.is_empty() {
+        f.started = store::started(conn, lead.host_id).await?;
+    }
+    if lead.site.is_some() {
+        let counted = Counted {
+            severities: Some(&severities("warning")),
+            from: lead.from - AROUND,
+            to: lead.from + AROUND,
+            downtime: true,
+            ..Counted::default()
+        };
+        f.around = store::incidents(conn, &counted).await?;
+        let known: BTreeSet<i64> = problems.iter().chain(&roots).copied().collect();
+        f.around.retain(|i| {
+            i.site == lead.site && i.from >= lead.from - AROUND && !known.contains(&i.id) && may(i)
+        });
+    }
+    folders.extend(f.roots.iter().chain(&f.around).map(|i| i.folder_id));
+    Ok(())
+}
+
 async fn values(conn: &mut PgConnection, problems: &[Incident]) -> Result<Vec<Value>, StoreError> {
     let hosts: BTreeSet<i64> = problems.iter().map(|p| p.host_id).collect();
     let mut out = Vec::new();
@@ -254,22 +317,49 @@ async fn values(conn: &mut PgConnection, problems: &[Incident]) -> Result<Vec<Va
     Ok(out)
 }
 
-/// How well a value shows what was wrong; 0: not at all.
-fn fits(v: &Value, p: &Incident) -> u8 {
-    if v.host_id != p.host_id {
-        return 0;
-    }
-    let port = v.metric == "port.in" && !v.instance.is_empty() && p.service.contains(&v.instance);
-    let own = !p.service.is_empty() && v.service == p.service;
-    if port {
-        4
-    } else if own && !v.unit.is_empty() {
-        3
-    } else if own {
-        2
+/// How well a value of a check shows what was wrong, the best last; `None`:
+/// not at all. A state is no line to look at.
+fn shows(metric: &str, unit: &str, p: &Incident) -> Option<u8> {
+    if metric.ends_with("_state") || metric == "power_source" {
+        None
+    } else if !p.metric.is_empty() && metric == p.metric {
+        Some(3)
+    } else if metric == "port.in" {
+        Some(2)
     } else {
-        u8::from(v.metric == "rtt_avg")
+        Some(u8::from(!unit.is_empty()))
     }
+}
+
+/// The values that show what was wrong, the best first. Nothing is better
+/// than a value that has nothing to do with it.
+async fn candidates(
+    conn: &mut PgConnection,
+    f: &incident::Facts,
+    values: &[Value],
+) -> Result<Vec<(i64, i64)>, StoreError> {
+    let mut problems: Vec<&Incident> = f.problems.iter().collect();
+    let lead = lead(&f.problems).map(|p| p.id);
+    problems.sort_by_key(|p| Some(p.id) != lead);
+    let mut out = Vec::new();
+    for p in problems.into_iter().take(CHART_HOSTS) {
+        if p.metric == "power_source" {
+            // How full the battery was says how long it could go on.
+            let battery = values
+                .iter()
+                .filter(|v| v.host_id == p.host_id && v.metric == "battery_charge");
+            out.extend(battery.map(|v| (v.id, p.id)));
+            continue;
+        }
+        let mut of: Vec<(u8, i64)> = status::check_series(conn, p.host_id, &p.service, 50)
+            .await?
+            .into_iter()
+            .filter_map(|s| Some((shows(&s.metric, &s.unit, p)?, s.id)))
+            .collect();
+        of.sort_by_key(|(score, _)| std::cmp::Reverse(*score));
+        out.extend(of.into_iter().map(|(_, id)| (id, p.id)));
+    }
+    Ok(out)
 }
 
 /// The chosen value around the incident, or the one that shows it best.
@@ -279,21 +369,26 @@ async fn chart(
     chosen: Option<i64>,
     values: &[Value],
 ) -> Result<Option<Chart>, StoreError> {
+    const DAY: i64 = 86_400;
     let (began, over) = incident::bounds(f);
-    let around = (over - began).clamp(1_800, 21_600);
-    let (from, to) = (began - around, (over + around).min(f.now));
-    let mut picks: Vec<(u8, &Value)> = match values.iter().find(|v| Some(v.id) == chosen) {
-        Some(v) => vec![(1, v)],
-        None => values
-            .iter()
-            .filter_map(|v| {
-                let score = f.problems.iter().map(|p| fits(v, p)).max()?;
-                (score > 0).then_some((score, v))
-            })
-            .collect(),
+    let fits = candidates(conn, f, values).await?;
+    let picks: Vec<(i64, Option<i64>)> = match values.iter().find(|v| Some(v.id) == chosen) {
+        Some(v) => vec![(v.id, fits.iter().find(|(id, _)| *id == v.id).map(|(_, p)| *p))],
+        None => fits.into_iter().map(|(id, p)| (id, Some(p))).collect(),
     };
-    picks.sort_by_key(|(score, _)| std::cmp::Reverse(*score));
-    for (_, v) in picks.into_iter().take(6) {
+    for (id, of) in picks.into_iter().take(6) {
+        let Some(v) = values.iter().find(|v| v.id == id) else {
+            continue;
+        };
+        let problem = f.problems.iter().find(|p| Some(p.id) == of);
+        let slow = problem.is_some_and(is_slow);
+        // What takes weeks to run out needs more than hours to be seen.
+        let around = if slow {
+            (over - began).clamp(3 * DAY, 30 * DAY)
+        } else {
+            (over - began).clamp(1_800, 21_600)
+        };
+        let (from, to) = (began - around, (over + around).min(f.now));
         let points = metrics::read(conn, v.id, from, to, Resolution::for_span(to - from)).await?;
         // Raw values live 30 days; averages of five minutes last longer.
         let points = if points.is_empty() {
@@ -302,12 +397,26 @@ async fn chart(
             points
         };
         if points.len() > 2 {
+            let before = if slow {
+                metrics::read(conn, v.id, began - 30 * DAY, began + 3_600, Resolution::Hour).await?
+            } else {
+                Vec::new()
+            };
+            // The check's own name is the one that people know.
+            let name = problem
+                .filter(|p| !p.service.is_empty() && p.metric == v.metric)
+                .map_or_else(
+                    || value_name(&v.service, &v.metric, &v.instance),
+                    |p| line(&p.service, 100),
+                );
             return Ok(Some(Chart {
-                name: format!("{}, {}", value_name(&v.service, &v.metric, &v.instance), v.host),
+                name: format!("{name}, {}", v.host),
                 unit: v.unit.clone(),
                 from,
                 to,
                 points: points.into_iter().map(|p| (p.at, p.avg)).collect(),
+                of,
+                before: before.into_iter().map(|p| (p.at, p.avg)).collect(),
             }));
         }
     }
