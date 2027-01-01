@@ -103,5 +103,6 @@ test('puts a report together, schedules it and makes it now', async ({ page }) =
   await page.getByRole('button', { name: 'Delete' }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click()
   await expect(page).toHaveURL(/\/reports\?tab=saved$/)
-  await expect(page.getByText('For the board')).toBeHidden()
+  // The address changes just before the page does, and that has the name twice.
+  await expect(page.getByText('For the board')).toHaveCount(0)
 })
