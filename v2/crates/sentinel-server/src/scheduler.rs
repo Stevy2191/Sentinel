@@ -33,6 +33,7 @@ use std::time::Duration;
 
 use sentinel_state::{HostState, ServiceState};
 use sentinel_store::services::{self, HostCheck, ServiceCheck};
+use sentinel_store::virt::Member;
 use sentinel_store::{Store, StoreError};
 use serde::Serialize;
 use serde_json::Value;
@@ -46,6 +47,7 @@ use crate::ingest::{CheckResult, Ingest, Measured, Verdict};
 use crate::media;
 use crate::rules::{self, Evaluator};
 use crate::settings::{SettingDef, Settings};
+use crate::virt;
 
 /// Which check: a host's own check or a service.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -83,6 +85,8 @@ pub enum ProbeKind {
     Vendor,
     /// A media server: one round of requests for all its checks.
     Media,
+    /// A hypervisor: the same for a cluster, its nodes and its machines.
+    Virt,
 }
 
 impl ProbeKind {
@@ -101,6 +105,7 @@ impl ProbeKind {
             "latency" => Self::Latency,
             "vendor" => Self::Vendor,
             "media" => Self::Media,
+            "virt" => Self::Virt,
             _ => return None,
         })
     }
@@ -119,6 +124,7 @@ impl ProbeKind {
             Self::Latency => "latency",
             Self::Vendor => "vendor",
             Self::Media => "media",
+            Self::Virt => "virt",
         }
     }
 
@@ -127,7 +133,7 @@ impl ProbeKind {
         match self {
             Self::Icmp => Pool::Icmp,
             Self::Tcp => Pool::Tcp,
-            Self::Http | Self::Tls | Self::Vendor | Self::Media => Pool::Http,
+            Self::Http | Self::Tls | Self::Vendor | Self::Media | Self::Virt => Pool::Http,
             Self::Dns | Self::Domain | Self::Date => Pool::Dns,
             Self::Snmp => Pool::Snmp,
             Self::Latency => Pool::Latency,
@@ -146,7 +152,7 @@ impl ProbeKind {
             // A page that everybody asks: not more often than people do.
             Self::Vendor => (120, 60),
             // Several questions each time, of a server that has work to do.
-            Self::Media => (30, 30),
+            Self::Media | Self::Virt => (30, 30),
             _ => (1, 1),
         }
     }
@@ -240,7 +246,7 @@ pub struct CheckSpec {
     /// Failures before the state is hard.
     pub max_attempts: u8,
     /// What to read, for [`CheckId::Device`]; the other checks of a media
-    /// server, for the one that has its address.
+    /// server or a cluster, for the one that has its address.
     pub device: Option<Arc<DeviceSpec>>,
 }
 
@@ -253,6 +259,9 @@ pub struct DeviceSpec {
     pub credentials: Vec<i64>,
     /// The checks its values answer.
     pub checks: Vec<DeviceCheck>,
+    /// Checks of other hosts that it answers too: of the nodes and machines
+    /// of a cluster.
+    pub others: BTreeMap<i64, Vec<DeviceCheck>>,
     /// Ports that are for one of these get a check by themselves.
     pub watch: Vec<String>,
 }
@@ -673,7 +682,10 @@ impl Plan {
         let mut ids: Vec<CheckId> = self
             .entries
             .iter()
-            .filter(|(_, e)| e.spec.host_id == host_id)
+            .filter(|(_, e)| {
+                let others = e.spec.device.as_ref().map(|d| &d.others);
+                e.spec.host_id == host_id || others.is_some_and(|o| o.contains_key(&host_id))
+            })
             .map(|(id, _)| *id)
             .collect();
         ids.sort_unstable();
@@ -690,6 +702,7 @@ pub fn specs(
     services: Vec<ServiceCheck>,
     eval: &Evaluator,
     places: &Places,
+    members: &[Member],
 ) -> Vec<CheckSpec> {
     let of = |host: i64, check: Option<rules::Check<'_>>, key: &str, default: u32| {
         eval.value_of(host, check, key)
@@ -737,6 +750,8 @@ pub fn specs(
     let mut devices: BTreeMap<i64, (Option<String>, Vec<DeviceCheck>)> = BTreeMap::new();
     // The same for media servers, whose entry is the check with the address.
     let mut of_media: BTreeMap<i64, Vec<DeviceCheck>> = BTreeMap::new();
+    // And for hypervisors.
+    let mut of_virt: BTreeMap<i64, Vec<DeviceCheck>> = BTreeMap::new();
     for s in services {
         let Some(kind) = ProbeKind::parse(&s.kind) else {
             continue; // push: reports in (D8)
@@ -761,20 +776,23 @@ pub fn specs(
             kind: &s.kind,
             port_role: None,
         };
-        if kind == ProbeKind::Media && !media::is_answers(&s.params) {
+        let asked = match kind {
+            ProbeKind::Media => Some((media::ASKED, &mut of_media)),
+            ProbeKind::Virt => Some((virt::ASKED, &mut of_virt)),
+            _ => None,
+        };
+        let timed = asked.as_ref().map_or(check, |(timed, _)| *timed);
+        if let Some((_, of)) = asked
+            && !devices::is_answers(&s.params)
+        {
             let levels = devices::levels(eval, s.host_id, check, &s.params);
-            of_media.entry(s.host_id).or_default().push(DeviceCheck {
+            of.entry(s.host_id).or_default().push(DeviceCheck {
                 name: s.name,
                 params: s.params,
                 levels,
             });
             continue;
         }
-        let timed = if kind == ProbeKind::Media {
-            media::ASKED
-        } else {
-            check
-        };
         let (interval, retry_interval, max_attempts) = timing(s.host_id, kind, Some(timed));
         let mut params = s.params;
         // A date begins at midnight where the host is.
@@ -804,6 +822,9 @@ pub fn specs(
             ..DeviceSpec::default()
         }));
     }
+    for spec in out.iter_mut().filter(|s| s.kind == ProbeKind::Virt) {
+        spec.device = Some(Arc::new(virt::checks_of(spec.host_id, members, &of_virt)));
+    }
     for (host_id, (target, checks)) in devices {
         let (interval, retry_interval, max_attempts) = timing(host_id, ProbeKind::Snmp, Some(devices::ASKED));
         out.push(CheckSpec {
@@ -825,6 +846,7 @@ pub fn specs(
                     .value(host_id, "ports.watch")
                     .and_then(|v| serde_json::from_value(v).ok())
                     .unwrap_or_default(),
+                ..DeviceSpec::default()
             })),
         });
     }
@@ -837,7 +859,8 @@ async fn load(store: &Store, plan: &Plan) -> Result<(Vec<CheckSpec>, HashMap<Che
     let (hosts, services) = services::schedule(&mut conn).await?;
     let eval = Evaluator::load(&mut conn).await?;
     let places = Places::load(&mut conn).await?;
-    let specs = specs(hosts, services, &eval, &places);
+    let members = sentinel_store::virt::members(&mut conn).await?;
+    let specs = specs(hosts, services, &eval, &places, &members);
     let new = plan.new_hosts(&specs);
     let mut last = HashMap::new();
     if !new.is_empty() {

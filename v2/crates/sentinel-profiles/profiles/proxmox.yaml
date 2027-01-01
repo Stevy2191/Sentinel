@@ -1,0 +1,149 @@
+# Proxmox VE. What a hypervisor can say is listed in
+# v2/docs/dev/virtualization.md; the metric's name is all it needs. Metrics
+# with virt_vm_ are of a machine; the others of the cluster or of a node.
+format: 1
+id: proxmox
+name: Proxmox VE
+about: >-
+  What Proxmox VE says of a cluster, its nodes and its machines with a token
+  that can only read (role PVEAuditor). Written from its documentation; not
+  yet tried on a real one.
+
+match:
+  - virt: proxmox
+
+checks:
+  # The cluster.
+  quorum:
+    name: Quorum
+    metric: virt_quorum
+    recommend: watch
+    virt: true
+  nodes:
+    name: Nodes online
+    metric: virt_nodes
+    recommend: watch
+    virt: true
+  ceph:
+    name: Ceph
+    metric: virt_ceph
+    recommend: watch
+    virt: true
+  ha:
+    name: High availability
+    metric: virt_ha
+    recommend: watch
+    virt: true
+  backups:
+    name: Backups
+    metric: virt_backups
+    recommend: watch
+    virt: true
+  no_backup_job:
+    name: Machines without a backup job
+    metric: virt_no_backup_job
+    recommend: offer
+    virt: true
+  # What all nodes have, on the cluster; the others on their node.
+  storage:
+    name: "Storage {label}"
+    metric: virt_storage_pct
+    unit: "%"
+    recommend: watch
+    virt: true
+    thresholds:
+      high: { warning: 85, critical: 95 }
+      full_in_days: { warning: 7, critical: 2 }
+  storage_state:
+    name: "Storage {label} reachable"
+    metric: virt_storage_state
+    recommend: watch
+    virt: true
+  # A node.
+  node:
+    name: Node online
+    metric: virt_node_state
+    recommend: watch
+    virt: true
+  node_processor:
+    name: Node CPU
+    metric: virt_node_cpu_pct
+    unit: "%"
+    recommend: watch
+    virt: true
+    thresholds:
+      high: { warning: 90 }
+      for_minutes: 30
+  node_memory:
+    name: Node memory
+    metric: virt_node_memory_pct
+    unit: "%"
+    recommend: watch
+    virt: true
+    thresholds:
+      # ZFS counts as used memory, and gives it back when it is needed.
+      high: { warning: 95 }
+      for_minutes: 30
+  node_disk:
+    name: Node system disk
+    metric: virt_node_disk_pct
+    unit: "%"
+    recommend: watch
+    virt: true
+    thresholds:
+      high: { warning: 85, critical: 95 }
+      full_in_days: { warning: 7, critical: 2 }
+  pool:
+    name: "ZFS pool {label}"
+    metric: virt_pool_state
+    recommend: watch
+    virt: true
+  node_updates:
+    name: Node updates
+    metric: virt_node_updates
+    recommend: offer
+    virt: true
+  node_restarted:
+    name: Node restarted
+    metric: virt_node_uptime
+    unit: s
+    recommend: offer
+    virt: true
+  # A machine.
+  machine:
+    name: Machine running
+    metric: virt_vm_state
+    recommend: watch
+    virt: true
+  machine_processor:
+    name: Machine CPU
+    metric: virt_vm_cpu_pct
+    unit: "%"
+    recommend: graph
+    virt: true
+    thresholds:
+      high: { warning: 95 }
+      for_minutes: 30
+  machine_memory:
+    # No levels: many systems use all they have for files they read, and the
+    # hypervisor cannot tell.
+    name: Machine memory
+    metric: virt_vm_memory_pct
+    unit: "%"
+    recommend: graph
+    virt: true
+  machine_disk:
+    # Only a container: Proxmox cannot look into the disk of a VM.
+    name: Machine disk
+    metric: virt_vm_disk_pct
+    unit: "%"
+    recommend: watch
+    virt: true
+    thresholds:
+      high: { warning: 85, critical: 95 }
+      full_in_days: { warning: 7, critical: 2 }
+  machine_backup:
+    name: Backup
+    metric: virt_vm_backup
+    recommend: watch
+    virt: true

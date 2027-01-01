@@ -18,12 +18,16 @@ use utoipa::ToSchema;
 use crate::access::Scope;
 use crate::agents::own::{self, Own};
 use crate::agents::silence;
-use crate::devices;
+use crate::devices::{self, is_answers};
 use crate::hosts::HostState;
 use crate::media;
 use crate::probes::{HTTP_SECRETS, HttpParams, ParamErrors, check_params, secret_context, secret_label};
 use crate::scheduler::ProbeKind;
 use crate::secrets::KeyRing;
+use crate::virt;
+
+/// The one secret of a media server or a cluster.
+const KEY: &str = media::KEY;
 
 /// What runs a service.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -70,6 +74,10 @@ pub enum ServiceKind {
     /// What a media server says of itself ([`crate::media`]). The one with
     /// `part` = `answers` has its address and key.
     Media,
+    /// What a hypervisor says of a cluster, a node or a machine
+    /// ([`crate::virt`]). The one with `part` = `answers` has the address and
+    /// the token of the cluster.
+    Virt,
     /// A part of Sentinel, judged by the server itself
     /// ([`crate::health`]). Only on Sentinel's own host; cannot be added.
     #[serde(rename = "self")]
@@ -96,6 +104,7 @@ impl ServiceKind {
             Self::Config => "config",
             Self::Agent => "agent",
             Self::Media => "media",
+            Self::Virt => "virt",
             Self::SelfCheck => "self",
         }
     }
@@ -292,12 +301,12 @@ fn taken(e: StoreError) -> ServiceError {
             "kind".to_owned(),
             "This host has a media server already. Add the other one as a host of its own.".to_owned(),
         )])),
+        Some(services::VIRT_TAKEN) => ServiceError::Invalid(ParamErrors::from([(
+            "kind".to_owned(),
+            "This host has a hypervisor already. Add the other one as a host of its own.".to_owned(),
+        )])),
         _ => e.into(),
     }
-}
-
-fn is_answers(params: &Value) -> bool {
-    params.get("part").and_then(Value::as_str) == Some(devices::ANSWERS)
 }
 
 /// The agent answers by the file, so there is one check for each.
@@ -381,7 +390,7 @@ fn secret_limit(field: &str) -> usize {
 fn check_secrets(kind: ServiceKind, params: &Value, changes: &SecretChanges, errors: &mut ParamErrors) {
     let known: &[&str] = match kind {
         ServiceKind::Http => &HTTP_SECRETS,
-        ServiceKind::Media if media::is_answers(params) => &[media::KEY],
+        ServiceKind::Media | ServiceKind::Virt if is_answers(params) => &[KEY],
         _ => &[],
     };
     if known.is_empty() && !changes.is_empty() {
@@ -417,14 +426,18 @@ fn check_secrets(kind: ServiceKind, params: &Value, changes: &SecretChanges, err
 /// again would get around this. Returns the changes with those removals.
 fn check_server(was: &Service, input: &ServiceUpdate, errors: &mut ParamErrors) -> SecretChanges {
     let mut changes = input.secrets.clone();
-    if was.kind == ServiceKind::Media.as_str() {
-        let server = |params: &Value| media::Settings::parse(params).map(|s| s.address.server()).ok();
-        if was.secrets.get(media::KEY).is_some()
-            && !changes.contains_key(media::KEY)
-            && server(&was.params) != server(&input.params)
-        {
+    let moved = match was.kind.as_str() {
+        device_offers::MEDIA => {
+            let server = |params: &Value| media::Settings::parse(params).map(|s| s.address.server()).ok();
+            Some(server(&was.params) != server(&input.params))
+        }
+        device_offers::VIRT => Some(!virt::same_server(&was.params, &input.params)),
+        _ => None,
+    };
+    if let Some(moved) = moved {
+        if moved && was.secrets.get(KEY).is_some() && !changes.contains_key(KEY) {
             errors.insert(
-                format!("secrets.{}", media::KEY),
+                format!("secrets.{KEY}"),
                 "Enter the key again, since the address is on another server.".to_owned(),
             );
         }
@@ -498,9 +511,12 @@ impl Services {
         errors: &mut ParamErrors,
     ) -> Result<Value, ServiceError> {
         let names = merged_names(stored, changes);
-        if kind == ServiceKind::Media && media::is_answers(params) && !names.iter().any(|n| n == media::KEY) {
+        if matches!(kind, ServiceKind::Media | ServiceKind::Virt)
+            && is_answers(params)
+            && !names.iter().any(|n| n == KEY)
+        {
             errors
-                .entry(format!("secrets.{}", media::KEY))
+                .entry(format!("secrets.{KEY}"))
                 .or_insert_with(|| "Enter the key.".to_owned());
         }
         if kind == ServiceKind::Http
@@ -773,7 +789,7 @@ impl Services {
         if let Some((metric, instance)) = devices::wants(&input.params).filter(|_| {
             matches!(
                 input.kind,
-                ServiceKind::Snmp | ServiceKind::Agent | ServiceKind::Media
+                ServiceKind::Snmp | ServiceKind::Agent | ServiceKind::Media | ServiceKind::Virt
             )
         }) {
             device_offers::decided(&mut *tx, host_id, input.kind.as_str(), &metric, &instance).await?;
@@ -793,6 +809,17 @@ impl Services {
                 );
                 return Err(ServiceError::Invalid(errors));
             }
+        }
+        if input.kind == ServiceKind::Virt
+            && !is_answers(&input.params)
+            && !virt::answered(&mut *tx, host_id, &input.params).await?
+        {
+            errors.insert(
+                "kind".to_owned(),
+                "No hypervisor says anything about this host. Add one, or link this host to its machine under Virtualization."
+                    .to_owned(),
+            );
+            return Err(ServiceError::Invalid(errors));
         }
         let id = services::insert(&mut *tx, host_id, &name, input.kind.as_str(), &input.params)
             .await
@@ -907,6 +934,66 @@ impl Services {
         Ok(())
     }
 
+    /// Removes every check that only this cluster answers, on any host: nobody
+    /// will ever answer them again. The one with its address stays.
+    pub(crate) async fn remove_virt_checks(
+        tx: &mut sqlx::PgConnection,
+        cluster: i64,
+        actor: &Actor,
+        origin: &Origin,
+    ) -> Result<(), ServiceError> {
+        for id in sentinel_store::virt::checks_elsewhere(&mut *tx, cluster).await? {
+            Self::remove_virt_check(&mut *tx, id, actor, origin).await?;
+        }
+        Self::remove_virt_checks_of(tx, cluster, false, actor, origin).await
+    }
+
+    /// Removes the checks that a host has as a machine, or as a node or a
+    /// cluster, because it is none.
+    pub(crate) async fn remove_virt_checks_of(
+        tx: &mut sqlx::PgConnection,
+        host: i64,
+        machine: bool,
+        actor: &Actor,
+        origin: &Origin,
+    ) -> Result<(), ServiceError> {
+        let mut all = services::for_host(&mut *tx, host).await?;
+        all.retain(|s| s.kind == device_offers::VIRT && !is_answers(&s.params));
+        for s in all.iter().filter(|s| virt::of_machine(&s.params) == machine) {
+            Self::remove_virt_check(&mut *tx, s.id, actor, origin).await?;
+        }
+        Ok(())
+    }
+
+    async fn remove_virt_check(
+        tx: &mut sqlx::PgConnection,
+        id: i64,
+        actor: &Actor,
+        origin: &Origin,
+    ) -> Result<(), ServiceError> {
+        {
+            let Some(s) = services::get(&mut *tx, id, true).await? else {
+                return Ok(());
+            };
+            let (host, name) = (s.host_id, s.name.clone());
+            let before = Self::view(&mut *tx, s).await?;
+            remove_in(&mut *tx, id, host, &name, "The hypervisor was removed").await?;
+            let none = SecretChanges::new();
+            record(
+                &mut *tx,
+                actor,
+                origin,
+                id,
+                ChangeAction::Delete,
+                Some(&before),
+                None,
+                &none,
+            )
+            .await?;
+        }
+        Ok(())
+    }
+
     /// Adds a check that Sentinel made: host, name, kind and settings.
     async fn add_own(
         tx: &mut sqlx::PgConnection,
@@ -958,7 +1045,7 @@ impl Services {
             let kind = ServiceKind::parse(&s.kind).ok_or(ServiceError::NotFound)?;
             // Sentinel's own parts are only on its own host; a warranty, a
             // redundancy group and copies are of one device, and a key is for
-            // one media server.
+            // one media server or cluster.
             if matches!(
                 kind,
                 ServiceKind::SelfCheck
@@ -968,6 +1055,7 @@ impl Services {
                     | ServiceKind::Config
                     | ServiceKind::Agent
                     | ServiceKind::Media
+                    | ServiceKind::Virt
             ) {
                 continue;
             }
@@ -1067,11 +1155,13 @@ impl Services {
         // it usually is. Without that, the next poll says what is usual.
         let watched = |params: &Value| {
             let mut params = params.clone();
-            if matches!(kind, ServiceKind::Snmp | ServiceKind::Agent | ServiceKind::Media)
-                && let Some(p) = params.as_object_mut()
+            if matches!(
+                kind,
+                ServiceKind::Snmp | ServiceKind::Agent | ServiceKind::Media | ServiceKind::Virt
+            ) && let Some(p) = params.as_object_mut()
             {
-                // It may move, but it stays the same media server.
-                if kind == ServiceKind::Media && p.contains_key("app") {
+                // It may move, but it stays the same media server or cluster.
+                if matches!(kind, ServiceKind::Media | ServiceKind::Virt) && p.contains_key("app") {
                     p.retain(|k, _| k == "part" || k == "app");
                 }
                 p.remove("levels");
@@ -1092,6 +1182,7 @@ impl Services {
                 | ServiceKind::Config
                 | ServiceKind::Agent
                 | ServiceKind::Media
+                | ServiceKind::Virt
         ) && watched(&input.params) != watched(&s.params)
         {
             errors.insert(
@@ -1104,7 +1195,7 @@ impl Services {
             return Err(ServiceError::Invalid(errors));
         }
         one_for_a_log(&mut tx, s.host_id, kind, &input.params, Some(id)).await?;
-        let secrets = if matches!(kind, ServiceKind::Http | ServiceKind::Media) {
+        let secrets = if matches!(kind, ServiceKind::Http | ServiceKind::Media | ServiceKind::Virt) {
             check_server(&s, input, &mut errors)
         } else {
             input.secrets.clone()
@@ -1268,6 +1359,9 @@ impl Services {
             // So that it does not come back by itself.
             interfaces::set_watch(&mut tx, host_id, port, false).await?;
         }
+        if s.kind == ServiceKind::Virt.as_str() && is_answers(&s.params) {
+            Self::remove_virt_checks(&mut tx, host_id, actor, origin).await?;
+        }
         let before = Self::view(&mut tx, s).await?;
         remove_in(&mut tx, id, host_id, &name, "Service removed").await?;
         record(
@@ -1415,6 +1509,7 @@ mod tests {
             ServiceKind::Push,
             ServiceKind::Snmp,
             ServiceKind::Media,
+            ServiceKind::Virt,
             ServiceKind::SelfCheck,
         ] {
             assert_eq!(ServiceKind::parse(k.as_str()), Some(k));

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE virt_machines SET host_id = nullif(host_id, $2), same_id = nullif(same_id, $2),\n                        not_same = array_append(array_remove(not_same, $2), $2)\n                 WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8fa07c305671d906b8a382210b63be8ff335828073961fb22f78df6ca0224e3f"
+}

@@ -10,7 +10,7 @@ pub mod install;
 pub mod intake;
 pub mod jobs;
 pub mod logs;
-mod machine;
+pub(crate) mod machine;
 pub mod own;
 pub mod programs;
 pub mod reach;

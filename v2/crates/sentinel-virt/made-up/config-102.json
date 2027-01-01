@@ -1,0 +1,10 @@
+{
+ "data": {
+  "name": "files01",
+  "cores": 4,
+  "memory": 8192,
+  "agent": 1,
+  "smbios1": "uuid=7f8f8b0e-0d8d-4f1e-9a5c-2d6a5a1b0c02",
+  "net0": "virtio=BC:24:11:00:01:02,bridge=vmbr0"
+ }
+}

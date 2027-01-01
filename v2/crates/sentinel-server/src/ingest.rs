@@ -44,6 +44,7 @@ use crate::media;
 use crate::parents;
 use crate::rules::{Check, Evaluator};
 use crate::scheduler::ProbeKind;
+use crate::virt;
 
 /// What a check found.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -398,6 +399,8 @@ fn timed_as<'a>(service: &'a str, kind: &'a str) -> Check<'a> {
         devices::ASKED
     } else if kind == media::ASKED.kind {
         media::ASKED
+    } else if kind == virt::ASKED.kind {
+        virt::ASKED
     } else {
         Check {
             name: service,
@@ -405,6 +408,24 @@ fn timed_as<'a>(service: &'a str, kind: &'a str) -> Check<'a> {
             port_role: None,
         }
     }
+}
+
+/// What a host is, and why, when its own check says this: not every host that
+/// does not answer is down.
+async fn host_verdict(
+    tx: &mut PgConnection,
+    host: i64,
+    state: HostState,
+    output: String,
+) -> Result<(HostState, String), StoreError> {
+    if state != HostState::Down {
+        return Ok((state, output));
+    }
+    if let Some(why) = virt::off(&mut *tx, host).await? {
+        return Ok((HostState::Unreachable, why));
+    }
+    let output = silence::because(&mut *tx, host, output).await?;
+    parents::judged(tx, host, state, output).await
 }
 
 impl Judge {
@@ -541,12 +562,7 @@ impl Judge {
         };
         let events = match (verdict, r.service.is_empty()) {
             (Verdict::Host(s), true) => {
-                let output = if s == HostState::Down {
-                    silence::because(&mut *tx, r.host_id, r.output.clone()).await?
-                } else {
-                    r.output.clone()
-                };
-                let (s, output) = parents::judged(&mut *tx, r.host_id, s, output).await?;
+                let (s, output) = host_verdict(&mut *tx, r.host_id, s, r.output.clone()).await?;
                 judge(&mut *tx, &cfg, r.host_id, "", Input::new(ts(r.at), s, output)).await?
             }
             (Verdict::Service(s), false) => {
@@ -796,8 +812,10 @@ impl Judge {
                     match stale(&cfg, &status, ts(now), HostState::Down) {
                         Some(mut input) => {
                             input.output = said.unwrap_or(input.output);
-                            (input.state, input.output) =
-                                parents::judged(&mut tx, host_id, input.state, input.output).await?;
+                            (input.state, input.output) = match virt::off(&mut tx, host_id).await? {
+                                Some(why) => (HostState::Unreachable, why),
+                                None => parents::judged(&mut tx, host_id, input.state, input.output).await?,
+                            };
                             judge(&mut tx, &cfg, host_id, "", input).await?;
                             true
                         }

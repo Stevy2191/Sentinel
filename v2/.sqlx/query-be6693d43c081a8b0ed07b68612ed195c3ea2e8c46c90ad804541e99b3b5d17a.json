@@ -1,0 +1,33 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH want AS (\n               SELECT m.host_id, n.host_id AS node_id FROM virt_machines m\n               JOIN virt_nodes n ON n.cluster_id = m.cluster_id AND n.name = m.node\n               WHERE m.host_id IS NOT NULL AND m.gone_at IS NULL AND n.host_id IS NOT NULL AND n.host_id <> m.host_id),\n           have AS (\n               SELECT host_id, array_agg(parent_id) AS parents, bool_or(source = 'person') AS own,\n                      bool_or(source = 'hypervisor') AS by_us\n               FROM host_parents GROUP BY host_id)\n           SELECT coalesce(w.host_id, h.host_id) AS \"host_id!\", w.node_id AS \"node_id?\"\n           FROM want w FULL JOIN have h ON h.host_id = w.host_id\n           WHERE NOT coalesce(h.own, false)\n             AND CASE WHEN w.node_id IS NULL\n                           OR EXISTS (SELECT 1 FROM parents_declined d WHERE d.host_id = w.host_id AND d.parent_id = w.node_id)\n                      THEN coalesce(h.by_us, false)\n                      ELSE h.parents IS DISTINCT FROM ARRAY[w.node_id] END\n           ORDER BY 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "host_id!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "node_id?",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "virt_nodes",
+            "name": "host_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null,
+      true
+    ]
+  },
+  "hash": "be6693d43c081a8b0ed07b68612ed195c3ea2e8c46c90ad804541e99b3b5d17a"
+}

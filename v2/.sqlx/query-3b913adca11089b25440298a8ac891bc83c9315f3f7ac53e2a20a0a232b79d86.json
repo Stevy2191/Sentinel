@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO virt_machines AS v (cluster_id, vmid, name, container, node, status, ran_at, off_why, off_by, cpu_pct,\n                                         cpus, memory_used, memory_total, disk_used, disk_total, uptime, tags, ha, uuid,\n                                         macs, addresses, backup_at, backup_ok, covered, first_seen)\n         SELECT $1, n.vmid, n.name, n.container, n.node, n.status, to_timestamp(n.ran_at), n.off_why, n.off_by, n.cpu_pct,\n                n.cpus, n.memory_used, n.memory_total, n.disk_used, n.disk_total, n.uptime, n.tags, n.ha, n.uuid,\n                coalesce(n.macs, '{}')::MACADDR[], coalesce(n.addresses, '{}')::INET[], to_timestamp(n.backup_at),\n                n.backup_ok, n.covered, to_timestamp($3::BIGINT)\n         FROM jsonb_to_recordset($2) AS n (vmid BIGINT, name TEXT, container BOOLEAN, node TEXT, status TEXT, ran_at BIGINT,\n              off_why TEXT, off_by TEXT, cpu_pct FLOAT8, cpus FLOAT8, memory_used FLOAT8, memory_total FLOAT8,\n              disk_used FLOAT8, disk_total FLOAT8, uptime FLOAT8, tags TEXT[], ha TEXT, uuid UUID, macs TEXT[],\n              addresses TEXT[], backup_at BIGINT, backup_ok BOOLEAN, covered BOOLEAN)\n         ON CONFLICT (cluster_id, vmid) DO UPDATE\n         SET name = EXCLUDED.name, node = EXCLUDED.node, status = EXCLUDED.status, gone_at = NULL,\n             since = CASE WHEN v.node = EXCLUDED.node THEN v.since ELSE EXCLUDED.first_seen END,\n             ran_at = EXCLUDED.ran_at, off_why = EXCLUDED.off_why, off_by = EXCLUDED.off_by,\n             cpu_pct = EXCLUDED.cpu_pct, cpus = EXCLUDED.cpus, memory_used = EXCLUDED.memory_used,\n             memory_total = EXCLUDED.memory_total, disk_used = EXCLUDED.disk_used, disk_total = EXCLUDED.disk_total,\n             uptime = EXCLUDED.uptime, tags = EXCLUDED.tags, ha = EXCLUDED.ha, uuid = coalesce(EXCLUDED.uuid, v.uuid),\n             macs = CASE EXCLUDED.macs WHEN '{}' THEN v.macs ELSE EXCLUDED.macs END,\n             addresses = CASE EXCLUDED.addresses WHEN '{}' THEN v.addresses ELSE EXCLUDED.addresses END,\n             backup_at = coalesce(EXCLUDED.backup_at, v.backup_at),\n             backup_ok = CASE WHEN EXCLUDED.backup_at IS NULL THEN v.backup_ok ELSE EXCLUDED.backup_ok END,\n             covered = coalesce(EXCLUDED.covered, v.covered)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Jsonb",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3b913adca11089b25440298a8ac891bc83c9315f3f7ac53e2a20a0a232b79d86"
+}

@@ -315,7 +315,10 @@ impl Shared {
             none => none.insert(Remembered::read(&self.store, host, at).await?),
         };
         checks::before(&self.store, host, device, &samples, mem, at).await?;
-        Ok((checks::judge(device, &samples, whole, mem, at), readings))
+        Ok((
+            checks::judge(&checks::MEDIA, device, &samples, whole, mem, at),
+            readings,
+        ))
     }
 }
 

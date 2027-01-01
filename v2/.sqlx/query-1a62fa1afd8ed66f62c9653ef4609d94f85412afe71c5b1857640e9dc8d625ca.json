@@ -1,0 +1,201 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, cluster_id, name, host_id, same_id, online, host(address) AS address, cpu_pct, cpus, memory_used,\n                memory_total, disk_used, disk_total, uptime, version, updates\n         FROM virt_nodes ORDER BY cluster_id, lower(name), id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "virt_nodes",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "cluster_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "virt_nodes",
+            "name": "cluster_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "virt_nodes",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "host_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "virt_nodes",
+            "name": "host_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "same_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "virt_nodes",
+            "name": "same_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "online",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "virt_nodes",
+            "name": "online"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "address",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "cpu_pct",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "virt_nodes",
+            "name": "cpu_pct"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "cpus",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "virt_nodes",
+            "name": "cpus"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "memory_used",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "virt_nodes",
+            "name": "memory_used"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "memory_total",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "virt_nodes",
+            "name": "memory_total"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "disk_used",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "virt_nodes",
+            "name": "disk_used"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "disk_total",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "virt_nodes",
+            "name": "disk_total"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "uptime",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "virt_nodes",
+            "name": "uptime"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "version",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "virt_nodes",
+            "name": "version"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "updates",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "virt_nodes",
+            "name": "updates"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      null,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "1a62fa1afd8ed66f62c9653ef4609d94f85412afe71c5b1857640e9dc8d625ca"
+}

@@ -13,6 +13,8 @@ pub const SNMP: &str = "snmp";
 pub const AGENT: &str = "agent";
 /// The same for what a media server says.
 pub const MEDIA: &str = "media";
+/// The same for what a hypervisor says of a cluster, a node or a machine.
+pub const VIRT: &str = "virt";
 
 /// The metric and the instance of something that can be watched.
 pub type Key = (String, String);

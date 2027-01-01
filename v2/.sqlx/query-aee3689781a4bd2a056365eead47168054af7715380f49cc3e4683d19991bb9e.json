@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE virt_machines\n                 SET host_id = $2, same_id = NULL, same_by = NULL, ignored_at = NULL, not_same = array_remove(not_same, $2)\n                 WHERE id = $1 AND host_id IS NULL AND NOT EXISTS (SELECT 1 FROM virt_machines WHERE host_id = $2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "aee3689781a4bd2a056365eead47168054af7715380f49cc3e4683d19991bb9e"
+}

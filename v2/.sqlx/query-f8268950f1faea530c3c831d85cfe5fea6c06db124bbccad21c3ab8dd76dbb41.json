@@ -1,0 +1,141 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.id, s.cluster_id, s.name, s.node, s.kind, s.active, s.used, s.total, s.health,\n                  w.id AS \"service_id?\", w.state AS \"state?\"\n           FROM virt_storages s\n           LEFT JOIN virt_nodes n ON n.cluster_id = s.cluster_id AND n.name = s.node\n           LEFT JOIN LATERAL (\n               SELECT v.id, lower(coalesce(cs.state, 'PENDING')) AS state FROM services v\n               LEFT JOIN check_status cs ON cs.host_id = v.host_id AND cs.service = v.name\n               WHERE v.host_id = CASE s.node WHEN '' THEN s.cluster_id ELSE n.host_id END AND v.kind = 'virt'\n                 AND v.params ->> 'metric' IN ('virt_storage_pct', 'virt_storage_state', 'virt_pool_state')\n                 AND v.params ->> 'instance' = s.name AND v.state = 'enabled'\n               ORDER BY array_position(ARRAY['CRITICAL', 'WARNING', 'UNKNOWN', 'OK'], cs.state), v.id LIMIT 1) w ON true\n           ORDER BY s.cluster_id, s.node <> '', lower(s.name), lower(s.node), s.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "virt_storages",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "cluster_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "virt_storages",
+            "name": "cluster_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "virt_storages",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "node",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "virt_storages",
+            "name": "node"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "virt_storages",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "active",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "virt_storages",
+            "name": "active"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "used",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "virt_storages",
+            "name": "used"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "total",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "virt_storages",
+            "name": "total"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "health",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "virt_storages",
+            "name": "health"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "service_id?",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "services",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "state?",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      false,
+      null
+    ]
+  },
+  "hash": "f8268950f1faea530c3c831d85cfe5fea6c06db124bbccad21c3ab8dd76dbb41"
+}

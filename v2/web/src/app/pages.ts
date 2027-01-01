@@ -36,6 +36,7 @@ export const PAGES: PageDef[] = [
   { path: '/hosts/:id/ports/:port', title: 'Port', parent: '/hosts', help: 'ports', load: async () => (await import('../pages/PortDetail')).PortDetail },
   { path: '/services', title: 'Services', group: 'Monitor', help: 'lists-and-live-updates', load: async () => (await import('../pages/Services')).Services },
   { path: '/services/:id', title: 'Service', parent: '/hosts', help: 'service-page', load: async () => (await import('../pages/ServiceDetail')).ServiceDetail },
+  { path: '/virtualization', title: 'Virtualization', group: 'Monitor', help: 'virtualization', load: async () => (await import('../pages/Virtualization')).Virtualization },
   { path: '/outside', title: 'Outside services', group: 'Monitor', help: 'outside-services', load: async () => (await import('../pages/OutsideServices')).OutsideServices },
   { path: '/outside/:host/route', title: 'Route', parent: '/outside', help: 'outside-services', load: async () => (await import('../pages/OutsideRoute')).OutsideRoute },
   { path: '/downtimes', title: 'Downtimes', group: 'Monitor', help: 'downtime', load: async () => (await import('../pages/Downtimes')).Downtimes },

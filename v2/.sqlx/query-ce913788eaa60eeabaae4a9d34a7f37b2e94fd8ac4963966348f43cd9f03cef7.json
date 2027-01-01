@@ -1,0 +1,329 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, cluster_id, vmid, name, container, node, extract(epoch FROM since)::BIGINT AS since, status,\n                  off_why, off_by, cpu_pct, cpus, memory_used, memory_total, disk_used, disk_total, uptime, tags, ha,\n                  ARRAY(SELECT host(a.a) FROM unnest(addresses) WITH ORDINALITY a (a, n) ORDER BY a.n) AS \"addresses!\",\n                  extract(epoch FROM backup_at)::BIGINT AS backup_at, backup_ok, covered, host_id, same_id, same_by,\n                  ignored_at IS NOT NULL AS \"ignored!\", extract(epoch FROM gone_at)::BIGINT AS gone_at\n           FROM virt_machines\n           WHERE ($1::BIGINT[] IS NULL OR id = ANY ($1)) AND ($2::BIGINT IS NULL OR host_id = $2)\n             AND ($3::BIGINT[] IS NULL OR cluster_id = ANY ($3))\n           ORDER BY lower(name), vmid, id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "virt_machines",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "cluster_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "virt_machines",
+            "name": "cluster_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "vmid",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "virt_machines",
+            "name": "vmid"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "virt_machines",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "container",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "virt_machines",
+            "name": "container"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "node",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "virt_machines",
+            "name": "node"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "since",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "status",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "virt_machines",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "off_why",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "virt_machines",
+            "name": "off_why"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "off_by",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "virt_machines",
+            "name": "off_by"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "cpu_pct",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "virt_machines",
+            "name": "cpu_pct"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "cpus",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "virt_machines",
+            "name": "cpus"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "memory_used",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "virt_machines",
+            "name": "memory_used"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "memory_total",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "virt_machines",
+            "name": "memory_total"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "disk_used",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "virt_machines",
+            "name": "disk_used"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "disk_total",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "virt_machines",
+            "name": "disk_total"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "uptime",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "virt_machines",
+            "name": "uptime"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
+        "name": "tags",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "virt_machines",
+            "name": "tags"
+          }
+        }
+      },
+      {
+        "ordinal": 18,
+        "name": "ha",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "virt_machines",
+            "name": "ha"
+          }
+        }
+      },
+      {
+        "ordinal": 19,
+        "name": "addresses!",
+        "type_info": "TextArray",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 20,
+        "name": "backup_at",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 21,
+        "name": "backup_ok",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "virt_machines",
+            "name": "backup_ok"
+          }
+        }
+      },
+      {
+        "ordinal": 22,
+        "name": "covered",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "virt_machines",
+            "name": "covered"
+          }
+        }
+      },
+      {
+        "ordinal": 23,
+        "name": "host_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "virt_machines",
+            "name": "host_id"
+          }
+        }
+      },
+      {
+        "ordinal": 24,
+        "name": "same_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "virt_machines",
+            "name": "same_id"
+          }
+        }
+      },
+      {
+        "ordinal": 25,
+        "name": "same_by",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "virt_machines",
+            "name": "same_by"
+          }
+        }
+      },
+      {
+        "ordinal": 26,
+        "name": "ignored!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 27,
+        "name": "gone_at",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Int8",
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      null,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      true,
+      null,
+      null,
+      true,
+      true,
+      true,
+      true,
+      true,
+      null,
+      null
+    ]
+  },
+  "hash": "ce913788eaa60eeabaae4a9d34a7f37b2e94fd8ac4963966348f43cd9f03cef7"
+}

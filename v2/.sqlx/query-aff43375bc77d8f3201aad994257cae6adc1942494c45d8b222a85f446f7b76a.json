@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE virt_machines SET gone_at = to_timestamp($3::BIGINT), status = 'unknown', off_why = NULL, off_by = NULL\n         WHERE cluster_id = $1 AND vmid = ANY ($2) AND gone_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8Array",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "aff43375bc77d8f3201aad994257cae6adc1942494c45d8b222a85f446f7b76a"
+}

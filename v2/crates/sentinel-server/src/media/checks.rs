@@ -21,6 +21,24 @@ use crate::scheduler::{DeviceCheck, DeviceSpec};
 /// counts.
 const UPTIME: &str = "media_uptime";
 
+/// How a kind of check that one round of requests answers speaks of itself.
+#[derive(Debug, Clone, Copy)]
+pub struct Words {
+    /// The metrics that say how long something has been up.
+    pub uptime: &'static [&'static str],
+    /// A part did not come this time.
+    pub unsure: &'static str,
+    /// It is not there any more.
+    pub gone: &'static str,
+}
+
+/// Those of a media server.
+pub const MEDIA: Words = Words {
+    uptime: &[UPTIME],
+    unsure: "Not known: the media server did not say it this time.",
+    gone: "The media server does not have this any more.",
+};
+
 /// The name of a check, and what it says.
 pub type Judged = (String, Verdict, String);
 
@@ -50,7 +68,7 @@ pub fn samples(library: &Library, app: App, readings: &[Reading]) -> Vec<Sample>
     clippy::cast_possible_truncation,
     reason = "seconds; far too many become the most"
 )]
-fn up_for(seconds: f64) -> String {
+pub fn up_for(seconds: f64) -> String {
     format!("Up for {}", long(seconds.max(0.0) as i64))
 }
 
@@ -122,6 +140,7 @@ pub async fn before(
 /// What it means for each check. `whole`: every part came, so what is not
 /// there is gone.
 pub fn judge(
+    words: &Words,
     device: &DeviceSpec,
     samples: &[Sample],
     whole: bool,
@@ -136,14 +155,12 @@ pub fn judge(
         let name = check.name.as_str();
         let Some((sample, own)) = found(check, samples) else {
             if !whole {
-                let output = "Not known: the media server did not say it this time.";
-                return Some((Verdict::Service(ServiceState::Unknown), output.to_owned()));
+                return Some((Verdict::Service(ServiceState::Unknown), words.unsure.to_owned()));
             }
-            let output = "The media server does not have this any more.";
-            return remember::missed(&mut mem.missing, name).then(|| (Verdict::Gone, output.to_owned()));
+            return remember::missed(&mut mem.missing, name).then(|| (Verdict::Gone, words.gone.to_owned()));
         };
         mem.missing.remove(name);
-        if sample.metric == UPTIME {
+        if words.uptime.contains(&sample.metric.as_str()) {
             let (state, output) = restarted(sample.value.unwrap_or_default(), at);
             let verdict = match state {
                 // They start again for updates all the time.
@@ -227,7 +244,7 @@ mod tests {
         };
         let mut mem = Remembered::default();
         let service = Verdict::Service;
-        let got = judge(&device, &all, true, &mut mem, 1_000_000);
+        let got = judge(&MEDIA, &device, &all, true, &mut mem, 1_000_000);
         let short: Vec<(&str, Verdict)> = got.iter().map(|(n, v, _)| (n.as_str(), *v)).collect();
         assert_eq!(
             short,
@@ -242,10 +259,13 @@ mod tests {
         // It is gone when it is missing again and again, and not when a part
         // of the answer did not come.
         let old = |got: &[Judged]| got.iter().find(|j| j.0 == "Old disk").map(|j| j.1);
-        let unsure = judge(&device, &all, false, &mut mem, 1_000_060);
+        let unsure = judge(&MEDIA, &device, &all, false, &mut mem, 1_000_060);
         assert_eq!(old(&unsure), Some(service(ServiceState::Unknown)));
-        assert_eq!(old(&judge(&device, &all, true, &mut mem, 1_000_120)), None);
-        let gone = judge(&device, &all, true, &mut mem, 1_000_180);
+        assert_eq!(
+            old(&judge(&MEDIA, &device, &all, true, &mut mem, 1_000_120)),
+            None
+        );
+        let gone = judge(&MEDIA, &device, &all, true, &mut mem, 1_000_180);
         assert_eq!(old(&gone), Some(Verdict::Gone));
     }
 

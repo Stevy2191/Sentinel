@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO virt_storages (cluster_id, name, node, kind, active, used, total, health)\n         SELECT $1, n.name, n.node, n.kind, n.active, n.used, n.total, n.health\n         FROM jsonb_to_recordset($2) AS n (name TEXT, node TEXT, kind TEXT, active BOOLEAN, used FLOAT8, total FLOAT8,\n                                           health TEXT)\n         ON CONFLICT (cluster_id, name, node) DO UPDATE\n         SET kind = EXCLUDED.kind, active = EXCLUDED.active, used = EXCLUDED.used, total = EXCLUDED.total,\n             health = EXCLUDED.health",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "badd5da5bf2109408ac4f715544646b4745bcb572588d7a0abd205c00ef014be"
+}

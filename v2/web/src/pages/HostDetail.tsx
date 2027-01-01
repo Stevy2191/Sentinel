@@ -57,6 +57,7 @@ import { StateBadge } from '../status/StateBadge'
 import { Time } from '../time/Time'
 import { Chip } from '../ui/Chip'
 import { Button, MENU_ITEM, Popover, Tabs, buttonClass, useToast } from '../ui'
+import { useHostVirt } from '../virt/virt'
 
 const TABS = ['overview', 'media', 'watched', 'services', 'disks', 'network', 'system', 'interfaces', 'tunnels', 'qos', 'ip-sla', 'neighbors', 'graphs', 'inventory', 'config', 'data', 'triggers', 'history', 'settings'] as const
 type Tab = (typeof TABS)[number]
@@ -112,6 +113,7 @@ function Detail({ host }: { host: Host }) {
   const server = agent.data
   // Its page is that of a server, also while the agent's part still loads.
   const isServer = hasAgent && server !== null && !agent.isError
+  const virt = useHostVirt(host.id).data
   const hasMedia = !!list?.some((s) => s.kind === 'media')
   const media = useMedia(host.id, hasMedia).data
   const trouble = useTroubles(host.id, server, list)
@@ -215,7 +217,7 @@ function Detail({ host }: { host: Host }) {
           ...(tab === 'config' || config?.system ? [{ key: 'config' as const, label: 'Configuration', bad: config?.broken.length }] : []),
           ...(device && (inventory?.parts.length || inventory?.changes.length) ? [{ key: 'inventory' as const, label: 'Inventory' }] : []),
           ...(tab === 'neighbors' || around?.neighbors.length || quiet || around?.bundles.some((b) => b.ports.length > 0) ? [{ key: 'neighbors' as const, label: 'Neighbors', count: around?.neighbors.filter((n) => !n.gone).length || quiet }] : []),
-          ...(isServer ? [] : [...(device || media ? [{ key: 'data' as const, label: 'All data', count: changes || undefined }] : []), { key: 'triggers' as const, label: 'Triggers' }]),
+          ...(isServer ? [] : [...(device || media || virt?.machine || virt?.node || list?.some((s) => s.kind === 'virt') ? [{ key: 'data' as const, label: 'All data', count: changes || undefined }] : []), { key: 'triggers' as const, label: 'Triggers' }]),
           { key: 'history', label: 'History' },
           // A server's page is about the server first, and then about its checks.
           ...(isServer ? [servicesTab] : []),

@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO virt_clusters AS v (host_id, app, name, single, version, quorum, ceph, read_at)\n         SELECT a.host_id, $2, $3, $4, $5, $6, $7, to_timestamp($8::BIGINT) FROM services a\n         WHERE a.host_id = $1 AND a.kind = 'virt' AND a.params ->> 'part' = 'answers'\n         ON CONFLICT (host_id) DO UPDATE\n         SET app = EXCLUDED.app, name = EXCLUDED.name, single = EXCLUDED.single,\n             version = coalesce(EXCLUDED.version, v.version), quorum = EXCLUDED.quorum, ceph = EXCLUDED.ceph,\n             read_at = EXCLUDED.read_at",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text",
+        "Bool",
+        "Text",
+        "Bool",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3f46615bbd6db9c27958ecff275f7e0124d0805130d3c8b960a2df1942707f2f"
+}

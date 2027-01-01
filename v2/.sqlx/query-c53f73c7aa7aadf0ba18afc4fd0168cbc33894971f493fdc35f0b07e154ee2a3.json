@@ -1,0 +1,71 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT vmid, status, extract(epoch FROM ran_at)::BIGINT AS ran_at, off_why, off_by\n         FROM virt_machines WHERE cluster_id = $1 AND gone_at IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "vmid",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "virt_machines",
+            "name": "vmid"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "status",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "virt_machines",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "ran_at",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "off_why",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "virt_machines",
+            "name": "off_why"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "off_by",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "virt_machines",
+            "name": "off_by"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null,
+      true,
+      true
+    ]
+  },
+  "hash": "c53f73c7aa7aadf0ba18afc4fd0168cbc33894971f493fdc35f0b07e154ee2a3"
+}

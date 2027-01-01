@@ -1,0 +1,28 @@
+{
+ "data": [
+  {
+   "n": 1,
+   "t": "INFO: starting new backup job: vzdump 101 102 --storage backup-nas"
+  },
+  {
+   "n": 2,
+   "t": "INFO: Starting Backup of VM 101 (qemu)"
+  },
+  {
+   "n": 3,
+   "t": "INFO: Finished Backup of VM 101 (00:01:10)"
+  },
+  {
+   "n": 4,
+   "t": "INFO: Starting Backup of VM 102 (qemu)"
+  },
+  {
+   "n": 5,
+   "t": "ERROR: Backup of VM 102 failed - job failed with err -5 - Input/output error"
+  },
+  {
+   "n": 6,
+   "t": "INFO: Backup job finished with errors"
+  }
+ ]
+}

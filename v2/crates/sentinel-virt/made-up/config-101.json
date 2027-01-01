@@ -1,0 +1,11 @@
+{
+ "data": {
+  "name": "dc01",
+  "cores": 4,
+  "memory": "8192",
+  "agent": "enabled=1,fstrim_cloned_disks=1",
+  "smbios1": "uuid=4c4c4544-0042-3010-8051-b4c04f4d3332",
+  "net0": "virtio=BC:24:11:00:01:01,bridge=vmbr0,firewall=1",
+  "digest": "00"
+ }
+}

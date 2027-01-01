@@ -1,0 +1,48 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT extract(epoch FROM at)::BIGINT AS \"at!\", from_node AS \"from!\", to_node AS \"to!\"\n           FROM virt_moves WHERE machine_id = $1 ORDER BY virt_moves.at DESC LIMIT $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "at!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "from!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "virt_moves",
+            "name": "from_node"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "to!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "virt_moves",
+            "name": "to_node"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null,
+      false,
+      false
+    ]
+  },
+  "hash": "8a8e38668fe31db73ed834ba98a786ea3b11e79ecc07dfdf2fed7c71e084640e"
+}

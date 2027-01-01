@@ -30,6 +30,7 @@ import { ServiceTable } from './ServiceTable'
 import { SettingsCard } from './SettingsCard'
 import { RecentEvents, StateChanges } from './StateChanges'
 import { TagsCard } from './TagsCard'
+import { RunsOnCard } from '../virt/RunsOnCard'
 import { WhereCard } from './WhereCard'
 
 /** Up to so many services leave room for larger graphs. */
@@ -89,6 +90,7 @@ export function OverviewTab({ host, services, device, onTab, onAdd, onSnmp }: Ov
         </div>
         <div className="grid min-w-0 content-start gap-4 md:grid-cols-2 xl:grid-cols-1">
           <AboutCard host={host} device={device} short />
+          <RunsOnCard host={host.id} />
           <WhereCard host={host.id} />
           <TagsCard host={host.id} />
           {!['none', 'self'].includes(host.check_mode) && <RelativesCard host={host} />}

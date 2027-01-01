@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT s.id FROM services s JOIN virt_members m ON m.host_id = s.host_id\n           WHERE m.cluster_id = $1 AND s.host_id <> $1 AND s.kind = 'virt' AND s.params ->> 'part' = 'health'\n             AND m.machine = starts_with(s.params ->> 'metric', 'virt_vm_')\n           ORDER BY s.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "services",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "321d3519deec9297426a82f289b06ac9db2403f05816b6d74732fdc8c10e24e7"
+}

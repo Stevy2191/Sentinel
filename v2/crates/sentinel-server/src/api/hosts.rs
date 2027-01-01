@@ -50,6 +50,7 @@ pub fn routes() -> Router<AppState> {
         .merge(super::ports::host_routes())
         .merge(super::server_page::host_routes())
         .merge(super::media::host_routes())
+        .merge(super::virt::host_routes())
         .merge(super::connected::host_routes())
         .merge(super::configs::host_routes())
         .merge(super::tunnels::host_routes())

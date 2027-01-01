@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM virt_nodes WHERE cluster_id = $1 AND name <> ALL ($2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d7263299dd7dea7f7548d40bb9b18d9f6c68f06c34918022b227370967bcd773"
+}

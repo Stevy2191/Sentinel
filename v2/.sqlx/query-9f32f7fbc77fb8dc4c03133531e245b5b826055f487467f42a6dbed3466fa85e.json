@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT address AS \"address: IpNet\", certificates FROM virt_nodes WHERE cluster_id = $1\n           ORDER BY online DESC, name",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "address: IpNet",
+        "type_info": "Inet",
+        "origin": {
+          "Table": {
+            "table": "virt_nodes",
+            "name": "address"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "certificates",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "virt_nodes",
+            "name": "certificates"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      true,
+      false
+    ]
+  },
+  "hash": "9f32f7fbc77fb8dc4c03133531e245b5b826055f487467f42a6dbed3466fa85e"
+}

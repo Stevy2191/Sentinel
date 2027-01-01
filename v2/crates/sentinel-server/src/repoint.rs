@@ -116,6 +116,7 @@ impl Repoint {
             | ServiceKind::Config
             | ServiceKind::Agent
             | ServiceKind::Media
+            | ServiceKind::Virt
             | ServiceKind::SelfCheck => {}
         }
         Ok(())

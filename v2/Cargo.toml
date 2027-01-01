@@ -28,6 +28,7 @@ sentinel-profiles = { path = "crates/sentinel-profiles" }
 sentinel-mibs = { path = "crates/sentinel-mibs" }
 sentinel-directory = { path = "crates/sentinel-directory" }
 sentinel-media = { path = "crates/sentinel-media" }
+sentinel-virt = { path = "crates/sentinel-virt" }
 sentinel-report = { path = "crates/sentinel-report" }
 sentinel-winapi = { path = "crates/sentinel-winapi" }
 anyhow = "1"

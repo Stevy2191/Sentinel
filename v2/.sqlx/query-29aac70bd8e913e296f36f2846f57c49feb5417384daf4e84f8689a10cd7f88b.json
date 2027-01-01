@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH open AS MATERIALIZED (\n             SELECT id, uuid, macs, not_same FROM virt_machines\n             WHERE cluster_id = $1 AND host_id IS NULL AND gone_at IS NULL),\n         found AS (\n             SELECT o.id, a.host_id, 1 AS how FROM open o JOIN agents a ON a.machine_uuid = o.uuid\n             WHERE a.host_id IS NOT NULL\n             UNION\n             SELECT o.id, f.host_id, 2 FROM open o CROSS JOIN LATERAL (\n                 SELECT a.host_id FROM agents a WHERE a.macs && o.macs AND a.host_id IS NOT NULL\n                 UNION\n                 SELECT i.host_id FROM interfaces i WHERE i.mac = ANY (o.macs)\n                 UNION\n                 SELECT h.id FROM arp_stays s JOIN hosts h ON host(h.address) = host(s.address)\n                 WHERE s.mac = ANY (o.macs) AND s.until IS NULL) f\n             WHERE NOT EXISTS (SELECT 1 FROM agents a WHERE a.host_id = f.host_id AND a.machine_uuid <> o.uuid)),\n         best AS (\n             SELECT f.id, min(f.host_id) AS host_id FROM found f\n             WHERE f.how = (SELECT min(g.how) FROM found g WHERE g.id = f.id)\n             GROUP BY f.id HAVING count(DISTINCT f.host_id) = 1),\n         sure AS (\n             SELECT min(b.id) AS id, b.host_id FROM best b JOIN open o ON o.id = b.id\n             WHERE b.host_id <> ALL (o.not_same)\n               AND NOT EXISTS (SELECT 1 FROM virt_machines m WHERE m.host_id = b.host_id AND m.gone_at IS NULL)\n             GROUP BY b.host_id HAVING count(*) = 1),\n         -- One that was deleted makes room.\n         freed AS (\n             DELETE FROM virt_machines m USING sure s WHERE m.host_id = s.host_id AND m.gone_at IS NOT NULL RETURNING m.id)\n         UPDATE virt_machines m SET host_id = s.host_id, same_id = NULL, same_by = NULL, ignored_at = NULL\n         FROM sure s WHERE m.id = s.id AND (SELECT count(*) FROM freed) >= 0\n           AND NOT EXISTS (SELECT 1 FROM virt_machines o WHERE o.host_id = s.host_id)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "29aac70bd8e913e296f36f2846f57c49feb5417384daf4e84f8689a10cd7f88b"
+}

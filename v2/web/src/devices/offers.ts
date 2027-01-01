@@ -7,8 +7,8 @@ import type { DeviceValue } from './ports'
 /** Something of a device that can be watched, and what became of it. */
 export interface DeviceOffer {
   /** Of a check of it: read over SNMP, reported by the host's agent, or said
-   * by a media server. */
-  kind: 'snmp' | 'agent' | 'media'
+   * by a media server or a hypervisor. */
+  kind: 'snmp' | 'agent' | 'media' | 'virt'
   metric: string
   instance: string
   name: string
@@ -69,6 +69,7 @@ const GROUPS: Array<{ title: string; is: RegExp }> = [
   { title: 'Files and folders', is: /^file_/ },
   { title: 'Scheduled jobs', is: /^job_/ },
   { title: 'Media server', is: /^media_/ },
+  { title: 'Hypervisor', is: /^virt_/ },
   { title: 'Programs', is: /^program_/ },
   { title: 'Log files', is: /^log_/ },
   { title: 'Updates', is: /^(updates_|restart_needed)/ },

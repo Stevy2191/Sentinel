@@ -71,6 +71,7 @@ pub mod triggers;
 pub mod updates;
 pub mod user_groups;
 pub mod versions;
+pub mod virt;
 pub mod web;
 pub mod webhooks;
 

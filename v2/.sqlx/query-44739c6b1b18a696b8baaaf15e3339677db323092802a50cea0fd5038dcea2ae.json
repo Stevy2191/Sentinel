@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT host_id AS \"host_id!\", 0 AS \"what!\" FROM virt_clusters\n           UNION ALL SELECT host_id, 1 FROM virt_nodes WHERE host_id IS NOT NULL\n           UNION ALL SELECT host_id, CASE WHEN container THEN 3 ELSE 2 END FROM virt_machines WHERE host_id IS NOT NULL\n           ORDER BY 2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "host_id!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "what!",
+        "type_info": "Int4",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "44739c6b1b18a696b8baaaf15e3339677db323092802a50cea0fd5038dcea2ae"
+}

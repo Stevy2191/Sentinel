@@ -2,7 +2,7 @@
 // shows them. Keep in step with crates/sentinel-server/src/probes.rs and
 // push.rs, which decide what is valid; defaults here are only shown.
 
-export type Kind = 'icmp' | 'tcp' | 'http' | 'tls' | 'dns' | 'domain' | 'push' | 'snmp' | 'date' | 'group' | 'moved' | 'latency' | 'vendor' | 'config' | 'agent' | 'media' | 'self'
+export type Kind = 'icmp' | 'tcp' | 'http' | 'tls' | 'dns' | 'domain' | 'push' | 'snmp' | 'date' | 'group' | 'moved' | 'latency' | 'vendor' | 'config' | 'agent' | 'media' | 'virt' | 'self'
 
 export interface FieldDef {
   key: string
@@ -261,6 +261,19 @@ const MEDIA_ANSWERS: KindDef = {
   secrets: [{ key: 'token', label: 'API key', when: { key: 'url' } }],
 }
 
+/** What a hypervisor says. The first one has its address and token. */
+const VIRT: KindDef = { kind: 'virt', name: 'Hypervisor', about: 'The hypervisor says this.', article: 'virtualization', fields: [] }
+const VIRT_ANSWERS: KindDef = {
+  ...VIRT,
+  about: 'Does the hypervisor answer, and does the token still work?',
+  fields: [
+    { key: 'url', label: 'Address', type: 'text', required: true, example: 'https://pve-01.example.org:8006' },
+    { key: 'token_id', label: 'Token ID', type: 'text', required: true, example: 'sentinel@pve!monitoring' },
+    { key: 'fingerprint', label: 'Fingerprint of its certificate', type: 'text', about: 'SHA-256, as Proxmox shows it. Empty when somebody vouches for the certificate. After a change, enter the secret again.' },
+  ],
+  secrets: [{ key: 'token', label: 'Secret', when: { key: 'url' } }],
+}
+
 interface Kinded {
   kind: string
   params: Record<string, unknown>
@@ -285,7 +298,7 @@ export const usualOf = (s: Kinded) => (s.kind === 'snmp' && typeof s.params.usua
 /** Whether it has numbers to draw. */
 export const isMeasured = (s: Kinded) => !['self', 'group', 'moved', 'config', 'vendor'].includes(s.kind) && !reports(s) && !isJob(s) && usualOf(s) === null
 
-export const kindDef = (kind: string, params: Record<string, unknown> = {}) => (isValue(kind, params) ? SNMP_VALUE : kind === 'self' ? SELF : kind === 'snmp' ? SNMP : kind === 'date' ? DATE : kind === 'group' ? GROUP : kind === 'moved' ? MOVED : kind === 'config' ? CONFIG : kind === 'agent' ? (reports({ kind, params }) ? REPORTS : isFile({ kind, params }) ? FILE : isJob({ kind, params }) ? JOB : isProgram({ kind, params }) ? PROGRAM : isLog({ kind, params }) ? LOG : AGENT) : kind === 'media' ? (params.part === 'answers' ? MEDIA_ANSWERS : MEDIA) : KINDS.find((k) => k.kind === kind))
+export const kindDef = (kind: string, params: Record<string, unknown> = {}) => (isValue(kind, params) ? SNMP_VALUE : kind === 'self' ? SELF : kind === 'snmp' ? SNMP : kind === 'date' ? DATE : kind === 'group' ? GROUP : kind === 'moved' ? MOVED : kind === 'config' ? CONFIG : kind === 'agent' ? (reports({ kind, params }) ? REPORTS : isFile({ kind, params }) ? FILE : isJob({ kind, params }) ? JOB : isProgram({ kind, params }) ? PROGRAM : isLog({ kind, params }) ? LOG : AGENT) : kind === 'media' ? (params.part === 'answers' ? MEDIA_ANSWERS : MEDIA) : kind === 'virt' ? (params.part === 'answers' ? VIRT_ANSWERS : VIRT) : KINDS.find((k) => k.kind === kind))
 
 /** Typed values; switches are "true" or "false". Empty takes the default. */
 export type ParamDraft = Record<string, string>

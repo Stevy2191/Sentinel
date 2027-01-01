@@ -129,11 +129,11 @@ fn mistakes_are_named() {
         (with("facts: { model: [{ value: 1.3.6 }] }"), "single value"),
         (
             with("checks: { a: { name: A } }"),
-            "one of built_in, snmp, agent and media",
+            "one of built_in, snmp, agent, media and virt",
         ),
         (
             with("match: [{ agent: linux, description: x }]"),
-            "agent for a server, or media for a media server",
+            "agent for a server, media for a media server",
         ),
         (
             with("checks: { a: { name: A, metric: made_up, agent: true } }"),

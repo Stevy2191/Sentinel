@@ -328,11 +328,11 @@ and **S** is Should, as in the feature list.
 
 | ID | Task | Needs | | Status |
 | --- | --- | --- | --- | --- |
-| G1 | `sentinel-virt`: a cluster as a collector, credentials limited to folders **(T)**, certificates (also self-made ones, pinned on first use after a person confirms), limits, recorded answers for tests | phase 3 B1, B3 | M | todo |
-| G2 | Proxmox: quorum, nodes, virtual machines and containers, storage, ZFS and Ceph, backup results, high availability, waiting updates; a token with the PVEAuditor role. Reading waiting updates may need more than that role on older versions; then it is left out and the page says so | G1 | M | todo |
+| G1 | `sentinel-virt`: a cluster as a collector, credentials limited to folders **(T)**, certificates (also self-made ones, pinned on first use after a person confirms), limits, recorded answers for tests | phase 3 B1, B3 | M | done |
+| G2 | Proxmox: quorum, nodes, virtual machines and containers, storage, ZFS and Ceph, backup results, high availability, waiting updates; a token with the PVEAuditor role. Reading waiting updates may need more than that role on older versions; then it is left out and the page says so | G1 | M | done; not yet tried on a real Proxmox |
 | G3 | Nutanix: clusters, nodes, machines, storage containers, controller machines, "can it lose a node", replication, its own alerts | G1 | M | todo |
-| G4 | One machine, one host: matching, node and cluster on the host page, moves in its history, the node or cluster as parent (never replacing one set by hand), "what goes down with this node" | G2 or G3, B1 | M | todo |
-| G5 | Add machines from the hypervisor **(T)**: list with suggested checks, add many at once; new ones as "found, add it?" or by themselves into a folder; one that was shut down on purpose or deleted is flagged and is not an outage | G4 | M | todo |
+| G4 | One machine, one host: matching, node and cluster on the host page, moves in its history, the node or cluster as parent (never replacing one set by hand), "what goes down with this node" | G2 or G3, B1 | M | done |
+| G5 | Add machines from the hypervisor **(T)**: list with suggested checks, add many at once; new ones as "found, add it?" or by themselves into a folder; one that was shut down on purpose or deleted is flagged and is not an outage | G4 | M | started: the list, adding many and machines shut down on purpose are done; adding new ones by themselves into a folder is todo |
 | G6 | VMware and Hyper-V on the same interface, one PR each | G4 | S | todo |
 | G7 | Hardware health over Redfish (iDRAC, iLO and others): fans, power, temperature, RAID, also with the system off; tied to the server's host | phase 3 E1 | M | todo |
 | G8 | Storage boxes: Synology first, then NetApp; health, space, delay | G1, phase 3 C1 | S | todo |
@@ -372,7 +372,7 @@ vulnerabilities" below.
 | I3 | Host page for a server: tiles, disks with forecast, services, containers, updates, inventory, live view; only what this host has | Host detail; drawn and approved 2026-12-27 | D2, D3 | Started: tiles, disks with forecast, the agent, services, containers; updates with F, inventory with D4, live view later |
 | I4 | Problem page for a server, with the looking and changing actions | Problem detail: disk full | E6 | todo |
 | I5 | Updates, with the next patch nights and their tickets | To be drawn | F4, F5 | todo |
-| I6 | Virtualization: clusters, nodes, machines; adding a cluster and picking machines | To be drawn | G5 | todo |
+| I6 | Virtualization: clusters, nodes, machines; adding a cluster and picking machines | To be drawn | G5 | done |
 | I7 | Reports: the page with its Incidents part, the incident report editor, the viewer. The other report kinds appear in phase 8, not as empty cards | Reports, Incident report, Report viewer | H1 to H4 | done |
 | I8 | Missing checks, a tab of Hosts, and the end of a shared link as a visitor sees it | [missing-checks.png](../mockups/phase-5/missing-checks.png); link to be approved | H5, H6 | todo |
 | I9 | Security: servers with exploited vulnerabilities first, then by severity; by vulnerability ("which servers have this one?") and by server; which update fixes it; a Security part on the host page | To be drawn | K5 | todo |

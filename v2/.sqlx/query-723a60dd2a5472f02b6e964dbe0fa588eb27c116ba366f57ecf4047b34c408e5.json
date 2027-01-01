@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE virt_nodes n SET same_id = s.host_id\n         FROM virt_nodes o LEFT JOIN unnest($2::BIGINT[], $3::BIGINT[]) AS s (id, host_id) ON s.id = o.id\n         WHERE n.id = o.id AND o.cluster_id = $1 AND o.same_id IS DISTINCT FROM s.host_id",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8Array",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "723a60dd2a5472f02b6e964dbe0fa588eb27c116ba366f57ecf4047b34c408e5"
+}

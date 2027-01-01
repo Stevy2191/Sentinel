@@ -1,0 +1,59 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.app, m.gone_at IS NOT NULL AS \"gone!\", m.off_why AS why, m.off_by AS by\n           FROM virt_machines m JOIN virt_clusters c ON c.host_id = m.cluster_id\n           WHERE m.host_id = $1\n             AND (m.gone_at IS NOT NULL OR (m.status = 'stopped' AND m.off_why IN ('person', 'backup', 'before')))",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "app",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "virt_clusters",
+            "name": "app"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "gone!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "why",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "virt_machines",
+            "name": "off_why"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "by",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "virt_machines",
+            "name": "off_by"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      true,
+      true
+    ]
+  },
+  "hash": "804e7dbad7024d39b816820f6855a547a40254de8caaa3a390cec7b5bd0de1d8"
+}

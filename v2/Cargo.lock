@@ -5511,6 +5511,7 @@ dependencies = [
  "sentinel-state",
  "sentinel-store",
  "sentinel-tickets",
+ "sentinel-virt",
  "serde",
  "serde_json",
  "sha1",
@@ -5613,6 +5614,26 @@ dependencies = [
  "serde_json",
  "tokio",
  "url",
+]
+
+[[package]]
+name = "sentinel-virt"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "rcgen",
+ "reqwest",
+ "rustls",
+ "rustls-native-certs",
+ "sentinel-probes",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-rustls",
+ "x509-parser",
+ "zeroize",
 ]
 
 [[package]]

@@ -1,0 +1,8 @@
+{
+ "data": {
+  "hostname": "dns01",
+  "arch": "amd64",
+  "memory": 512,
+  "net0": "name=eth0,bridge=vmbr0,hwaddr=BC:24:11:00:02:01,ip=10.20.1.53/24,gw=10.20.1.1,type=veth"
+ }
+}

@@ -109,7 +109,7 @@ pub struct GoneCheck {
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct OfferKey {
-    /// `snmp` when left out, `agent` or `media`.
+    /// `snmp` when left out, `agent`, `media` or `virt`.
     #[serde(default = "over_snmp")]
     pub kind: String,
     /// Metric.
@@ -269,7 +269,7 @@ async fn leave(
         of.map(|k| (k.metric.clone(), k.instance.clone())).collect()
     };
     let mut ignored = Vec::new();
-    for kind in [saved::SNMP, saved::AGENT, saved::MEDIA] {
+    for kind in [saved::SNMP, saved::AGENT, saved::MEDIA, saved::VIRT] {
         let names = saved::ignore(tx, host, kind, &keys(kind), &actor.name, reason).await;
         ignored.extend(names.map_err(ApiError::internal)?);
     }
@@ -415,6 +415,7 @@ pub async fn decide(
             _ if !there.iter().any(|s| s.kind != o.kind && taken(s)) => "",
             saved::AGENT => " (agent)",
             saved::MEDIA => " (media server)",
+            saved::VIRT => " (hypervisor)",
             _ => " (SNMP)",
         };
         let short: String = o.name.chars().take(128 - more.len()).collect();

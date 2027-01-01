@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM virt_machines m\n         USING jsonb_to_recordset($2) AS n (vmid BIGINT, name TEXT, container BOOLEAN, uuid UUID)\n         WHERE m.cluster_id = $1 AND m.vmid = n.vmid\n           AND (m.uuid <> n.uuid OR m.container <> n.container OR (m.gone_at IS NOT NULL AND m.name <> n.name))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b9e3d9fdda1f7470c74b5e1f012e8345a773e4c4f66f940648b55762d30bef6c"
+}

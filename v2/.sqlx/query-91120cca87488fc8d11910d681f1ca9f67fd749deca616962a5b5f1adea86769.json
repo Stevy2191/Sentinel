@@ -1,0 +1,150 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT h.id AS host_id, c.name AS \"name?\", h.name AS host, h.folder_id, coalesce(c.single, false) AS \"single!\",\n                  c.version AS \"version?\", c.quorum AS \"quorum?\", c.ceph AS \"ceph?\",\n                  extract(epoch FROM c.read_at)::BIGINT AS \"read_at?\", s.id AS service_id, s.params,\n                  CASE WHEN h.state <> 'enabled' THEN h.state WHEN s.state <> 'enabled' THEN s.state\n                       ELSE lower(coalesce(cs.state, 'PENDING')) END AS \"state!\",\n                  coalesce(cs.output, '') AS \"output!\"\n           FROM services s JOIN hosts h ON h.id = s.host_id LEFT JOIN virt_clusters c ON c.host_id = h.id\n           LEFT JOIN check_status cs ON cs.host_id = s.host_id AND cs.service = s.name\n           WHERE s.kind = 'virt' AND s.params ->> 'part' = 'answers'\n           ORDER BY lower(coalesce(c.name, h.name)), h.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "host_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "hosts",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "virt_clusters",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "host",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "hosts",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "folder_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "hosts",
+            "name": "folder_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "single!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "version?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "virt_clusters",
+            "name": "version"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "quorum?",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "virt_clusters",
+            "name": "quorum"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "ceph?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "virt_clusters",
+            "name": "ceph"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "read_at?",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 9,
+        "name": "service_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "services",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "params",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "services",
+            "name": "params"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "state!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 12,
+        "name": "output!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      null,
+      true,
+      true,
+      true,
+      null,
+      false,
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "91120cca87488fc8d11910d681f1ca9f67fd749deca616962a5b5f1adea86769"
+}

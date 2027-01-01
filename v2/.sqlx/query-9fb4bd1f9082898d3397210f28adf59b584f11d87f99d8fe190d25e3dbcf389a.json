@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM virt_moves WHERE at < now() - INTERVAL '1 year'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "9fb4bd1f9082898d3397210f28adf59b584f11d87f99d8fe190d25e3dbcf389a"
+}

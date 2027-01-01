@@ -152,6 +152,9 @@ pub struct Match {
     /// Not a device: the media server of this name, such as `silo`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub media: Option<String>,
+    /// Not a device: the hypervisor of this name, such as `proxmox`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub virt: Option<String>,
 }
 
 /// The systems that an agent runs on.
@@ -296,6 +299,9 @@ pub struct Check {
     /// ... said by a media server, under the name of the metric.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub media: bool,
+    /// ... said by a hypervisor, under the name of the metric.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub virt: bool,
     /// From when on it is a problem.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thresholds: Option<Limits>,
@@ -632,10 +638,10 @@ impl Profile {
         }
         for (n, m) in self.matches.iter().enumerate() {
             let device = m.object_id.is_some() || m.description.is_some() || m.answers.is_some();
-            let ways = [device, m.agent.is_some(), m.media.is_some()];
+            let ways = [device, m.agent.is_some(), m.media.is_some(), m.virt.is_some()];
             if ways.into_iter().filter(|w| *w).count() != 1 {
                 return err(format!(
-                    "match {}: give object_id, description or answers for a device, agent for a server, or media for a media server",
+                    "match {}: give object_id, description or answers for a device, agent for a server, media for a media server, or virt for a hypervisor",
                     n + 1
                 ));
             }
@@ -730,17 +736,27 @@ impl Check {
         }
         if self.agent {
             if self.built_in.is_some() || self.snmp.is_some() {
-                return Err("give one of built_in, snmp, agent and media".to_owned());
+                return Err("give one of built_in, snmp, agent, media and virt".to_owned());
             }
             return self.check_agent();
         }
         if self.media {
             if self.built_in.is_some() || self.snmp.is_some() {
-                return Err("give one of built_in, snmp, agent and media".to_owned());
+                return Err("give one of built_in, snmp, agent, media and virt".to_owned());
             }
             // The machine it runs on has a CPU and disks too.
             if !self.metric.starts_with("media_") || !is_id(&self.metric, '_', 60) {
                 return Err("metric: those of a media server begin with media_".to_owned());
+            }
+            return Ok(());
+        }
+        if self.virt {
+            if self.built_in.is_some() || self.snmp.is_some() {
+                return Err("give one of built_in, snmp, agent, media and virt".to_owned());
+            }
+            // A node has a CPU and disks of its own, and so has a machine.
+            if !self.metric.starts_with("virt_") || !is_id(&self.metric, '_', 60) {
+                return Err("metric: those of a hypervisor begin with virt_".to_owned());
             }
             return Ok(());
         }
@@ -758,7 +774,7 @@ impl Check {
             }
             (Some(_), None) => return Ok(()),
             (None, Some(r)) => r,
-            _ => return Err("give one of built_in, snmp, agent and media".to_owned()),
+            _ => return Err("give one of built_in, snmp, agent, media and virt".to_owned()),
         };
         if !is_id(&self.metric, '_', 60) {
             return Err("metric: use lower-case letters, digits and _".to_owned());

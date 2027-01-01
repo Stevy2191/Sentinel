@@ -71,6 +71,16 @@ pub struct HostFields<'a> {
     pub links: &'a Value,
 }
 
+/// Whether a host has this name, in any case.
+pub async fn name_taken(conn: &mut PgConnection, name: &str) -> Result<bool, StoreError> {
+    Ok(sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM hosts WHERE lower(name) = lower($1)) AS "taken!""#,
+        name
+    )
+    .fetch_one(&mut *conn)
+    .await?)
+}
+
 /// Every host, by name.
 pub async fn list(conn: &mut PgConnection) -> Result<Vec<Host>, StoreError> {
     let rows = sqlx::query_as!(

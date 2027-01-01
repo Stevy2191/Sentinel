@@ -1,0 +1,13 @@
+{
+ "data": [
+  {
+   "name": "rpool",
+   "health": "ONLINE",
+   "alloc": 322122547200,
+   "size": 1073741824000,
+   "free": 751619276800,
+   "frag": 5,
+   "dedup": 1
+  }
+ ]
+}

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM virt_storages s WHERE s.cluster_id = $1\n           AND NOT EXISTS (SELECT 1 FROM jsonb_to_recordset($2) AS n (name TEXT, node TEXT)\n                           WHERE n.name = s.name AND n.node = s.node)\n           AND NOT EXISTS (SELECT 1 FROM virt_nodes n WHERE n.cluster_id = $1 AND n.name = s.node AND NOT n.online)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ed9490076fd6c5170dd277d0e00e3a1706279c18a9f6b841ff690ec6a5ea48f2"
+}

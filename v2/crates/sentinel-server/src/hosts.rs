@@ -1189,6 +1189,10 @@ impl Hosts {
     ) -> Result<(), HostError> {
         in_scope(scope, hosts::get(&mut *tx, id, true).await?)?;
         let before = self.view(&mut *tx, id).await?;
+        // If it stands for a cluster, others have checks that it answers.
+        Services::remove_virt_checks(&mut *tx, id, actor, origin)
+            .await
+            .map_err(|e| HostError::Service(e.to_string()))?;
         hosts::delete(&mut *tx, id).await?;
         record(
             &mut *tx,

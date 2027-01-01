@@ -293,13 +293,17 @@ pub async fn kinds(conn: &mut PgConnection) -> Result<HostKinds, TagError> {
     let roles = by_built_in(conn, "role").await?;
     let agents: HashSet<i64> = agents::trusted(conn).await?.into_iter().map(|(_, h)| h).collect();
     let media: HashSet<i64> = services::media_hosts(conn).await?.into_iter().collect();
+    let virt = sentinel_store::virt::kinds(conn).await?;
     let mut out = HostKinds::default();
     for h in hosts::list(conn).await? {
         out.names.push(match roles.get(&h.id) {
             Some(role) => role_as_kind(role),
             None if h.check_mode == "self" || agents.contains(&h.id) => "Server".to_owned(),
             None if media.contains(&h.id) => "Media server".to_owned(),
-            None => crate::hosts::kind_name(&h.kind).to_owned(),
+            None => match virt.get(&h.id).filter(|_| h.kind == "device") {
+                Some(word) => (*word).to_owned(),
+                None => crate::hosts::kind_name(&h.kind).to_owned(),
+            },
         });
         out.hosts.push(h.id);
     }

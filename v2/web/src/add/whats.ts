@@ -35,6 +35,9 @@ export const SERVER = { id: 'server', title: 'Server', about: 'A Linux or Window
 /** Has a page of its own too: it says what it is and what can be watched. */
 export const MEDIA = { id: 'media', title: 'Media server', about: 'Silo: whether it runs well, streams, bandwidth, libraries and space. Read with a key, nothing is installed.' }
 
+/** The same: it brings its nodes and machines. */
+export const HYPERVISOR = { id: 'hypervisor', title: 'Hypervisor', about: 'Proxmox: its nodes, virtual machines, containers, storage and backups. Read with a read-only account, nothing is installed.' }
+
 /** In the order they are shown. */
 const FORMS: Array<Omit<What, 'title'>> = [
   {

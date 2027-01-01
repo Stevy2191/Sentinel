@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM virt_machines WHERE host_id = $1 AND gone_at IS NOT NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4b9f126fc1843f98d27dd5143446ed0359bf190bbb1d17cbc501972ad285d262"
+}

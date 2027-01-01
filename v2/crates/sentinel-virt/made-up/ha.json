@@ -1,0 +1,19 @@
+{
+ "data": [
+  {
+   "id": "quorum",
+   "type": "quorum",
+   "node": "pve-01",
+   "status": "OK",
+   "quorate": 1
+  },
+  {
+   "id": "service:vm:102",
+   "type": "service",
+   "sid": "vm:102",
+   "node": "pve-01",
+   "state": "started",
+   "status": "vm:102 (pve-01, started)"
+  }
+ ]
+}

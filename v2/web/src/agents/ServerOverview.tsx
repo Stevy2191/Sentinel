@@ -12,6 +12,7 @@ import { bits, formatValue } from '../status/graph'
 import type { ServiceStatus } from '../status/types'
 import { bytes } from '../system/health'
 import { Card } from '../ui'
+import { RunsOnCard } from '../virt/RunsOnCard'
 import { checkOf, flowsOf, valueOf, type Server } from './server'
 
 interface ServerOverviewProps {
@@ -40,16 +41,19 @@ export function ServerOverview({ host, server, services, problems, onTab }: Serv
         <DayGraph title="CPU" metric="cpu_pct" spans={own('cpu_pct')} {...graph} />
         <DayGraph title="Memory" metric="memory_pct" spans={own('memory_pct')} {...graph} />
       </div>
-      <Card
-        title="Latest events"
-        actions={
-          <button type="button" className="text-brand hover:underline" onClick={() => onTab('history')}>
-            All history
-          </button>
-        }
-      >
-        <LatestEvents problems={problems} />
-      </Card>
+      <div className="grid items-start gap-4 lg:grid-flow-col lg:auto-cols-fr">
+        <Card
+          title="Latest events"
+          actions={
+            <button type="button" className="text-brand hover:underline" onClick={() => onTab('history')}>
+              All history
+            </button>
+          }
+        >
+          <LatestEvents problems={problems} />
+        </Card>
+        <RunsOnCard host={host} />
+      </div>
     </div>
   )
 }

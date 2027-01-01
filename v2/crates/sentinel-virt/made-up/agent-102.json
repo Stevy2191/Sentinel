@@ -1,0 +1,28 @@
+{
+ "data": {
+  "result": [
+   {
+    "name": "ens18",
+    "hardware-address": "bc:24:11:00:01:02",
+    "ip-addresses": [
+     {
+      "ip-address": "10.20.1.20",
+      "ip-address-type": "ipv4",
+      "prefix": 24
+     }
+    ]
+   },
+   {
+    "name": "docker0",
+    "hardware-address": "02:42:00:00:00:01",
+    "ip-addresses": [
+     {
+      "ip-address": "172.17.0.1",
+      "ip-address-type": "ipv4",
+      "prefix": 16
+     }
+    ]
+   }
+  ]
+ }
+}

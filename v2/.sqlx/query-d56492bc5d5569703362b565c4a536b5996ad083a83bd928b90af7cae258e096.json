@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM virt_machines WHERE cluster_id = $1 AND host_id IS NULL AND vmid = ANY ($2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d56492bc5d5569703362b565c4a536b5996ad083a83bd928b90af7cae258e096"
+}

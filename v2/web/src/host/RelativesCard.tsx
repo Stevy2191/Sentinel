@@ -18,7 +18,7 @@ interface Relative {
   id: number
   name: string
   state: HostState | null
-  source: 'person' | 'links' | 'traceroute'
+  source: 'person' | 'links' | 'traceroute' | 'hypervisor'
 }
 
 interface Relatives {

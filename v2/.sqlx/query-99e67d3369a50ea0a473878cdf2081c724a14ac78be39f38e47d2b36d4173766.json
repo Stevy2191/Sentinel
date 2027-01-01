@@ -1,0 +1,63 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH plain AS MATERIALIZED (\n               SELECT h.id, lower(h.name) AS name,\n                      trim('-' FROM regexp_replace(lower(split_part(h.name, '.', 1)), '[^[:alnum:]]+', '-', 'g')) AS short,\n                      split_part(h.dns_name, '.', 1) AS dns,\n                      (SELECT array_agg(host(a)) FROM unnest(h.addresses || h.address) a) AS places\n               FROM hosts h WHERE h.check_mode <> 'self' AND h.id <> $1),\n           open AS MATERIALIZED (\n               SELECT false AS node, id, name, addresses, not_same, uuid FROM virt_machines\n               WHERE cluster_id = $1 AND host_id IS NULL AND gone_at IS NULL\n               UNION ALL\n               SELECT true, id, name, CASE WHEN address IS NULL THEN '{}' ELSE ARRAY[address] END, not_same, NULL\n               FROM virt_nodes WHERE cluster_id = $1 AND host_id IS NULL),\n           said AS MATERIALIZED (\n               SELECT o.*, lower(o.name) AS whole,\n                      trim('-' FROM regexp_replace(lower(split_part(o.name, '.', 1)), '[^[:alnum:]]+', '-', 'g')) AS short,\n                      (SELECT array_agg(host(a)) FROM unnest(o.addresses) a) AS places\n               FROM open o),\n           pairs AS (\n               SELECT o.node, o.id, p.id AS host_id, o.uuid, p.name = o.whole AS whole,\n                      (p.name = o.whole OR (o.short <> '' AND (p.short = o.short OR coalesce(p.dns = o.short, false)))) AS named,\n                      coalesce(p.places && o.places, false) AS placed\n               FROM said o JOIN plain p ON p.id <> ALL (o.not_same))\n           SELECT a.node AS \"node!\", a.id AS \"id!\", a.host_id AS \"host_id!\", a.named AS \"named!\", a.whole AS \"whole!\",\n                  a.placed AS \"placed!\"\n           FROM pairs a\n           WHERE (a.named OR a.placed)\n             -- Another machine is this host, or its agent is on another one.\n             AND NOT EXISTS (SELECT 1 FROM virt_machines m WHERE NOT a.node AND m.host_id = a.host_id)\n             AND NOT EXISTS (SELECT 1 FROM virt_nodes n WHERE n.host_id = a.host_id)\n             AND NOT EXISTS (SELECT 1 FROM agents g WHERE g.host_id = a.host_id AND g.machine_uuid <> a.uuid)\n           ORDER BY a.node, a.id, a.host_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "node!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "id!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "host_id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "hosts",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "named!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "whole!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "placed!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      false,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "99e67d3369a50ea0a473878cdf2081c724a14ac78be39f38e47d2b36d4173766"
+}

@@ -1,0 +1,7 @@
+{
+ "data": {
+  "name": "lab-old",
+  "smbios1": "uuid=7f8f8b0e-0d8d-4f1e-9a5c-2d6a5a1b0c04",
+  "net0": "virtio=BC:24:11:00:01:04,bridge=vmbr0"
+ }
+}

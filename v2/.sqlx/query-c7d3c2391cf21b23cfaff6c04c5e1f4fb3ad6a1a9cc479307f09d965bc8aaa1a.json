@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE virt_nodes n SET host_id = s.host_id, same_id = NULL\n         FROM unnest($1::BIGINT[], $2::BIGINT[]) AS s (id, host_id) WHERE n.id = s.id",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c7d3c2391cf21b23cfaff6c04c5e1f4fb3ad6a1a9cc479307f09d965bc8aaa1a"
+}

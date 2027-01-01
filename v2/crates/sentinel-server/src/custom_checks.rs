@@ -666,6 +666,7 @@ mod tests {
         let fits = Match {
             agent: None,
             media: None,
+            virt: None,
             object_id: Some("1.3.6.1.4.1.32473.9".parse().expect("an OID")),
             description: Some("Power: 3000".to_owned()),
             answers: None,

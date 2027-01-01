@@ -20,6 +20,7 @@
     ["log-files", "how-to"],
     ["own-scripts", "how-to"],
     ["docker", "how-to"],
+    ["virtualization", "how-to"],
     ["media-servers", "how-to"],
     ["agents", "how-to"],
     ["discovery", "how-to"],

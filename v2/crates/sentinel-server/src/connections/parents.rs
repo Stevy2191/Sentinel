@@ -10,7 +10,7 @@ use sentinel_probes::trace::{TraceOptions, TraceReport, trace};
 use sentinel_store::audit::{self, Actor, Change, ChangeAction, Origin};
 use sentinel_store::found_parents::{self as store, Pair};
 use sentinel_store::links_between::{self, Basis, Link};
-use sentinel_store::{Store, StoreError, host_parents, hosts};
+use sentinel_store::{Store, StoreError, host_parents, hosts, virt};
 use serde_json::json;
 use sqlx::PgConnection;
 
@@ -227,8 +227,10 @@ pub fn plan(above: &BTreeMap<i64, Above>, links: &[Link], now: &Now) -> Plan {
         declined.entry(p.host_id).or_default().insert(p.parent_id);
     }
     let own = |h: i64| {
-        kept.get(&h)
-            .is_some_and(|k| k.iter().any(|p| p.source == "person"))
+        kept.get(&h).is_some_and(|k| {
+            k.iter()
+                .any(|p| matches!(p.source.as_str(), "person" | HYPERVISOR))
+        })
     };
 
     // What was found and is not so any more. Without any way to the host that
@@ -380,6 +382,55 @@ pub async fn work_out(s: &Store, own: Option<IpAddr>, at: i64) -> Result<(), Sto
         // One that a person set can lead the other way.
         if !host_parents::is_behind(&mut tx, p.parent_id, p.host_id).await? {
             store::add(&mut tx, p).await?;
+        }
+    }
+    record(&mut tx, before, &Actor::system("parents"), &Origin::default()).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// The source of a parent that is the node that a machine runs on.
+const HYPERVISOR: &str = "hypervisor";
+
+/// Makes the node that a machine runs on its parent, and the next one when it
+/// moved: no cable says where it is. Nothing where a person set the parents.
+pub async fn by_hypervisor(s: &Store) -> Result<(), StoreError> {
+    let mut conn = s.pool().acquire().await?;
+    if virt::misplaced(&mut conn).await?.is_empty() {
+        return Ok(());
+    }
+    drop(conn);
+    let mut tx = s.pool().begin().await?;
+    host_parents::lock(&mut tx).await?;
+    let mut before = Vec::new();
+    for p in virt::misplaced(&mut tx).await? {
+        // What its parents are behind it cannot be its parent.
+        let node = match p.node_id {
+            Some(n) if host_parents::is_behind(&mut tx, n, p.host_id).await? => None,
+            node => node,
+        };
+        let have = host_parents::parents(&mut tx, p.host_id).await?;
+        if node.is_none() && !have.iter().any(|h| h.source == HYPERVISOR) {
+            continue;
+        }
+        before.push((p.host_id, names(&mut tx, p.host_id).await?));
+        for h in have.iter().filter(|h| node.is_some() || h.source == HYPERVISOR) {
+            host_parents::remove(&mut tx, p.host_id, h.id).await?;
+        }
+        if let Some(parent_id) = node {
+            let pair = Pair {
+                host_id: p.host_id,
+                parent_id,
+                source: HYPERVISOR.to_owned(),
+            };
+            store::add(&mut tx, &pair).await?;
+            for w in store::proposed(&mut tx)
+                .await?
+                .iter()
+                .filter(|w| w.host_id == p.host_id)
+            {
+                store::unpropose(&mut tx, w.host_id, w.parent_id).await?;
+            }
         }
     }
     record(&mut tx, before, &Actor::system("parents"), &Origin::default()).await?;

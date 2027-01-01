@@ -2146,6 +2146,7 @@ pub fn check_params(kind: ProbeKind, params: &Value) -> Result<(), ParamErrors> 
         ProbeKind::Domain => DomainParams::parse(params).map(|_| ()),
         ProbeKind::Snmp => crate::devices::check_params(params),
         ProbeKind::Media => crate::media::check_params(params),
+        ProbeKind::Virt => crate::virt::check_params(params),
         ProbeKind::Date => DateParams::parse(params).map(|_| ()),
         ProbeKind::Latency => LatencyParams::parse(params).map(|_| ()),
         ProbeKind::Vendor => crate::outside::check::VendorParams::parse(params).map(|_| ()),

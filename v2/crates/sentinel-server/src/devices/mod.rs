@@ -267,6 +267,11 @@ pub fn profile_levels(profile: Option<&str>, metric: &str) -> Option<(String, Li
     Some((profile.name.clone(), checks.find_map(|c| c.thresholds)?))
 }
 
+/// Whether this is the check of whether it answers at all.
+pub fn is_answers(params: &Value) -> bool {
+    part(params) == ANSWERS
+}
+
 fn part(params: &Value) -> &str {
     params.get("part").and_then(Value::as_str).unwrap_or_default()
 }

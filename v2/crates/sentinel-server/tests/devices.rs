@@ -131,6 +131,7 @@ impl Lab {
                 credentials: credentials.to_vec(),
                 checks: vec![check("Interface 0/1", "port"), check(ANSWERS_NAME, "answers")],
                 watch: Vec::new(),
+                others: std::collections::BTreeMap::new(),
             })),
         }
     }

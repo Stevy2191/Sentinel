@@ -862,6 +862,7 @@ mod tests {
         Check {
             agent: false,
             media: false,
+            virt: false,
             name: "Fan {label}".to_owned(),
             metric: "fan".to_owned(),
             unit: String::new(),

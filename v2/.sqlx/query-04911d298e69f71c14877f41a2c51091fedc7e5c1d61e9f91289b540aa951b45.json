@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE virt_machines SET ignored_at = CASE WHEN $2 THEN now() END\n         WHERE id = ANY ($1) AND host_id IS NULL AND (ignored_at IS NULL) = $2 RETURNING name",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "virt_machines",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "04911d298e69f71c14877f41a2c51091fedc7e5c1d61e9f91289b540aa951b45"
+}

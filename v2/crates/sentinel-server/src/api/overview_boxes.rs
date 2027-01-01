@@ -189,6 +189,7 @@ fn kind(s: &ServiceNow) -> &'static str {
         ("date", _) => "Dates",
         ("config", _) => "Config backups",
         ("media", _) => "Media",
+        ("virt", _) => "Virtualization",
         ("snmp", "port") => "Ports and traffic",
         ("snmp" | "agent", "health") => measured(&s.metric),
         ("snmp" | "agent", _) => "Device answers",

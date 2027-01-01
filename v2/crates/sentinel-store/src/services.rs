@@ -16,6 +16,9 @@ pub const ANSWERS_TAKEN: &str = "services_snmp_answers";
 /// The unique index that keeps media servers to one per host.
 pub const MEDIA_TAKEN: &str = "services_media_answers";
 
+/// The unique index that keeps hypervisors to one per host.
+pub const VIRT_TAKEN: &str = "services_virt_answers";
+
 /// A service row.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Service {
@@ -375,6 +378,12 @@ pub async fn quiet(conn: &mut PgConnection, before: i64) -> Result<Vec<Quiet>, S
              AND (s.kind IS DISTINCT FROM 'media' OR s.params ->> 'part' = 'answers'
                   OR EXISTS (SELECT 1 FROM services a WHERE a.host_id = cs.host_id AND a.kind = 'media'
                                     AND a.params ->> 'part' = 'answers' AND a.state = 'enabled'))
+             -- Nor what a cluster says whose own check is paused, or that is no more.
+             AND (s.kind IS DISTINCT FROM 'virt' OR s.params ->> 'part' = 'answers'
+                  OR EXISTS (SELECT 1 FROM services a JOIN hosts ah ON ah.id = a.host_id AND ah.state = 'enabled'
+                             WHERE a.kind = 'virt' AND a.params ->> 'part' = 'answers' AND a.state = 'enabled'
+                               AND (a.host_id = cs.host_id
+                                    OR a.host_id IN (SELECT m.cluster_id FROM virt_members m WHERE m.host_id = cs.host_id))))
              AND (s.kind = 'push' OR cs.last_check <= to_timestamp($1::BIGINT))
            ORDER BY cs.host_id, cs.service"#,
         before

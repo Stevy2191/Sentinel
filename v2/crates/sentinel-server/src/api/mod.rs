@@ -95,6 +95,7 @@ pub mod user_groups;
 pub mod users;
 pub mod versions;
 pub mod views;
+pub mod virt;
 pub mod webhooks;
 pub mod whereabouts;
 
@@ -405,6 +406,17 @@ pub struct AppState {
         media::of_host,
         media::watching,
         media::watched,
+        virt::list,
+        virt::test,
+        virt::add,
+        virt::machines,
+        virt::add_machines,
+        virt::ignore,
+        virt::restore,
+        virt::same_machine,
+        virt::same_node,
+        virt::add_node,
+        virt::of_host,
         devices::of_host,
         devices::inventory,
         offers::list,
@@ -903,6 +915,28 @@ pub struct AppState {
         media::StreamView,
         media::WatchHistory,
         media::WatchedView,
+        virt::HostRef,
+        virt::VirtNode,
+        virt::VirtStorage,
+        virt::VirtCluster,
+        virt::VirtBackup,
+        virt::VirtSame,
+        virt::VirtMachine,
+        virt::VirtMove,
+        virt::HostMachine,
+        virt::OnNode,
+        virt::HostNode,
+        virt::HostVirt,
+        virt::VirtTest,
+        virt::VirtCertificate,
+        virt::VirtFound,
+        virt::AddVirt,
+        virt::AddedVirt,
+        virt::AddMachines,
+        virt::AddMachinesReply,
+        virt::MachineIds,
+        virt::IsSame,
+        virt::AddNode,
         devices::DetectReply,
         devices::AroundInput,
         crate::connections::around::Around,
@@ -1337,6 +1371,7 @@ pub fn routes() -> Router<AppState> {
         .nest("/configs", configs::routes())
         .merge(devices::routes())
         .merge(media::routes())
+        .merge(virt::routes())
         .merge(circuits::routes())
         .merge(discovery::routes())
         .merge(auto_add::routes())

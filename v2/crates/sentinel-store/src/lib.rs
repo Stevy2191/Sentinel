@@ -103,6 +103,7 @@ pub mod user_credentials;
 pub mod user_groups;
 pub mod users;
 pub mod views;
+pub mod virt;
 pub mod webhooks;
 pub mod whereabouts;
 

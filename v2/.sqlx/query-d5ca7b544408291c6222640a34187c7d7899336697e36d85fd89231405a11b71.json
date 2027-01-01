@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO virt_moves (machine_id, at, from_node, to_node)\n         SELECT m.id, to_timestamp($3::BIGINT), m.node, n.node\n         FROM virt_machines m JOIN jsonb_to_recordset($2) AS n (vmid BIGINT, node TEXT) ON n.vmid = m.vmid\n         WHERE m.cluster_id = $1 AND m.node <> n.node AND m.gone_at IS NULL\n         ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Jsonb",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d5ca7b544408291c6222640a34187c7d7899336697e36d85fd89231405a11b71"
+}

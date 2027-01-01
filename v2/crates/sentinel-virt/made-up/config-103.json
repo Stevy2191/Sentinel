@@ -1,0 +1,9 @@
+{
+ "data": {
+  "name": "print",
+  "cores": 2,
+  "memory": 4096,
+  "smbios1": "uuid=7f8f8b0e-0d8d-4f1e-9a5c-2d6a5a1b0c03",
+  "net0": "e1000=BC:24:11:00:01:03,bridge=vmbr0"
+ }
+}
