@@ -929,3 +929,12 @@ pub async fn reachable(conn: &mut PgConnection) -> Result<Vec<(i64, String)>, St
         .map(|r| (r.id, r.name))
         .collect())
 }
+
+/// When the first host or problem came (Unix seconds).
+pub async fn since(conn: &mut PgConnection) -> Result<Option<i64>, StoreError> {
+    Ok(sqlx::query_scalar!(
+        "SELECT extract(epoch FROM least((SELECT min(created_at) FROM hosts), (SELECT min(opened_at) FROM problems)))::BIGINT"
+    )
+    .fetch_one(&mut *conn)
+    .await?)
+}

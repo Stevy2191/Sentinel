@@ -82,6 +82,8 @@ off at the time, the report is made when it is back.
   its time that lies there. In the list you see all of its time.
 - **Total outage time** adds up what was down. A full disk or a slow line is
   an incident, but no outage.
+- A month is compared with the one before only if Sentinel was there for all
+  of that one.
 - **Availability** is the share of the time that devices answered while
   Sentinel watched them, without planned downtime. One that could not be
   reached because of another counts as down. It is rounded down, so 100 %

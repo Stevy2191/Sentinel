@@ -97,7 +97,7 @@ function Editor({ start, saved }: { start: Setup; saved?: SavedReport }) {
         </div>
       </div>
       <FormError error={save.error ?? make.error ?? remove.error} shown={['period', 'minutes', 'time', 'zone', 'emails']} />
-      <div className="grid min-h-0 flex-1 gap-5 md:grid-cols-[minmax(0,1fr)_22rem]">
+      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] gap-5 md:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="min-h-0 rounded-lg bg-raised/50 p-3 sm:p-6 md:overflow-y-auto">
           {paper ? <PaperSheet paper={paper} logo={setup.look.logo ? logo : null} chosen={pane === 'parts' ? chosen : null} onChoose={(id) => (setPane('parts'), setChosen(id))} /> : preview.error ? <ErrorState error={preview.error} what="the preview" onRetry={() => void preview.refetch()} /> : <Loading />}
         </div>

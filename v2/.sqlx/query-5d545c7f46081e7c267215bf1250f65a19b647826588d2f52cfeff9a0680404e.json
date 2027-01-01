@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT left(md5(logo), 12) FROM report_defaults",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "left",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "5d545c7f46081e7c267215bf1250f65a19b647826588d2f52cfeff9a0680404e"
+}

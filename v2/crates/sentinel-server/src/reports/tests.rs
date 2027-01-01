@@ -189,6 +189,28 @@ fn a_report_writes_its_own_summary_until_somebody_does() {
 }
 
 #[test]
+fn months_before_sentinel_are_not_quiet_ones() {
+    let f = period::Facts {
+        since: at("2026-11-20T00:00"),
+        ..facts()
+    };
+    let d = december(
+        vec![part("a", "figures"), part("b", "summary"), part("c", "trend")],
+        &f,
+    );
+    let Block::Figures { items } = block(&d, "a") else {
+        panic!()
+    };
+    assert_eq!(items[0].note, "1 still open");
+    assert!(words(block(&d, "b")).starts_with("There were 3 incidents. "));
+    let Block::Columns { items } = block(&d, "c") else {
+        panic!()
+    };
+    let months: Vec<&str> = items.iter().map(|b| b.label.as_str()).collect();
+    assert_eq!(months, ["Nov", "Dec"]);
+}
+
+#[test]
 fn a_short_list_adds_up_to_the_same() {
     let mut f = facts();
     for (n, site) in ["A", "B", "C"].into_iter().enumerate() {

@@ -506,7 +506,8 @@ impl<'a> Paper<'a> {
 
     fn told(&self) -> Vec<Block> {
         // One row per person, kind and minute; `true`: it did not arrive.
-        let mut rows: BTreeMap<(i64, &str, String), BTreeSet<(String, bool)>> = BTreeMap::new();
+        type By = BTreeSet<(String, bool)>;
+        let mut rows: BTreeMap<(i64, &str, String), By> = BTreeMap::new();
         for t in self.facts.told.iter().filter(|t| t.kind != "repeat") {
             rows.entry((t.at / 60, t.kind.as_str(), message::line(&t.who, 80)))
                 .or_default()

@@ -40,6 +40,8 @@ pub struct Facts {
     pub planned: Vec<Planned>,
     /// Follow-ups, open ones first.
     pub follow_ups: Vec<FollowUp>,
+    /// Since when Sentinel knows anything (Unix seconds).
+    pub since: i64,
     /// Where it looks, in words: `all sites`.
     pub places: String,
 }
@@ -66,7 +68,8 @@ struct Paper<'a> {
     clock: &'a Clock,
     span: Span,
     facts: &'a Facts,
-    basis: &'a Basis,
+    /// Beside the period before, which Sentinel saw all of.
+    compare: bool,
     now: Vec<In<'a>>,
     before: Vec<In<'a>>,
 }
@@ -81,7 +84,7 @@ pub fn build(basis: &Basis, span: Span, clock: &Clock, facts: &Facts, frame: Fra
         clock,
         span,
         facts,
-        basis,
+        compare: basis.compare && clock.start(span.before(1).from) >= facts.since,
         now: within(span),
         before: within(span.before(1)),
     };
@@ -262,7 +265,7 @@ impl Paper<'_> {
 
     /// `November: 19`, when it is compared.
     fn compared(&self, value: Option<String>) -> Option<String> {
-        let value = value.filter(|_| self.basis.compare)?;
+        let value = value.filter(|_| self.compare)?;
         Some(format!("{}: {value}", self.span.before(1).as_before()))
     }
 
@@ -318,7 +321,7 @@ impl Paper<'_> {
                 counted(n, "incident")
             )
         };
-        if self.basis.compare {
+        if self.compare {
             let was = self.before.len();
             let than = |word: &str, by: usize| format!(", {} {word} than in the time before", thousands(by));
             out += &match n.cmp(&was) {
@@ -350,8 +353,10 @@ impl Paper<'_> {
         let most = i32::try_from(most.min(24)).unwrap_or(6);
         let items = (0..most)
             .rev()
-            .map(|n| {
-                let span = self.span.before(n);
+            .map(|n| self.span.before(n))
+            // Nothing is not the same as not there yet.
+            .filter(|s| *s == self.span || self.clock.start(s.until) > self.facts.since)
+            .map(|span| {
                 let count = within(self.facts, self.clock, &span).len();
                 Bar {
                     label: span.short(),
@@ -442,7 +447,7 @@ impl Paper<'_> {
                     column("Incidents", 0, true),
                     column("Outage time", 0, true),
                 ];
-                let compared = self.basis.compare;
+                let compared = self.compare;
                 if compared {
                     columns.push(column(&self.span.before(1).as_before(), 0, true));
                 }

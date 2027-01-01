@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE report_defaults SET look = coalesce($1, look), incident_parts = coalesce($2, incident_parts)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Jsonb",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3f96b6483c3e9589c8b683cfba6451acf5c52a1abf4afafc87d0501bd774f30f"
+}

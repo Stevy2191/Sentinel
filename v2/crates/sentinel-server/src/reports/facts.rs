@@ -153,6 +153,7 @@ pub async fn period(
             })
             .collect();
     }
+    f.since = store::since(conn).await?.unwrap_or(now);
     f.incidents = incidents;
     Ok(f)
 }

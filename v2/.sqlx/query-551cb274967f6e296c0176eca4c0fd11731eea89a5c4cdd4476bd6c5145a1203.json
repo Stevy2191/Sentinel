@@ -1,0 +1,109 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.id, s.content, s.folders, s.owner_id, extract(epoch FROM s.next_at)::BIGINT AS next_at,\n                  extract(epoch FROM s.last_at)::BIGINT AS last_at, s.last_error, r.id AS \"last_report?\",\n                  (SELECT m.answer FROM report_mails m WHERE m.report_id = r.id AND m.state <> 'sent'\n                     AND m.answer IS NOT NULL ORDER BY m.id DESC LIMIT 1) AS mail_error\n           FROM report_setups s\n           LEFT JOIN LATERAL (SELECT x.id FROM reports x WHERE x.setup_id = s.id ORDER BY x.id DESC LIMIT 1) r ON true\n           WHERE $1::BIGINT IS NULL OR s.id = $1 ORDER BY lower(s.name)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "report_setups",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "content",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "report_setups",
+            "name": "content"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "folders",
+        "type_info": "Int8Array",
+        "origin": {
+          "Table": {
+            "table": "report_setups",
+            "name": "folders"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "owner_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "report_setups",
+            "name": "owner_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "next_at",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "last_at",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "last_error",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "report_setups",
+            "name": "last_error"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "last_report?",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "reports",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "mail_error",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      null,
+      null,
+      true,
+      false,
+      null
+    ]
+  },
+  "hash": "551cb274967f6e296c0176eca4c0fd11731eea89a5c4cdd4476bd6c5145a1203"
+}

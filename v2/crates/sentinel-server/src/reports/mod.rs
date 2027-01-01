@@ -1086,4 +1086,5 @@ pub async fn file(
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests;

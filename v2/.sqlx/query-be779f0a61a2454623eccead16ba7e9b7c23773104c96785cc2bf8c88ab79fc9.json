@@ -1,0 +1,176 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, setup_id, kind, title, covers, folders, basis, words, paper IS NULL AS \"draft!\", version,\n                  extract(epoch FROM made_at)::BIGINT AS \"made_at!\", made_by,\n                  extract(epoch FROM final_at)::BIGINT AS final_at, extract(epoch FROM sent_at)::BIGINT AS sent_at,\n                  send_after\n           FROM reports WHERE $1::BIGINT IS NULL OR id = $1 ORDER BY made_at DESC, id DESC LIMIT 5000",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "reports",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "setup_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "reports",
+            "name": "setup_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "reports",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "title",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "reports",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "covers",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "reports",
+            "name": "covers"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "folders",
+        "type_info": "Int8Array",
+        "origin": {
+          "Table": {
+            "table": "reports",
+            "name": "folders"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "basis",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "reports",
+            "name": "basis"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "words",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "reports",
+            "name": "words"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "draft!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 9,
+        "name": "version",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "reports",
+            "name": "version"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "made_at!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 11,
+        "name": "made_by",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "reports",
+            "name": "made_by"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "final_at",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 13,
+        "name": "sent_at",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 14,
+        "name": "send_after",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "reports",
+            "name": "send_after"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      null,
+      false,
+      null,
+      true,
+      null,
+      null,
+      false
+    ]
+  },
+  "hash": "be779f0a61a2454623eccead16ba7e9b7c23773104c96785cc2bf8c88ab79fc9"
+}

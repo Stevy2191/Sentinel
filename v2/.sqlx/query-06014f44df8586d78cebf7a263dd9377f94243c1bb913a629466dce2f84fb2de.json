@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE report_mails SET state = $2, answer = left($3, 500), due_at = now() + make_interval(secs => $4)\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text",
+        "Float8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "06014f44df8586d78cebf7a263dd9377f94243c1bb913a629466dce2f84fb2de"
+}

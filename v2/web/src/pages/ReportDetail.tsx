@@ -114,7 +114,7 @@ function Sheet({ report: r }: { report: Report }) {
         </p>
       )}
       <FormError error={save.error ?? act.error ?? remove.error} />
-      <div className={draft ? 'grid min-h-0 flex-1 gap-5 md:grid-cols-[minmax(0,1fr)_22rem]' : 'grid min-h-0 flex-1'}>
+      <div className={draft ? 'grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] gap-5 md:grid-cols-[minmax(0,1fr)_22rem]' : 'grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)]'}>
         <div className="min-h-0 rounded-lg bg-raised/50 p-3 sm:p-6 md:overflow-y-auto">
           <PaperSheet
             paper={r.paper}

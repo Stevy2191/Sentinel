@@ -1,0 +1,122 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT f.id, f.report_id, r.title AS \"report?\", f.folders, f.text, f.owner,\n                  to_char(f.due, 'YYYY-MM-DD') AS due, f.ticket, extract(epoch FROM f.created_at)::BIGINT AS \"created_at!\",\n                  extract(epoch FROM f.done_at)::BIGINT AS done_at\n           FROM follow_ups f LEFT JOIN reports r ON r.id = f.report_id\n           WHERE ($1::BIGINT IS NULL OR f.report_id = $1) AND ($2::BIGINT IS NULL OR f.id = $2)\n           ORDER BY f.done_at IS NOT NULL, f.done_at DESC, f.due NULLS LAST, f.id LIMIT 5000",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "follow_ups",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "report_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "follow_ups",
+            "name": "report_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "report?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "reports",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "folders",
+        "type_info": "Int8Array",
+        "origin": {
+          "Table": {
+            "table": "follow_ups",
+            "name": "folders"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "text",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "follow_ups",
+            "name": "text"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "owner",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "follow_ups",
+            "name": "owner"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "due",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "ticket",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "follow_ups",
+            "name": "ticket"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "created_at!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 9,
+        "name": "done_at",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      true,
+      false,
+      false,
+      null,
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "80536b5232ec8f61d95afb6bcd06665e07bab6e40cfba18503a7c8638a8aa111"
+}

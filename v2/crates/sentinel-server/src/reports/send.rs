@@ -233,10 +233,10 @@ pub async fn deliver(
         let claimed = store::claim_mail(&mut conn, Some(mail)).await?;
         drop(conn);
         // Or the schedule took it, and sends it just now.
-        if let Some(m) = claimed {
-            if let Some(why) = send(db, settings, mailer, &m).await? {
-                failed = Some(format!("{}: {why}", m.address));
-            }
+        if let Some(m) = claimed
+            && let Some(why) = send(db, settings, mailer, &m).await?
+        {
+            failed = Some(format!("{}: {why}", m.address));
         }
     }
     match failed {
