@@ -173,6 +173,7 @@ test('a host and its problem lead to the map', async ({ page }) => {
 
   await page.goto('/problems')
   await page.getByRole('row').filter({ hasText: 'annex-dist-01' }).getByRole('link', { name: 'Host is down' }).click()
+  await page.getByRole('main').getByRole('button', { name: 'Tools', exact: true }).click()
   await page.getByRole('link', { name: 'Show on map' }).click()
   await expect(page.getByRole('region', { name: 'annex-dist-01' })).toContainText('Problem')
 

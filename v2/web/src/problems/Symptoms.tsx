@@ -27,7 +27,7 @@ export function Symptoms({ problem }: { problem: number }) {
           <ul className="divide-y divide-line/60 text-sm">
             {caused.data.hosts.map((h) => (
               <li key={`h${h.id}`} className="flex items-center gap-3 py-2">
-                <span className="w-32 shrink-0">
+                <span className="min-w-20 shrink-0">
                   <StateBadge of="host" state="unreachable" />
                 </span>
                 <Link to={`/hosts/${h.id}`} className="min-w-0 break-words text-brand hover:underline">
@@ -37,7 +37,7 @@ export function Symptoms({ problem }: { problem: number }) {
             ))}
             {caused.data.problems.map((p) => (
               <li key={p.id} className="flex items-center gap-3 py-2">
-                <span className="w-32 shrink-0">
+                <span className="min-w-20 shrink-0">
                   <SeverityBadge severity={p.severity} />
                 </span>
                 <Link to={`/problems/${p.id}`} className="min-w-0 break-words text-brand hover:underline">

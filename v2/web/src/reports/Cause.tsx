@@ -1,10 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useNavigate } from 'react-router'
 import { api } from '../api/client'
 import { can, useMe } from '../auth/session'
 import { FormError } from '../feedback/FormError'
 import type { Problem } from '../problems/problems'
-import { Button } from '../ui'
 import { CAUSES } from './api'
 
 /** What a problem came from, as people say. Reports count by it. */
@@ -30,22 +28,6 @@ export function Cause({ problem: p }: { problem: Problem }) {
         ))}
       </select>
       <FormError error={save.error} />
-    </>
-  )
-}
-
-/** Starts the report about one problem. */
-export function MakeReport({ problem }: { problem: number }) {
-  const go = useNavigate()
-  const may = can(useMe(), 'reports.manage')
-  const make = useMutation({ mutationFn: () => api<{ id: number }>('POST', '/reports', { problems: [problem] }), onSuccess: ({ id }) => void go(`/reports/${id}`) })
-  if (!may) return null
-  return (
-    <>
-      <Button busy={make.isPending} onClick={() => make.mutate()}>
-        Make a report
-      </Button>
-      <FormError error={make.error} />
     </>
   )
 }

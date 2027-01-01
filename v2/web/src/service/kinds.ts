@@ -219,6 +219,7 @@ export const SNMP_VALUE: KindDef = {
       { value: 'matches', label: 'match this regular expression' },
       { value: 'matches_not', label: 'not match it' },
     ] },
+    { key: 'means', label: 'What it means when it is not', type: 'text', example: 'The line is down', about: 'The problem gets this as its title. More sentences go below it.', when: { key: 'expect' } },
     { key: 'any_case', label: 'Capitals make no difference', type: 'switch', standard: false, when: { key: 'expect' } },
     { key: 'scale', label: 'Multiply by', type: 'number', standard: 1, example: '0.1', about: '0.1 turns 235 into 23.5.', advanced: true },
     { key: 'per_second', label: 'It is a counter: show how much it goes up per second', type: 'switch', standard: false, advanced: true },

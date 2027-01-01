@@ -24,7 +24,7 @@ test('the keyboard moves through the list, acts on a row and opens it', async ({
   await expect(page.getByText('1 selected')).toBeHidden()
   await page.keyboard.press('Enter')
   await expect(page).toHaveURL(/\/problems\/\d+$/)
-  await expect(page.getByRole('button', { name: 'Plan downtime' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'More' })).toBeVisible()
   await page.keyboard.press('d')
   await expect(page.getByRole('dialog', { name: 'Schedule downtime' })).toBeVisible()
   await page.keyboard.press('Escape')

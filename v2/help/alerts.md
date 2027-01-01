@@ -60,6 +60,7 @@ Integrations**, under a channel: for every channel or for that one. Macros such 
 | Macro | Stands for |
 | --- | --- |
 | `{EVENT.NAME}` | The problem, such as "core-sw-01 is down" |
+| `{EVENT.OVER}` | That it is over, such as "core-sw-01 is back up" |
 | `{EVENT.SEVERITY}`, `{EVENT.STARTED}`, `{EVENT.DURATION}` | Its severity, when it began, how long it has lasted |
 | `{HOST.NAME}`, `{HOST.IP}`, `{HOST.PLACE}`, `{SERVICE.NAME}` | Where it is |
 | `{ITEM.VALUE}` | What the check says |

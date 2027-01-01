@@ -6,8 +6,8 @@ import { useHostTools } from './host-tools'
 import { OpenSite } from './OpenSite'
 import { ToolResult } from './ToolResult'
 
-/** Run something against the host now, from a problem or the network map
- * (`onMap`). Its own page has the same in `HostToolsMenu`. */
+/** Run something against the host now, from the network map (`onMap`).
+ * Its own page and that of a problem have the same in `HostToolsMenu`. */
 export function QuickActions({ host, services, onMap }: { host: Host; services: ServiceStatus[] | undefined; onMap?: boolean }) {
   const tools = useHostTools(host, services, onMap)
   const { run, target, check, trace, snmp, site, ssh, desktop, map } = tools
