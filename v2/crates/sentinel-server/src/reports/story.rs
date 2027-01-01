@@ -57,30 +57,11 @@ pub fn is_slow(p: &Incident) -> bool {
 /// What a report about it is called before a person gives it a name.
 pub fn heading(p: &Incident) -> String {
     let t = title(p);
-    // Only names say nothing yet.
-    if t != format!(
-        "{}: {}",
-        message::line(&p.host, 100),
-        message::line(&p.service, 100)
-    ) {
-        return t;
+    // Alerts give a UPS only the name of its check.
+    if said(&p.output).starts_with(ON_BATTERY) {
+        return format!("{} ran on battery", message::line(&p.host, 100));
     }
-    match read(&p.output) {
-        _ if said(&p.output).starts_with(ON_BATTERY) => {
-            format!("{} ran on battery", message::line(&p.host, 100))
-        }
-        Some(Reading {
-            limit: Some(_), is, ..
-        }) if is.unit == "days" => t,
-        Some(Reading {
-            limit: Some(_),
-            below: true,
-            ..
-        }) => format!("{t} is low"),
-        Some(Reading { limit: Some(_), .. }) if p.metric.contains("storage") => format!("{t} is nearly full"),
-        Some(Reading { limit: Some(_), .. }) => format!("{t} is high"),
-        _ => t,
-    }
+    t
 }
 
 /// The problem that a report is mostly about: what was down first.
