@@ -58,7 +58,11 @@ pub fn is_slow(p: &Incident) -> bool {
 pub fn heading(p: &Incident) -> String {
     let t = title(p);
     // Only names say nothing yet.
-    if t != format!("{}: {}", message::line(&p.host, 100), message::line(&p.service, 100)) {
+    if t != format!(
+        "{}: {}",
+        message::line(&p.host, 100),
+        message::line(&p.service, 100)
+    ) {
         return t;
     }
     match read(&p.output) {
