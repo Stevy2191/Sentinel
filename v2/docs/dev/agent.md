@@ -797,7 +797,9 @@ come from `/hosts/{id}/values`, as for a device.
 - A disk whose value is half an hour older than the newest one is left out: it is
   gone, and its value is only kept for a week.
 - Services and containers come from `/hosts/{id}/values` alone (`servicesOf` and `containersOf` in `web/src/agents/server.ts`),
-  with the same half hour.
+  with the same half hour. What the agent lists as a whole (services, containers, arrays, ports: `LISTS` in
+  `agents/reports.rs`) goes sooner: `Values::clear` deletes the value of one that three reports in a row
+  left out. A report without the list, because it could not be read, does not count.
 - The web part is one file for each tab in `web/src/agents/` (`ServerOverview`,
   `DisksTab`, `NetworkTab`, `SystemTab`); see [host-pages.md](host-pages.md). The color
   of a disk is the state of its own check, so levels that people changed count.
