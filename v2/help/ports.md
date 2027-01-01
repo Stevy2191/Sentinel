@@ -60,6 +60,27 @@ controller, and an EdgeSwitch does not tell it over SNMP either. Then the column
 is left out. For an EdgeSwitch, the watts are in its own command line:
 `show poe status all`.
 
+## Kinds of errors
+
+Shows when the port had errors in the last 24 hours: which kinds, how many
+packets, and what is usually behind each. A port without errors doesn't have it.
+
+| Kind | What is usually behind it |
+| --- | --- |
+| **Symbol errors** | The signal itself is bad: weak light, a dirty connector, a bent fiber or a failing optic |
+| **CRC errors** | The packet was damaged on the way: a bad cable, connector or optic, or interference |
+| **Too short** | Often collisions, when one end runs at half duplex. Only Cisco switches tell this |
+| **Too long** | The other end sends larger packets than this port takes (MTU) |
+| **Late collisions** | One end runs at half duplex and the other at full, or the cable is too long |
+| **Lost in the switch** | The packet arrived well, but the switch could not take it in |
+| **Other** | The switch counts them as errors and does not say which kind |
+
+The numbers are the switch's own, read every 5 minutes. The causes are what is
+common, not something the switch reported. Which kinds are counted differs by
+switch, and one packet can count as more than one kind, so the kinds don't
+always add up to the errors in the graph. Some switches don't tell kinds at all.
+**Show** at the top of the page draws them over time as **Kinds of errors**.
+
 ## By month
 
 | Column | What it is |

@@ -19,6 +19,7 @@ mod parts;
 pub mod port_check;
 pub mod port_extras;
 pub mod port_hour;
+pub mod port_kinds;
 pub mod port_poll;
 pub mod ports;
 pub mod printer;

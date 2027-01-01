@@ -2926,6 +2926,54 @@ async fn an_edgeswitch_tells_of_optics_and_power() -> Result<()> {
     Ok(lab.db.drop_db().await?)
 }
 
+/// Which kinds of errors a port has, with what only Cisco counts.
+#[tokio::test]
+async fn a_port_tells_the_kinds_of_its_errors() -> Result<()> {
+    use sentinel_simdevice::Value as V;
+    let Some(lab) = Lab::with(include_str!("../../sentinel-simdevice/devices/cisco.snmprec")).await? else {
+        return Ok(());
+    };
+    let set = |total: u32, fcs: u32, symbol: u32, runts: i32| -> Result<()> {
+        let put = |oid: &str, v: V| lab.sim.device.set(oid, Cell::Fixed(v));
+        put("1.3.6.1.2.1.2.2.1.14.2", V::Counter32(total))?;
+        put("1.3.6.1.2.1.10.7.2.1.3.2", V::Counter32(fcs))?;
+        put("1.3.6.1.2.1.10.7.2.1.13.2", V::Counter32(0))?;
+        put("1.3.6.1.2.1.10.7.2.1.18.2", V::Counter32(symbol))?;
+        // A plain number, though it only goes up.
+        put("1.3.6.1.4.1.9.2.2.1.1.10.2", V::Integer(runts))?;
+        Ok(())
+    };
+    let spec = lab.spec(&[lab.credential("site", "site-ro").await?]);
+    let snmp = lab.collector();
+    set(1000, 100, 800, 90)?;
+    snmp.collect(&spec, LIMIT).await;
+    pass(&lab, &snmp, 300).await;
+    set(1900, 400, 1100, 240)?;
+    snmp.collect(&spec, LIMIT).await;
+    let mut conn = lab.db.store.pool().acquire().await?;
+    let ports = interfaces::list(&mut conn, lab.host).await?;
+    let id = ports.iter().find(|p| p.seen.if_index == 2).map_or(0, |p| p.id);
+    let all = device_values::list(&mut conn, lab.host).await?;
+    drop(conn);
+    // In five minutes.
+    let count = |metric: &str| {
+        let v = all
+            .iter()
+            .find(|v| v.metric == metric && v.instance == id.to_string());
+        v.and_then(|v| v.value).map(|v| (v * 300.0).round())
+    };
+    for (metric, n) in [
+        ("port.err_crc", Some(300.0)),
+        ("port.err_symbol", Some(300.0)),
+        ("port.err_short", Some(150.0)),
+        ("port.err_other", Some(150.0)),
+        ("port.err_long", None),
+    ] {
+        assert_eq!(count(metric), n, "{metric}");
+    }
+    Ok(lab.db.drop_db().await?)
+}
+
 /// Optics as sensors with limits, and power by part (D7).
 #[tokio::test]
 async fn a_cisco_switch_tells_of_optics_and_power() -> Result<()> {
