@@ -29,6 +29,7 @@ pub struct Fact {
 /// How a report looks.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(default)]
+#[schema(as = PaperLook)]
 pub struct Look {
     /// The organization's name, beside its logo.
     pub organization: String,
@@ -67,6 +68,7 @@ pub enum Paper {
 
 /// A part of a report under a heading of its own.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[schema(as = ReportSection)]
 pub struct Section {
     /// Which part of the report's settings made it.
     pub id: String,
