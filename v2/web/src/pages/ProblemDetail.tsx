@@ -11,7 +11,9 @@ import { DowntimeForm } from '../downtime/DowntimeForm'
 import { ErrorState } from '../feedback/ErrorState'
 import { Loading } from '../feedback/Loading'
 import { hostCheckText, useHost, useHostServices, type Host } from '../host/host'
-import { QuickActions } from '../host/QuickActions'
+import { useHostTools } from '../host/host-tools'
+import { HostToolsMenu } from '../host/HostToolsMenu'
+import { ToolResult } from '../host/ToolResult'
 import type { Trigger } from '../host/triggers'
 import { LIVE } from '../live/live'
 import { OutsideVerdict } from '../outside/OutsideVerdict'
@@ -25,6 +27,7 @@ import { HostName } from '../problems/HostName'
 import { MovedServers } from '../problems/MovedServers'
 import { OtherProblems } from '../problems/OtherProblems'
 import { fullTitle, graphHours, movedTitle, type Problem, type ProblemAction } from '../problems/problems'
+import { ProblemMenu } from '../problems/ProblemMenu'
 import { Symptoms } from '../problems/Symptoms'
 import { Timeline } from '../problems/Timeline'
 import { isMeasured, kindDef, paramText } from '../service/kinds'
@@ -33,7 +36,8 @@ import { CheckGraphs } from '../service/ServiceGraphs'
 import { UsualCard } from '../service/UsualCard'
 import { GroupCard } from '../sites/GroupCard'
 import { SeverityBadge } from '../status/SeverityBadge'
-import { Cause, MakeReport } from '../reports/Cause'
+import { Cause } from '../reports/Cause'
+import type { ServiceStatus } from '../status/types'
 import { ticketText, useTicketState } from '../tickets/desk'
 import { Lasted } from '../time/Lasted'
 import { Time } from '../time/Time'
@@ -71,7 +75,6 @@ function Detail({ problem: p, title }: { problem: Problem; title: string }) {
   const open = !p.closed_at
   // About several servers: the one that carries it says nothing by itself.
   const moved = movedTitle(p) !== null
-  const ticket = useTicketState(p.id).data
   useKeys(
     mayAct
       ? {
@@ -91,51 +94,50 @@ function Detail({ problem: p, title }: { problem: Problem; title: string }) {
         {p.needs_fix && <Chip kind="warn">Needs a fix note</Chip>}
         <h1 className="min-w-0 break-words text-2xl font-semibold">{title}</h1>
       </div>
-      {mayAct && (
-        <div className="-mt-1 flex flex-wrap gap-2">
-          {open &&
-            (p.acknowledged ? (
-              <Button onClick={() => setAction('unacknowledge')}>Take back acknowledgement</Button>
-            ) : (
-              <Button variant="primary" onClick={() => setAction('acknowledge')}>
-                Acknowledge
-              </Button>
-            ))}
-          <Button onClick={() => comment.current?.focus()}>Comment</Button>
-          {open && (
-            <>
-              <Button onClick={() => setAction('severity')}>Change severity</Button>
-              {p.suppressed_until ? <Button onClick={() => setAction('unsuppress')}>Stop suppressing</Button> : <Button onClick={() => setAction('suppress')}>Suppress</Button>}
-            </>
-          )}
-          {ticket?.can_open && <Button onClick={() => setAction('open_ticket')}>Open ticket</Button>}
-          <Button onClick={() => setAction('ticket')}>{p.ticket ? 'Edit ticket' : 'Link existing ticket'}</Button>
-          {open && <Button onClick={() => setAction('downtime')}>Plan downtime</Button>}
-          <MakeReport problem={p.id} />
-          {open && p.manual_close && <Button onClick={() => setAction('close')}>Close</Button>}
-        </div>
-      )}
-      <div className="grid items-start gap-5 lg:grid-cols-3">
-        <div className="grid min-w-0 gap-5 lg:col-span-2">
-          {moved ? <MovedServers problem={p.id} over={!open} /> : <WhatHappened problem={p} host={host} service={service} />}
-          {p.service_id !== null && service?.kind === 'group' && <GroupCard id={Number(service.params.group)} />}
-          {p.service_id !== null && service && <UsualCard service={service} />}
-        </div>
-        <Status problem={p} />
+      {/* All there is to do is in this one row. What a tool found goes below it. */}
+      <div className="-mt-1 flex flex-wrap gap-2 empty:hidden">
+        {mayAct && open && !p.acknowledged && (
+          <Button variant="primary" onClick={() => setAction('acknowledge')}>
+            Acknowledge
+          </Button>
+        )}
+        {host && services && !moved && <HostTools host={host} services={services} />}
+        {mayAct && <ProblemMenu problem={p} onPick={setAction} />}
       </div>
-      {host && services && !moved && <QuickActions host={host} services={services} />}
-      {hours !== null && p.service_id !== null && service && isMeasured(service) && <CheckGraphs of={`services/${service.id}`} service={service} start={hours} trouble={trouble} />}
-      {hours !== null && p.service === '' && host && !['none', 'self'].includes(host.check_mode) && <CheckGraphs of={`hosts/${host.id}`} start={hours} trouble={trouble} />}
-      <div className="grid items-start gap-5 lg:grid-cols-2">
-        <Timeline problem={p.id} comment={mayAct ? comment : undefined} />
+      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-3">
+        <div className="min-w-0 gap-5 max-lg:contents lg:col-span-2 lg:grid">
+          <div className="grid min-w-0 gap-5">
+            {moved ? <MovedServers problem={p.id} over={!open} /> : <WhatHappened problem={p} host={host} service={service} />}
+            {p.service_id !== null && service?.kind === 'group' && <GroupCard id={Number(service.params.group)} />}
+            {p.service_id !== null && service && <UsualCard service={service} />}
+          </div>
+          {/* In one column, the status and the symptoms come before these. */}
+          <div className="grid min-w-0 gap-5 max-lg:order-1">
+            {hours !== null && p.service_id !== null && service && isMeasured(service) && <CheckGraphs of={`services/${service.id}`} service={service} start={hours} trouble={trouble} />}
+            {hours !== null && p.service === '' && host && !['none', 'self'].includes(host.check_mode) && <CheckGraphs of={`hosts/${host.id}`} start={hours} trouble={trouble} />}
+            <Timeline problem={p.id} comment={mayAct ? comment : undefined} />
+            {!moved && <OtherProblems problem={p} />}
+          </div>
+        </div>
         <div className="grid min-w-0 gap-5">
+          <Status problem={p} />
           {p.symptoms + p.hosts_cut_off > 0 && <Symptoms problem={p.id} />}
-          {!moved && <OtherProblems problem={p} />}
         </div>
       </div>
       {action === 'downtime' && <DowntimeForm targets={problemTargets([p])} onClose={() => setAction(null)} />}
       {action && action !== 'downtime' && <ActionDialog action={action} ids={[p.id]} problem={p} name={title} onClose={() => setAction(null)} />}
     </div>
+  )
+}
+
+/** What can be run against the host, as on its own page. */
+function HostTools({ host, services }: { host: Host; services: ServiceStatus[] }) {
+  const tools = useHostTools(host, services)
+  return (
+    <>
+      <HostToolsMenu host={host} tools={tools} align="left" />
+      <ToolResult host={host} tools={tools} className="order-last basis-full" />
+    </>
   )
 }
 
@@ -221,81 +223,91 @@ function Status({ problem: p }: { problem: Problem }) {
   const said = p.acknowledged && events?.filter((e) => e.kind === 'acknowledged').at(-1)?.text
   return (
     <Card title="Status">
-      <Facts
-        rows={[
-          ['Started', <Time at={p.opened_at} />],
-          ['Cause', <Cause problem={p} />],
-          ['Ended', p.closed_at && <Time at={p.closed_at} />],
-          ['Why it ended', p.closed_at && [p.closed_by && `Closed by ${p.closed_by}`, p.close_note].filter(Boolean).join(': ')],
-          [p.closed_at ? 'Lasted' : 'Going on for', <Lasted from={p.opened_at} to={p.closed_at} />],
-          [
-            'Acknowledged',
-            p.acknowledged ? (
-              <>
-                <Chip kind="ok">✓ {p.acknowledged.by}</Chip> <Time at={p.acknowledged.at} />
-                {said && <span className="block whitespace-pre-wrap break-words text-muted">{said}</span>}
-                {!p.acknowledged.sticky && !p.closed_at && <span className="block text-muted">Until its state changes</span>}
-              </>
-            ) : (
-              <span className="text-muted">{p.closed_at ? 'No' : 'Not yet'}</span>
-            ),
-          ],
-          [
-            'Next alert',
-            !p.closed_at &&
-              alerts &&
-              alertLines(alerts, p).map((l) => (
-                <span key={l.text} className="block">
-                  {l.text}
-                  {l.next && (
-                    <>
-                      , <Time at={l.next} />
-                    </>
+      <div className="divide-y divide-line/60 [&>*]:py-3.5 [&>:first-child]:pt-0 [&>:last-child]:pb-0">
+        <Facts
+          rows={[
+            ['Started', <Time at={p.opened_at} />],
+            ['Ended', p.closed_at && <Time at={p.closed_at} />],
+            [p.closed_at ? 'Lasted' : 'Going on for', <Lasted from={p.opened_at} to={p.closed_at} />],
+            ['Times fired', p.times_fired],
+            ['Last 7 days', p.fired_7d > 1 && `Happened ${p.fired_7d} times`],
+          ]}
+        />
+        <Facts
+          rows={[
+            [
+              'Acknowledged',
+              p.acknowledged ? (
+                <>
+                  <Chip kind="ok">✓ {p.acknowledged.by}</Chip> <Time at={p.acknowledged.at} />
+                  {said && <span className="block whitespace-pre-wrap break-words text-muted">{said}</span>}
+                  {!p.acknowledged.sticky && !p.closed_at && <span className="block text-muted">Until its state changes</span>}
+                </>
+              ) : (
+                <span className="text-muted">{p.closed_at ? 'No' : 'Not yet'}</span>
+              ),
+            ],
+            [
+              'Next alert',
+              !p.closed_at &&
+                alerts &&
+                alertLines(alerts, p).map((l) => (
+                  <span key={l.text} className="block">
+                    {l.text}
+                    {l.next && (
+                      <>
+                        , <Time at={l.next} />
+                      </>
+                    )}
+                  </span>
+                )),
+            ],
+            [
+              'Messages',
+              mayLog && (
+                <Link to={`/alerting/log?problem_id=${p.id}`} className="text-brand hover:underline">
+                  Delivery log
+                </Link>
+              ),
+            ],
+            [
+              'Ticket',
+              p.ticket ? (
+                <>
+                  {p.ticket.url ? (
+                    <a href={p.ticket.url} target="_blank" rel="noopener noreferrer" className="text-brand hover:underline">
+                      {p.ticket.number} <span aria-hidden>↗</span>
+                    </a>
+                  ) : (
+                    p.ticket.number
                   )}
-                </span>
-              )),
-          ],
-          [
-            'Messages',
-            mayLog && (
-              <Link to={`/alerting/log?problem_id=${p.id}`} className="text-brand hover:underline">
-                Delivery log
-              </Link>
-            ),
-          ],
-          [
-            'Caused by',
-            p.root && (
-              <Link to={`/problems/${p.root.id}`} className="text-brand hover:underline">
-                a problem on {p.root.host.name}
-              </Link>
-            ),
-          ],
-          ['In downtime until', p.downtime && <Time at={p.downtime.until} />],
-          ['Suppressed until', p.suppressed_until && <Time at={p.suppressed_until} />],
-          ['Severity', p.check_severity && <>Set by hand; the check says <SeverityBadge severity={p.check_severity} /></>],
-          [
-            'Ticket',
-            p.ticket ? (
-              <>
-                {p.ticket.url ? (
-                  <a href={p.ticket.url} target="_blank" rel="noopener noreferrer" className="text-brand hover:underline">
-                    {p.ticket.number} <span aria-hidden>↗</span>
-                  </a>
-                ) : (
-                  p.ticket.number
-                )}
-                {desk && ` · ${ticketText(desk)}`}
-                {desk?.waits_for_fix && <span className="block text-muted">Waits for a comment with “This fixed it”</span>}
-              </>
-            ) : (
-              desk?.state === 'new' && 'Being opened…'
-            ),
-          ],
-          ['Times fired', p.times_fired],
-          ['Last 7 days', p.fired_7d > 1 && `Happened ${p.fired_7d} times`],
-        ]}
-      />
+                  {desk && ` · ${ticketText(desk)}`}
+                  {desk?.waits_for_fix && <span className="block text-muted">Waits for a comment with “This fixed it”</span>}
+                </>
+              ) : (
+                desk?.state === 'new' && 'Being opened…'
+              ),
+            ],
+            ['In downtime until', p.downtime && <Time at={p.downtime.until} />],
+            ['Suppressed until', p.suppressed_until && <Time at={p.suppressed_until} />],
+            ['Severity', p.check_severity && <>Set by hand; the check says <SeverityBadge severity={p.check_severity} /></>],
+          ]}
+        />
+        <Facts
+          rows={[
+            ['Cause', <Cause problem={p} />],
+            [
+              'Caused by',
+              p.root && (
+                <Link to={`/problems/${p.root.id}`} className="text-brand hover:underline">
+                  a problem on {p.root.host.name}
+                </Link>
+              ),
+            ],
+            ['Why it ended', p.closed_at && [p.closed_by && `Closed by ${p.closed_by}`, p.close_note].filter(Boolean).join(': ')],
+          ]}
+        />
+      </div>
     </Card>
   )
 }

@@ -4,6 +4,7 @@ test('reports an incident, corrects the report and keeps the first version', asy
   await page.goto('/problems?q=sql-01')
   await page.getByRole('table', { name: 'Problems' }).locator('tbody tr').getByRole('link').last().click()
   await page.getByRole('combobox', { name: 'Cause' }).selectOption('software')
+  await page.getByRole('button', { name: 'More' }).click()
   await page.getByRole('button', { name: 'Make a report' }).click()
   await expect(page).toHaveURL(/\/reports\/\d+$/)
   const sheet = page.getByRole('article')
