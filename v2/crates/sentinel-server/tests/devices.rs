@@ -1656,6 +1656,55 @@ async fn a_link_to_a_host_we_know_as_a_gateway_gets_alerts() -> Result<()> {
     Ok(lab.db.drop_db().await?)
 }
 
+/// The switch on the other end says nothing, but it is in the MAC table.
+#[tokio::test]
+async fn a_switch_in_the_mac_table_makes_a_port_a_link() -> Result<()> {
+    let Some(lab) = Lab::new().await? else {
+        return Ok(());
+    };
+    let (other, _) = core(&lab).await?;
+    let mut conn = lab.db.store.pool().acquire().await?;
+    let credential = lab.credential("site", "site-ro").await?;
+    let spec = lab.spec(&[credential]);
+    lab.collector().collect(&spec, LIMIT).await;
+    // The table is read beside the poll.
+    let mut port = None;
+    for _ in 0..100 {
+        let behind = sentinel_store::stations::behind(&mut conn, lab.host).await?;
+        port = behind.iter().find(|b| b.stations < 8).map(|b| b.port_id);
+        if port.is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let port = port.expect("a port with a few stations");
+    let all = interfaces::list(&mut conn, lab.host).await?;
+    let p = all.iter().find(|p| p.id == port).expect("the port");
+    assert_eq!(p.role, "unused");
+    let status = format!("1.3.6.1.2.1.2.2.1.8.{}", p.seen.if_index);
+    lab.sim
+        .device
+        .set(&status, Cell::Fixed(sentinel_simdevice::Value::Integer(1)))?;
+    // One of them is a switch of ours.
+    sqlx::query(
+        "UPDATE interfaces SET mac = (SELECT mac FROM mac_stays WHERE interface_id = $2 ORDER BY mac LIMIT 1)
+         WHERE id = (SELECT min(id) FROM interfaces WHERE host_id = $1)",
+    )
+    .bind(other)
+    .bind(port)
+    .execute(&mut *conn)
+    .await?;
+    lab.collector().collect(&spec, LIMIT).await;
+    let all = interfaces::list(&mut conn, lab.host).await?;
+    let p = all.iter().find(|p| p.id == port).expect("the port");
+    assert_eq!(
+        (p.role.as_str(), p.role_reason.as_str()),
+        ("network_link", "core-sw-01.example.org is behind it (MAC table)")
+    );
+    drop(conn);
+    Ok(lab.db.drop_db().await?)
+}
+
 /// What was down before anybody watched it is no news.
 #[tokio::test]
 async fn a_port_that_is_down_gets_its_check_when_it_comes_up() -> Result<()> {

@@ -246,6 +246,39 @@ pub async fn sync_arp(
     Ok(())
 }
 
+/// What a switch has behind one of its ports now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Behind {
+    /// The port.
+    pub port_id: i64,
+    /// How many stations.
+    pub stations: i64,
+    /// Our hosts among them, by the addresses of their ports. An address that
+    /// two hosts have tells nothing.
+    pub hosts: Vec<i64>,
+}
+
+/// What a switch has behind its ports, by its MAC table.
+pub async fn behind(conn: &mut PgConnection, host: i64) -> Result<Vec<Behind>, StoreError> {
+    Ok(sqlx::query_as!(
+        Behind,
+        r#"WITH now AS (
+               SELECT DISTINCT interface_id, mac FROM mac_stays WHERE host_id = $1 AND until IS NULL
+           ), owners AS (
+               SELECT mac, min(host_id) AS host_id FROM interfaces
+               WHERE mac IN (SELECT mac FROM now) AND if_index IS NOT NULL
+               GROUP BY mac HAVING count(DISTINCT host_id) = 1
+           )
+           SELECT n.interface_id AS port_id, count(*) AS "stations!",
+                  coalesce(array_agg(DISTINCT o.host_id) FILTER (WHERE o.host_id <> $1), '{}') AS "hosts!"
+           FROM now n LEFT JOIN owners o ON o.mac = n.mac
+           GROUP BY n.interface_id ORDER BY 1"#,
+        host
+    )
+    .fetch_all(&mut *conn)
+    .await?)
+}
+
 /// Removes what nobody has seen for 30 days.
 pub async fn purge(conn: &mut PgConnection) -> Result<u64, StoreError> {
     let mut gone = 0;

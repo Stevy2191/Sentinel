@@ -10,7 +10,8 @@ use ipnet::Ipv4Net;
 use sentinel_snmp::{Device, Hello, Oid, SnmpError, Value};
 use sentinel_store::interfaces::{self, Interface, Kind, Seen};
 use sentinel_store::neighbors as heard;
-use sentinel_store::{Store, StoreError, address_use};
+use sentinel_store::{Store, StoreError, address_use, hosts, stations};
+use sqlx::PgConnection;
 
 use super::iftable::{self, Port, Quick};
 use super::neighbors;
@@ -19,7 +20,7 @@ use super::port_extras::{Place, Places};
 use super::port_hour::{Flow, counts_bytes};
 use super::port_kinds::{self, Kinds};
 use super::ports;
-use super::roles::{self, Around};
+use super::roles::{self, Around, Behind};
 use super::traffic::{COUNTED, Counts, Rates, Read, Track, restarted, utilization};
 use super::values::Reading;
 use crate::tags;
@@ -382,6 +383,7 @@ impl Ports {
         let mut roles: BTreeMap<i64, String> = known.values().map(|p| (p.id, p.role.clone())).collect();
         if said.complete {
             let around = Around {
+                behind: behind(&mut tx, host).await?,
                 ports: known,
                 bundles,
                 heard: &said.heard,
@@ -433,6 +435,38 @@ impl Ports {
             counts,
         })
     }
+}
+
+/// What is behind each port by the MAC table that was read last.
+async fn behind(conn: &mut PgConnection, host: i64) -> Result<BTreeMap<i64, Behind>, StoreError> {
+    let mut kinds: HashMap<i64, Option<(&'static str, String)>> = HashMap::new();
+    let mut out = BTreeMap::new();
+    for b in stations::behind(conn, host).await? {
+        let mut this = Behind {
+            stations: b.stations,
+            ..Behind::default()
+        };
+        for id in b.hosts {
+            if let std::collections::hash_map::Entry::Vacant(e) = kinds.entry(id) {
+                let known = tags::role_of(conn, id).await.map_err(tags::as_store)?;
+                let kind =
+                    known.and_then(|(role, kind)| neighbors::known_as("other", role.as_deref(), &kind));
+                e.insert(match kind {
+                    Some(kind) => hosts::get(conn, id, false).await?.map(|h| (kind, h.name)),
+                    None => None,
+                });
+            }
+            match kinds.get(&id).and_then(Option::as_ref) {
+                Some(("switch" | "router", name)) => {
+                    this.switch.get_or_insert_with(|| name.clone());
+                }
+                Some(("server" | "access_point", _)) => this.host = true,
+                _ => {}
+            }
+        }
+        out.insert(b.port_id, this);
+    }
+    Ok(out)
 }
 
 /// A bridge that a server has for its own containers and virtual machines: its

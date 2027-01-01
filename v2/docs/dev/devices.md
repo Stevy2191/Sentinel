@@ -225,12 +225,18 @@ and saves them with `POST /hosts`, three at once; those that fail stay with the 
 | --- | --- |
 | `wan` | The device passes traffic on and the default route goes out here, to the internet or on a gateway; or else a public address, or a name like `wan1`. Also every other line of a FortiGate's SD-WAN with a health check (`roles::lines`), as its routes may name one line only; not a tunnel in it. Never toward a switch or router of ours |
 | `uplink` | A switch or router is there, and it leads up: the default route goes to it, or it is the only one around, or the only router. Not on a device that has a `wan` port: that is the top |
-| `network_link` | Any other switch or router. Also a port on which three or more devices are heard over CDP: a switch is there that passes CDP on and says nothing of itself. When it is the only way there is, it is an `uplink` |
-| `access_point`, `phone`, `server` | What the neighbor says it is |
+| `network_link` | Any other switch or router. Also a port on which three or more devices are heard over CDP: a switch is there that passes CDP on and says nothing of itself. When it is the only way there is, it is an `uplink`. The same when only the MAC table tells of a switch, see below |
+| `access_point`, `phone`, `server` | What the neighbor says it is. A switch in the MAC table beats an access point and a phone, many stations only a phone |
 | `unused` | A port with a connector, down for 7 days. `ifLastChange` tells that at the first look |
 | `access` | Everything else |
 
-- A bundle and its ports share a role. A port that is up while its bundle is down for an hour
+- **A switch that says nothing** shows on a port that is up in the MAC table read last (`stations::behind`): a MAC address
+  of a port of one of our switches or routers (by its Role) is there, or there are more than 8
+  stations (`links::FEW`) and no server or access point of ours among them that could have them
+  all. Once a link, a port stays one until 4 are left. That is why a phone adapter heard through a
+  trunk does not make it a phone's port. A server without an SNMP host of its own and with more than
+  8 virtual ones looks the same.
+- A bundle and its ports share a role, a link before anything else. A port that is up while its bundle is down for an hour
   works alone, and is a port like any other.
 - A next hop that begins with 0 is left out of the default route: a FortiGate says `0.0.0.1`
   where a provider or SD-WAN decides.
