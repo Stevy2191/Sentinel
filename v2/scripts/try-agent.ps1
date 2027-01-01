@@ -44,12 +44,25 @@ function Install-Old {
   Set-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Services\SentinelAgent -Name Environment -Value $settings -Type MultiString
   Start-Service SentinelAgent
 }
+# Whether the agent that runs now has written its state.
+function Tidied {
+  try {
+    $id = (Get-CimInstance Win32_Service -Filter "Name='SentinelAgent'").ProcessId
+    if (-not $id) { return $false }
+    $since = ([DateTimeOffset](Get-Process -Id $id).StartTime).ToUnixTimeMilliseconds()
+    $note = Get-Content -Raw "$state\status.json" | ConvertFrom-Json
+    -not $note.stopped -and $note.at -gt $since
+  } catch { $false }
+}
 # What the agent does with a release that it took from Sentinel.
 function Bring {
   # The updater says how it went, and starts the agent again before it ends.
   # Until then Windows does not start another one.
   $over = Wait-For { -not (Get-Process updater -ErrorAction SilentlyContinue) } 60
   Expect 'no update is running' $over (Get-Process updater -ErrorAction SilentlyContinue)
+  # An agent that starts removes what is left of an update, which would be these
+  # files. It writes its state after that.
+  Expect 'the agent has started' (Wait-For { Tidied } 60) (Get-Content "$state\status.json" -ErrorAction SilentlyContinue)
   Copy-Item "$Folder\signed\release.txt" "$state\update-release.txt"
   Copy-Item "$Folder\signed\release.sig" "$state\update-release.sig"
   Copy-Item "$Folder\signed\sentinel-agent_amd64.msi" "$state\update-package"
@@ -177,7 +190,7 @@ try {
     try { [IO.File]::WriteAllText("$state\status.json", "{`"at`":$now,`"stopped`":false,`"standing`":`"trusted`",`"answered`":$now,`"problem`":null,`"waiting`":0}") } catch { }
     Test-Path "$update\number"
   } 240
-  Expect 'updated' $done (Get-ChildItem $update)
+  Expect 'updated' $done $(Get-ChildItem $update; Get-Content "$update\failed" -ErrorAction SilentlyContinue)
   Expect 'to the program of the release' ((Get-FileHash $agent).Hash -eq (Get-Content "$Folder\signed\programs.txt").Split(' ')[0])
   Expect 'nothing went wrong' (Wait-For { -not (Test-Path "$update\failed") } 10)
   Expect 'the new one runs' (Runs)
