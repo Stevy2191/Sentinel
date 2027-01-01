@@ -378,7 +378,7 @@ async fn an_incident_report_from_draft_to_second_version() -> Result<()> {
     for (kind, start) in [("pdf", b"%PDF".as_slice()), ("docx", b"PK")] {
         let f = c.send("GET", &format!("{one}/file?as={kind}"), None).await?;
         assert!(f.bytes.starts_with(start), "{kind}: {}", f.body);
-        assert!(f.name.contains(&format!("Power at HQ, ")), "{}", f.name);
+        assert!(f.name.contains("Power at HQ, "), "{}", f.name);
         assert!(f.name.contains(&format!(".{kind}\"")), "{}", f.name);
     }
 

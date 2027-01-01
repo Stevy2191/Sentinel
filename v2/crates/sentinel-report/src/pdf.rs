@@ -169,3 +169,16 @@ pub(crate) fn picture(doc: &Document, logo: Option<&Logo>, only: &Value) -> Resu
     let size = (drawn.width() as f32 / DOTS, drawn.height() as f32 / DOTS);
     Ok(Picture { png, size })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// deny.toml lets two warnings through about what reads bibliographies.
+    #[test]
+    fn the_template_has_no_bibliography_and_runs_no_text() {
+        for word in ["bibliography", "cite(", "eval(", "#include", "#import"] {
+            assert!(!TEMPLATE.contains(word), "{word}");
+        }
+    }
+}

@@ -15,6 +15,8 @@ schedule, as a page, PDF and Word. Help: `reports.md`, `incident-reports.md`.
    are pictures of the same Typst drawing. Typst runs inside this process
    with no files, packages or network: `Desk` gives it the template, the data
    as JSON and the logo, and nothing in the data is read as markup.
+   Keep bibliographies out of the template: `deny.toml` lets two warnings
+   about what reads them through, and a test checks it.
 
 `cargo run -p sentinel-report --example make -- report.json report.pdf` (or
 `.docx`) is for work on the template.

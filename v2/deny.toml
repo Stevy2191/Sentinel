@@ -8,7 +8,13 @@ all-features = true
 # Every RustSec advisory (vulnerable, unmaintained, unsound, yanked) fails
 # unless it is listed here with a one-line reason.
 yanked = "deny"
-ignore = []
+ignore = [
+    # quick-xml 0.38 comes with Typst (PDF reports), which reads only the styles
+    # of bibliographies with it. Our template has none, and a test keeps it so.
+    # Also in .cargo/audit.toml. Drop both once Typst has quick-xml 0.41.
+    { id = "RUSTSEC-2026-0194", reason = "never reached: no bibliography in a report" },
+    { id = "RUSTSEC-2026-0195", reason = "never reached: no bibliography in a report" },
+]
 
 [licenses]
 # Licenses that may be combined with Sentinel's AGPL-3.0-only.
