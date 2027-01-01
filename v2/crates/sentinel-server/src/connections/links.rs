@@ -12,7 +12,7 @@ const FADES: i64 = 24 * 3600;
 /// and is gone after this many.
 const GONE: i64 = 7 * FADES;
 /// With more stations than this on a port there is a switch behind it.
-const FEW: i64 = 8;
+pub const FEW: i64 = 8;
 
 /// Who has only one cable hears one device over CDP. With this many on a port
 /// there is a switch in between that passes CDP on, and none of them has to be

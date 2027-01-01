@@ -1,0 +1,42 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH now AS (\n               SELECT DISTINCT interface_id, mac FROM mac_stays WHERE host_id = $1 AND until IS NULL\n           ), owners AS (\n               SELECT mac, min(host_id) AS host_id FROM interfaces\n               WHERE mac IN (SELECT mac FROM now) AND if_index IS NOT NULL\n               GROUP BY mac HAVING count(DISTINCT host_id) = 1\n           )\n           SELECT n.interface_id AS port_id, count(*) AS \"stations!\",\n                  coalesce(array_agg(DISTINCT o.host_id) FILTER (WHERE o.host_id <> $1), '{}') AS \"hosts!\"\n           FROM now n LEFT JOIN owners o ON o.mac = n.mac\n           GROUP BY n.interface_id ORDER BY 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "port_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "mac_stays",
+            "name": "interface_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "stations!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "hosts!",
+        "type_info": "Int8Array",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "6f0f5963738071041b47e14dc5660d2a120902ba3e686e0e839b12cc2ce51d37"
+}

@@ -13,7 +13,7 @@ use sentinel_snmp::{Device, Oid, SnmpError, Value};
 use sentinel_store::interfaces::{Interface, Kind, Place};
 use sentinel_store::neighbors::Heard;
 
-use crate::connections::links::CROWD;
+use crate::connections::links::{CROWD, FEW};
 
 use super::look::clean;
 use super::neighbors::short;
@@ -268,6 +268,20 @@ pub struct Around<'a> {
     pub ways: Ways,
     /// Its profile says that it is a router or a firewall.
     pub gateway: bool,
+    /// What its MAC table has behind a port, by the id of the port.
+    pub behind: BTreeMap<i64, Behind>,
+}
+
+/// What is behind a port.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Behind {
+    /// How many stations.
+    pub stations: i64,
+    /// The name of a switch or router of ours among them.
+    pub switch: Option<String>,
+    /// A server or an access point of ours is among them: it can have all the
+    /// others itself.
+    pub host: bool,
 }
 
 /// One that a port leads to.
@@ -297,6 +311,16 @@ impl End<'_> {
 
 /// Why a crowded port is part of the network.
 const THROUGH: &str = "Several devices are heard through it (CDP), so there is a switch on it";
+
+/// The same by the number of stations.
+const MANY: &str = "Many devices are behind it (MAC table), so there is probably a switch on it";
+
+/// More stations than one cable has without a switch. A port that is a link
+/// stays one until most of them are gone, so that it does not go back and forth.
+fn many(p: &Interface, b: &Behind) -> bool {
+    let few = if link(&p.role) { FEW / 2 } else { FEW };
+    !b.host && b.stations > few
+}
 
 /// The ports on which more is heard over CDP than a cable has ends: a switch
 /// that passes CDP on is there, and says nothing of itself.
@@ -371,6 +395,26 @@ pub fn decide(a: &Around<'_>, at: i64) -> Vec<Place> {
         .collect();
     let up_to = upward(a, &links, wan.is_empty());
 
+    // Ports with a switch that does not speak for itself, and how that is known.
+    let mut silent: BTreeMap<i64, String> = BTreeMap::new();
+    for p in a.ports.values().filter(|p| p.seen.kind != Kind::Virtual) {
+        let heard = |role: &str| first(p.id, &|h| h.kind == role).is_some();
+        let why = if wan.contains_key(&p.id) || first(p.id, &network).is_some() {
+            None
+        } else if crowded.contains(&p.id) {
+            Some(THROUGH.to_owned())
+        } else if let Some(b) = a.behind.get(&p.id).filter(|_| up(p) && !heard("server")) {
+            let ours = b.switch.as_ref();
+            ours.map(|n| format!("{n} is behind it (MAC table)"))
+                .or_else(|| (!heard("access_point") && many(p, b)).then(|| MANY.to_owned()))
+        } else {
+            None
+        };
+        if let Some(why) = why {
+            silent.insert(p.id, why);
+        }
+    }
+    let ways: BTreeSet<i64> = silent.keys().map(|p| *bundle_of.get(p).unwrap_or(p)).collect();
     let own = |p: &Interface| -> Option<(&'static str, String)> {
         if let Some(why) = wan.get(&p.id) {
             return Some(("wan", why.clone()));
@@ -383,10 +427,10 @@ pub fn decide(a: &Around<'_>, at: i64) -> Vec<Place> {
             };
             return Some((role, e.reason()));
         }
-        if crowded.contains(&p.id) {
-            let only = wan.is_empty() && links.is_empty() && crowded.len() == 1;
+        if let Some(why) = silent.get(&p.id) {
+            let only = wan.is_empty() && links.is_empty() && ways.len() == 1;
             let role = if only { "uplink" } else { "network_link" };
-            return Some((role, THROUGH.to_owned()));
+            return Some((role, why.clone()));
         }
         for role in ["access_point", "phone", "server"] {
             if let Some(e) = first(p.id, &|h| h.kind == role) {
@@ -402,10 +446,14 @@ pub fn decide(a: &Around<'_>, at: i64) -> Vec<Place> {
         } else {
             *bundle_of.get(&p.id)?
         };
-        let all = a.ports.values();
-        let (role, why) = all
+        let all: Vec<_> = a
+            .ports
+            .values()
             .filter(|o| o.id != p.id && (o.id == bundle || bundle_of.get(&o.id) == Some(&bundle)))
-            .find_map(own)?;
+            .filter_map(own)
+            .collect();
+        let best = all.iter().find(|(role, _)| link(role)).or_else(|| all.first());
+        let (role, why) = best?.clone();
         let name = a.ports.values().find(|o| o.id == bundle).map(|o| &o.seen.name);
         let why = if p.id == bundle {
             why
@@ -425,7 +473,15 @@ pub fn decide(a: &Around<'_>, at: i64) -> Vec<Place> {
             _ => {}
         }
         // The way to the internet can be inside the device.
-        if let Some(found) = own(p).or_else(|| shared(p)) {
+        // A phone can be heard on one port of a bundle that leads to a switch.
+        let mine = own(p);
+        let found = match &mine {
+            Some((role, _)) if link(role) => mine,
+            _ => shared(p)
+                .filter(|(role, _)| mine.is_none() || link(role))
+                .or(mine),
+        };
+        if let Some(found) = found {
             return found;
         }
         if p.seen.kind == Kind::Physical && !up(p) && long {
@@ -636,6 +692,77 @@ mod tests {
         // LLDP is not passed on, so that is the switch.
         all.push(heard(1, "near-switch", "switch"));
         assert!(of(&all)[0].2.contains("near-switch"));
+    }
+
+    #[test]
+    fn a_switch_that_is_only_in_the_mac_table_is_a_link() {
+        let of = |stations, switch: Option<&str>| Behind {
+            stations,
+            switch: switch.map(str::to_owned),
+            host: false,
+        };
+        let all = [
+            heard(1, "adapter", "phone"),
+            heard(2, "SEP", "phone"),
+            heard(3, "ap", "access_point"),
+            heard(4, "vm-host", "server"),
+            heard(5, "adapter-2", "phone"),
+        ];
+        let mut a = Around {
+            ports: switch(),
+            bundles: BTreeMap::from([(5, 20), (6, 20)]),
+            heard: &all,
+            behind: BTreeMap::from([
+                (101, of(3, Some("annex"))),
+                (102, of(2, None)),
+                (103, of(40, None)),
+                (104, of(40, Some("virtual-router"))),
+                (120, of(30, None)),
+                // An address of the switch itself is no cable.
+                (130, of(90, Some("annex"))),
+            ]),
+            ..Around::default()
+        };
+        let got = roles(&a);
+        assert_eq!(
+            got[0],
+            (1, "network_link", "annex is behind it (MAC table)".to_owned())
+        );
+        assert_eq!(
+            short_roles(&a),
+            [
+                (1, "network_link"),
+                (2, "phone"),
+                (3, "access_point"),
+                (4, "server"),
+                (5, "network_link"),
+                (6, "network_link"),
+                (20, "network_link"),
+            ]
+        );
+        // The bundle alone is the way up.
+        a.behind.remove(&101);
+        assert_eq!(
+            short_roles(&a)[4..],
+            [(5, "uplink"), (6, "uplink"), (20, "uplink")]
+        );
+        // A few less do not change it back; a server of ours explains them all.
+        let bundle = |a: &mut Around<'_>, role: &str, b: Behind| {
+            a.ports
+                .values_mut()
+                .filter(|p| p.id == 120)
+                .for_each(|p| role.clone_into(&mut p.role));
+            a.behind.insert(120, b);
+            short_roles(a).into_iter().find(|(n, _)| *n == 20).map(|(_, r)| r)
+        };
+        assert_eq!(bundle(&mut a, "access", of(8, None)), Some("phone"));
+        assert_eq!(bundle(&mut a, "network_link", of(8, None)), Some("uplink"));
+        assert_eq!(bundle(&mut a, "network_link", of(4, None)), Some("phone"));
+        let vms = Behind {
+            host: true,
+            ..of(40, None)
+        };
+        assert_eq!(bundle(&mut a, "access", vms), Some("phone"));
     }
 
     #[test]
