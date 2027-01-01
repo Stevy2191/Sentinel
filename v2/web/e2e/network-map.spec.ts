@@ -10,6 +10,16 @@ async function place(what: Locator) {
 
 /** Where it is once the map no longer moves. */
 async function settled(what: Locator) {
+  // A move takes 260 ms from its first frame, which can be late on a busy computer.
+  await what.evaluate(
+    () =>
+      new Promise<void>((done) => {
+        requestAnimationFrame((first) => {
+          const wait = (now: number) => (now - first > 400 ? done() : requestAnimationFrame(wait))
+          requestAnimationFrame(wait)
+        })
+      }),
+  )
   let last = await place(what)
   await expect
     .poll(async () => {
