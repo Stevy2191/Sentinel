@@ -15,6 +15,9 @@ text a machine shows as its state, add it as a check of its own.
      or both. "From 70 up" includes 70.
    - **A text:** what the value must contain, be, or not be. It is critical
      when it is not.
+4. For a text, **What it means when it is not** says it in plain words, such
+   as `The line is down`. That becomes the title of the problem, in alerts and
+   reports too. What you write after the first sentence shows below the title.
 
 The host needs an SNMP [credential](credentials.md). Sentinel adds the check
 **SNMP answers** with the first value, so a device that stops answering is

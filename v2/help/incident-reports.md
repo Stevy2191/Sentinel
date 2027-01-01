@@ -8,7 +8,7 @@ You need the **Make reports** permission.
 
 ## Make one
 
-1. On the page of a problem, choose **Make a report**. For an incident of
+1. On the page of a problem, choose **More > Make a report**. For an incident of
    several problems, open **Reports**, choose **+ New report** and check all
    of them.
 2. It opens as a **draft**. Read the summary and the root cause, and change

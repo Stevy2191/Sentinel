@@ -1,12 +1,13 @@
 import { Link } from 'react-router'
 import { Button, MENU_ITEM, Popover } from '../ui'
+import type { PopoverProps } from '../ui/Popover'
 import { rdpFile, sshLink, type Host } from './host'
 import type { HostToolset } from './host-tools'
 import { OpenSite } from './OpenSite'
 
 /** Check now, and the rest of what can be run against the host in a menu.
  * What came of it is in `ToolResult`. */
-export function HostToolsMenu({ host, tools }: { host: Host; tools: HostToolset }) {
+export function HostToolsMenu({ host, tools, align }: { host: Host; tools: HostToolset; align?: PopoverProps['align'] }) {
   const { run, target, check, trace, snmp, site, ssh, desktop, map } = tools
   const off = run.isPending || !target
   return (
@@ -18,7 +19,7 @@ export function HostToolsMenu({ host, tools }: { host: Host; tools: HostToolset 
         </Button>
       )}
       {(trace || snmp || ssh || desktop || map) && (
-        <Popover label="Tools" title="Tools for this host">
+        <Popover label="Tools" title="Tools for this host" align={align}>
           {(close) => {
             const start = (what: 'ping' | 'traceroute' | 'snmp') => () => {
               close()

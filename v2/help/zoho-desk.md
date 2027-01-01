@@ -111,12 +111,12 @@ check is fine again. It adds an entry to the timeline.
 
 ## Link existing ticket
 
-**Link existing ticket** on a problem is for a ticket that you opened
+**More > Link existing ticket** on a problem is for a ticket that you opened
 yourself. Sentinel shows its number and link on the problem, but does not
 update or close it. To have Sentinel open one and look after it, use **Open
 ticket** instead.
 
-Once a problem has a ticket, the button is called **Edit ticket**. If
+Once a problem has a ticket, it is called **Edit ticket**. If
 Sentinel opened that ticket and you enter another number, or none, Sentinel
 no longer updates or closes it. Enter its number again to undo this: Sentinel
 then tells Zoho what it missed.

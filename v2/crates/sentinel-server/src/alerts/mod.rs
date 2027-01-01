@@ -15,6 +15,7 @@ mod jokes;
 pub mod media;
 pub mod message;
 pub mod replay;
+pub mod says;
 pub mod templates;
 
 use std::collections::hash_map::Entry;

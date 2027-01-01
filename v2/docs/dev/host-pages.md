@@ -93,7 +93,7 @@ need a DNS name and are hidden without one.
 ## What fits the host
 
 `useHostTools` (`host/host-tools.ts`) runs ping and the like. `HostToolsMenu` shows it
-at the top of a host's page, `QuickActions` as buttons on a problem's page and the network map.
+at the top of a host's page and a problem's page, `QuickActions` as buttons on the network map.
 `host/host-kinds.ts` maps `host.kind` to what is on offer, hides settings that
 only mean something for a device, and gives the address of **Open website**.
 The edit form shows address and host check for a device, and keeps them under

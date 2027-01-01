@@ -1,0 +1,18 @@
+[
+  ["Line 2 works", "The device gives \"1\", but it should be \"0\".", "sw-01: Line 2 does not work"],
+  ["Line 2 works", "Line 2 is down. The firewall's own test of it fails. The device gives \"1\", but it should be \"0\".", "sw-01: Line 2 is down"],
+  ["Line 2 works", "The device has no value at 1.3.6.1.4.1.9999.1.0.", "sw-01: Line 2 works"],
+  ["Website works", "WARNING: 900 ms (limit 500 ms).", "sw-01: Website works"],
+  ["Ping", "CRITICAL: No replies from 10.20.0.10 (5 sent).", "sw-01 doesn't answer ping"],
+  ["Ping", "WARNING: 20% loss (limit 20%). 4 of 5 replies.", "sw-01: Ping loses packets"],
+  ["Ping", "WARNING: Round trip 150 ms (limit 100 ms). 5 of 5 replies.", "sw-01: Ping is slow"],
+  ["Black toner", "8%, WARN at 10% or less.", "sw-01: Black toner is low"],
+  ["Black toner", "10.5%, still WARN until above 11%.", "sw-01: Black toner is low"],
+  ["Memory", "96%, CRIT at 95%.", "sw-01: Memory is high"],
+  ["Disk C:", "C: 96 %, CRIT at 95 %, full in about 2 days at the pace of the last days.", "sw-01: Disk C: is almost full"],
+  ["Network errors eth0", "12, WARN at 10.", "sw-01: Network errors eth0"],
+  ["Interface 0/26 (Camera)", "The port is down.", "sw-01: Interface 0/26 (Camera) is down"],
+  ["Certificate", "WARNING: Certificate for www.example.org expires in 5 days (2027-03-18).", "sw-01: Certificate expires soon"],
+  ["Certificate", "CRITICAL: The certificate for www.example.org expired on 2027-03-18 (3 days ago).", "sw-01: Certificate has expired"],
+  ["Backup", "HTTP 500", "sw-01: Backup"]
+]
