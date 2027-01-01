@@ -48,7 +48,8 @@ test('a port has its traffic by month, alone and with others', async ({ page }) 
   await ports.getByRole('link', { name: '0/25', exact: true }).click()
   const months = page.getByRole('table', { name: 'Traffic by month' })
   // 24 days are in two months, unless this one is nearly over.
-  await expect(months.getByRole('row').nth(1)).toContainText(new Date().toLocaleDateString('en-US', { month: 'long', timeZone: 'UTC' }))
+  // Months begin in the time zone that seed.ts sets.
+  await expect(months.getByRole('row').nth(1)).toContainText(new Date().toLocaleDateString('en-US', { month: 'long', timeZone: 'America/Chicago' }))
   await expect(page.getByText(/^95th percentile, /).first()).toBeVisible()
   // Its neighbor and its bundle are links.
   const details = page.getByRole('region', { name: 'Details' })
