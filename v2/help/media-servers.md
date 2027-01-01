@@ -65,6 +65,14 @@ server does not report is left out.
 When it stops answering, the page says how old the values are. If the host has the agent
 too, the media server has a tab of its own next to the overview of the machine.
 
+**Sent in the last minute** is often 0 while someone watches. Players fetch a part of the film
+ahead, or all of it, play from that, and ask for more later. The 5 minute average and the
+graph **Bandwidth sent** show it better.
+
+**Log, 24 h** counts the errors and warnings in the media server's own log. Choose one to
+read them there; you sign in to the media server, not to Sentinel. Sentinel cannot show them
+itself, since a key that is limited to `admin:monitor:read` may not read the log.
+
 **All data** has every value, and lets you add checks that you did not choose at first.
 
 ## Who watches what

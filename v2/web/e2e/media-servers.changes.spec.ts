@@ -72,7 +72,10 @@ test('a media server is added with its key, and has a page', async ({ page }) =>
       json: [
         value('media_streams', '', 3, '', 7),
         value('media_converted', '', 1),
-        value('media_bandwidth', '', 24_000_000, 'bps', 61_000_000),
+        value('media_bandwidth', '', 0, 'bps', 61_000_000),
+        value('media_bandwidth_5m', '', 2_400_000, 'bps'),
+        value('media_errors', '', 0),
+        value('media_warnings', '', 6),
         value('media_cpu_pct', '', 18, '%'),
         value('media_titles', 'Movies', 1200),
         value('media_added', 'Movies', 14),
@@ -98,6 +101,10 @@ test('a media server is added with its key, and has a page', async ({ page }) =>
   const glance = page.getByRole('list', { name: 'At a glance' })
   await expect(glance).toContainText('3 streams')
   await expect(glance).toContainText('1 converted · 24 h high 7')
+  // A player that fetched ahead is not one that gets nothing.
+  await expect(glance).toContainText('Sent in the last minute0 b/s5 min average 2.4 Mb/s · 24 h high 61 Mb/s')
+  await expect(page.getByText('0 errors, 6 warnings')).toBeVisible()
+  await expect(page.getByRole('link', { name: '6 warnings' })).toHaveAttribute('href', `${url}/admin/logs?level=warn`)
   // It did not report how long it is up.
   await expect(glance).not.toContainText('Up for')
   await expect(page.getByRole('table', { name: 'Libraries' }).getByRole('row', { name: 'Movies' })).toContainText('1,200')

@@ -52,7 +52,7 @@ it is. What one does not report is left out.
 | `media_memory_pct`, `_used`, `_total` | | |
 | `media_storage_pct`, `_used`, `_total` | Media, Converting | |
 | `media_streams`, `media_converted` | | Now, and how many of them are converted |
-| `media_bandwidth` | | Bits per second sent, over the last whole minute |
+| `media_bandwidth`, `_5m` | | Bits per second sent, over the last whole minute; average of the last five |
 | `media_node_state`, `media_node_jobs` | Node | `running`, `stopped`, `being emptied`, `off` |
 | `media_titles`, `media_added` | Library | Titles, and new ones in 30 days |
 | `media_users` | | |
@@ -88,7 +88,7 @@ it is. What one does not report is left out.
    recorded answers with tests. Use the metrics above.
 2. A profile with `match: [{ media: word }]` and checks with `media: true`.
 3. In `media::refusal`, what to do when its key may not read.
-4. In `web/src/media/media.ts`: `APPS`, with where its key is made.
+4. In `web/src/media/media.ts`: `APPS`, with where its key is made and where its log is.
 5. Its part of the Help article.
 
 Tests: `cargo test -p sentinel-media`, and `crates/sentinel-server/tests/media.rs` with a
