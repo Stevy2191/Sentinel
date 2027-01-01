@@ -12,6 +12,7 @@ use serde::Serialize;
 use utoipa::ToSchema;
 
 use crate::agents::silence::STOPPED;
+use crate::alerts::says;
 use crate::moved;
 
 /// Why a message is sent.
@@ -104,7 +105,7 @@ pub const STANDARD: &[Standard] = &[
     Standard {
         event: "recovery",
         about: "It is over",
-        subject: "[{SERVER.NAME}] Resolved: {EVENT.NAME}",
+        subject: "[{SERVER.NAME}] {EVENT.OVER}",
         body: "\"{EVENT.NAME}\" is over after {EVENT.DURATION}.\n\n{EVENT.CLOSE.NOTE}\n\n\
                Host: {HOST.NAME}\nWhere: {HOST.PLACE}\nService: {SERVICE.NAME}\n\
                Severity: {EVENT.SEVERITY}\nSince: {EVENT.STARTED}",
@@ -127,6 +128,7 @@ pub const MACROS: &[Macro] = &[
     m("HOST.PLACE", "Its site and folder"),
     m("SERVICE.NAME", "The service; empty for the host itself"),
     m("EVENT.NAME", "The problem, such as \"core-sw-01 is down\""),
+    m("EVENT.OVER", "That it is over, such as \"core-sw-01 is back up\""),
     m("EVENT.ID", "The problem's number"),
     m("EVENT.SEVERITY", "Its severity"),
     m("EVENT.STARTED", "When it began, in the reader's time zone"),
@@ -221,10 +223,8 @@ pub fn lasted(seconds: i64) -> String {
     format!("{n} {unit}{}", if n == 1 { "" } else { "s" })
 }
 
-/// How the check of a port begins when that is down.
-const PORT_DOWN: &str = "The port is down";
-
-/// `core-sw-01 is down`, `The agent on web-01 was stopped`, `nas-01: Backup` or `nas-01: Disk almost full`.
+/// `core-sw-01 is down`, `The agent on web-01 was stopped`, `nas-01: Black toner is low` or
+/// `nas-01: Disk almost full`.
 pub fn title(p: &Problem) -> String {
     title_of(&p.host, &p.service, &p.trigger, &p.output)
 }
@@ -241,9 +241,16 @@ pub fn title_of(host: &str, service: &str, trigger: &str, output: &str) -> Strin
         format!("{} is down", line(host, 100))
     } else {
         // "nas-01: Interface 0/26 (Camera) is down" says more than its name.
-        let down = trigger.is_empty() && output.starts_with(PORT_DOWN);
-        let down = if down { " is down" } else { "" };
-        format!("{}: {}{down}", line(host, 100), line(what, 100))
+        let wrong = if trigger.is_empty() {
+            says::wrong(what, output)
+        } else {
+            None
+        };
+        match wrong {
+            Some(w) if w == says::NO_ANSWER => format!("{} doesn't answer ping", line(host, 100)),
+            Some(w) => format!("{}: {}", line(host, 100), line(&w, 120)),
+            None => format!("{}: {}", line(host, 100), line(what, 100)),
+        }
     }
 }
 
@@ -299,6 +306,7 @@ pub fn values(p: &Problem, event: Event<'_>, f: &Frame<'_>) -> BTreeMap<&'static
         ("HOST.PLACE", line(&p.place, 300)),
         ("SERVICE.NAME", line(&p.service, 200)),
         ("EVENT.NAME", title(p)),
+        ("EVENT.OVER", says::over(&title(p))),
         ("EVENT.ID", p.id.to_string()),
         ("EVENT.SEVERITY", severity(&p.severity)),
         ("EVENT.STARTED", f.since.to_owned()),
@@ -452,7 +460,7 @@ mod tests {
         );
         p.close_note = "Host paused".to_owned();
         let (subject, body) = standard(Event::Resolved(600), &p, &f);
-        assert_eq!(subject, "[Sentinel] Resolved: core-sw-01 is down");
+        assert_eq!(subject, "[Sentinel] core-sw-01 is back up");
         assert!(
             body.starts_with("\"core-sw-01 is down\" is over after 10 minutes.\n\nHost paused\n\nHost: "),
             "{body}"

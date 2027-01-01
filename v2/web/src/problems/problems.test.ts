@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { readList } from '../list/list-state'
 import { eventTitle, fullTitle, graphHours, hoursFrom, outsideTotal, PROBLEM_FILTERS, PROBLEM_SORTS, problemQuery, problemTitle, skippedText } from './problems'
+import says from './says.json'
 
 const query = (address: string) => problemQuery(readList(new URLSearchParams(address), PROBLEM_FILTERS, PROBLEM_SORTS))
 
@@ -25,6 +26,10 @@ describe('problems', () => {
     expect(query('state=recent&suppressed=yes')).toBe('limit=50&state=all&hours=24&symptoms=false&own_first=true')
     expect(query('state=closed')).toBe('sort=opened&dir=desc&limit=50&state=closed')
     expect(query('state=closed&sort=severity')).toBe('sort=severity&limit=50&state=closed')
+  })
+
+  it('says what is wrong, as alerts do', () => {
+    for (const [service = '', output = '', title = ''] of says) expect(fullTitle({ service, trigger: '', output }, 'sw-01')).toBe(title)
   })
 
   it('names servers that run at another site by what they do', () => {

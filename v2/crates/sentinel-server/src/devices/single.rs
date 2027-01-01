@@ -77,6 +77,10 @@ pub struct Settings {
     /// The text it should be; CRITICAL otherwise.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub expect: String,
+    /// What it means when it is not: `The line is down`. It becomes the title
+    /// of the problem.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub means: String,
     /// How it is compared.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub compare: Option<Compare>,
@@ -164,6 +168,11 @@ impl Settings {
             say("expect", "Choose limits for a number or a text, not both.");
         } else if matches!(s.compare, Some(Compare::Matches | Compare::MatchesNot)) && pattern(&s).is_err() {
             say("expect", "This is not a regular expression.");
+        }
+        if s.means.chars().count() > 300 || s.means.chars().any(char::is_control) {
+            say("means", "At most 300 characters, on one line.");
+        } else if !s.means.is_empty() && s.expect.is_empty() {
+            say("means", "Say which text it should be first.");
         }
         if errors.is_empty() { Ok(s) } else { Err(errors) }
     }
@@ -368,9 +377,15 @@ pub fn judge(
             if s.fits(t) {
                 plain(ServiceState::Ok, format!("\"{shown}\"."))
             } else {
+                let gives = format!("The device gives \"{shown}\", but {}.", s.wanted());
+                let means = s.means.trim().trim_end_matches('.');
                 plain(
                     ServiceState::Critical,
-                    format!("The device gives \"{shown}\", but {}.", s.wanted()),
+                    if means.is_empty() {
+                        gives
+                    } else {
+                        format!("{means}. {gives}")
+                    },
                 )
             }
         }
@@ -476,6 +491,26 @@ mod tests {
             say(json!({"per_second": true}), Read::Counter32(5)),
             None,
             "needs another"
+        );
+    }
+
+    #[test]
+    fn what_it_means_comes_first() {
+        let s = settings(&json!({"expect": "0", "compare": "is", "means": "Line 2 is down. The firewall's own test of it fails."})).expect("is fine");
+        let (_, says, _) =
+            judge(&s, Some(&Got::Text("1".to_owned())), 0, &mut Memory::default()).expect("is fine");
+        assert_eq!(
+            says,
+            "Line 2 is down. The firewall's own test of it fails. The device gives \"1\", but it should be \"0\"."
+        );
+        assert_eq!(
+            crate::alerts::message::title_of("fw-01", "Line 2 works", "", &says),
+            "fw-01: Line 2 is down"
+        );
+        assert!(
+            settings(&json!({"means": "Line 2 is down"}))
+                .expect_err("is refused")
+                .contains_key("means")
         );
     }
 

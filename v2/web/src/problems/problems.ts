@@ -6,6 +6,7 @@ import { listQuery, type ListState } from '../list/list-state'
 import { LIVE } from '../live/live'
 import type { PageOf, SiteRef } from '../status/types'
 import type { SortState } from '../ui'
+import { NO_ANSWER, wrong } from './says'
 
 /** A problem, as `/problems` gives it. */
 export interface Problem {
@@ -87,7 +88,8 @@ export function problemTitle(p: Titled): string {
   const moved = movedTitle(p)
   if (moved) return moved
   if (p.trigger) return p.service ? `${p.service}: ${p.trigger}` : p.trigger
-  return p.service || (agentStopped(p) ? 'The agent was stopped' : 'Host is down')
+  if (p.service) return wrong(p.service, p.output ?? '') ?? p.service
+  return agentStopped(p) ? 'The agent was stopped' : 'Host is down'
 }
 
 export const PROBLEM_FILTERS = ['q', 'severity', 'folder_id', 'tag', 'state', 'acked', 'suppressed', 'symptoms', 'outside', 'host_id'] as const
@@ -103,7 +105,9 @@ export function fullTitle(p: Titled, host: string): string {
   const moved = movedTitle(p)
   if (moved) return moved
   if (agentStopped(p)) return `The agent on ${host} was stopped`
-  return p.trigger || p.service ? `${host}: ${problemTitle(p)}` : `${host} is down`
+  const title = problemTitle(p)
+  if (title === NO_ANSWER) return `${host} doesn't answer ping`
+  return p.trigger || p.service ? `${host}: ${title}` : `${host} is down`
 }
 
 /** What else a problem explains; only when it does. */

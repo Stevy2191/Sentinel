@@ -351,8 +351,8 @@ async fn the_team_is_told_until_someone_acknowledges() -> Result<()> {
     assert_eq!(
         w.later(5).await?,
         [
-            "bo@example.org: [Sentinel] Resolved: core-sw-01 is down",
-            "noc@example.org: [Sentinel] Resolved: core-sw-01 is down",
+            "bo@example.org: [Sentinel] core-sw-01 is back up",
+            "noc@example.org: [Sentinel] core-sw-01 is back up",
         ]
     );
     assert_eq!(w.later(120 * MIN).await?, NOBODY);
@@ -848,7 +848,7 @@ async fn a_deleted_host_ends_its_alerts() -> Result<()> {
     w.c.ok("DELETE", &format!("/api/v2/hosts/{core}"), None).await?;
     assert_eq!(
         w.later(5).await?,
-        ["noc@example.org: [Sentinel] Resolved: core-sw-01 is down"]
+        ["noc@example.org: [Sentinel] core-sw-01 is back up"]
     );
     assert_eq!(w.later(120 * MIN).await?, NOBODY);
     // Who was told is still there.
@@ -1266,8 +1266,8 @@ async fn a_pulled_uplink_is_one_alert_and_goes_up_after_ten_minutes() -> Result<
     assert_eq!(
         w.later(5).await?,
         [
-            "boss@example.org: [Sentinel] Resolved: core-sw-01 is down",
-            "noc@example.org: [Sentinel] Resolved: core-sw-01 is down",
+            "boss@example.org: [Sentinel] core-sw-01 is back up",
+            "noc@example.org: [Sentinel] core-sw-01 is back up",
         ]
     );
     assert_eq!(w.later(120 * MIN).await?, NOBODY);
